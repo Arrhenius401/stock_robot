@@ -100,7 +100,7 @@ def test_index_markdown_preserves_independent_dates_and_raw_values():
     markdown = render_index_report_markdown(report)
     # 新版不强制所有估值共用一个截至日；日期在各指标说明列独立展示。
     rows = report.section_valuation["display"]["rows"]
-    pe = next(row for row in rows if row["label"] == "PE")
+    pe = next(row for row in rows if row["label"] == "PE（TTM）")
     pb = next(row for row in rows if row["label"] == "PB")
     assert pe["value"] == "20.00" and "2026-10-22" in pe["note"]
     assert pb["value"] == "2.00" and "2026-09-30" in pb["note"]

@@ -77,7 +77,9 @@
 
 ### 宏观环境
 {% if section_macro and "macro" in visible_sections %}
+{% if section_macro.summary or not section_macro.display["rows"] %}
 {{ section_macro.summary or placeholders.get("macro", {}).get("unavailable", "宏观数据不可用。") }}
+{% endif %}
 {{ rows(section_macro) }}
 {% else %}
 {{ placeholders.get("macro", {}).get("markdown", "当前指数没有已适配的宏观指标，不以国内环境代替海外环境。") }}

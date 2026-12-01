@@ -103,7 +103,7 @@ def test_collector_official_fallback_keeps_identity_and_checkpoint(monkeypatch, 
     seen = []
     def official(code):
         seen.append(code)
-        return ValueResult([(date(2026, 10, 29), 1215.98)], make_record("恒生官方历史", "complete"))
+        return ValueResult([(date(2026, 10, 29), 1215.98), (date(2026, 10, 28), 1200.0)], make_record("恒生官方历史", "complete"))
     monkeypatch.setattr(collector, "_fetch_hsi_official", official, raising=False)
     target = AnalysisTarget(target_type="index", symbol="HSHDYI", name="恒生高股息", market="hk", index_style="overseas", official_index_code="01067.00")
     result = collector.collect(target)
@@ -113,6 +113,8 @@ def test_collector_official_fallback_keeps_identity_and_checkpoint(monkeypatch, 
     assert isinstance(result.price_data[0], IndexClosePriceData)
     assert isinstance(restored.price_data[0], IndexClosePriceData)
     assert not hasattr(restored.price_data[0], "high")
+    assert restored.price_data[0].change_pct is None
+    assert round(restored.price_data[-1].change_pct or 0, 4) == 1.3317
 
 
 def test_collector_does_not_guess_unmapped_code(monkeypatch):

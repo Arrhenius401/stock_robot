@@ -506,6 +506,9 @@ class IndexValuationData(BaseModel):
     pb_source_url: str = ""
     pe_sample_count: int = 0
     pb_sample_count: int = 0
+    monthly_pe: "dict[date, float]" = Field(default_factory=dict)
+    monthly_pb: "dict[date, float]" = Field(default_factory=dict)
+    monthly_valuation_source: str = ""
     valuation_notes: list[str] = Field(default_factory=list)
 
 

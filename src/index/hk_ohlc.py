@@ -12,7 +12,7 @@ from data.schemas import IndexClosePriceData, IndexPriceData
 logger = logging.getLogger(__name__)
 
 
-def match_hstech_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any]],
+def match_hk_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any]],
                       *, source: str = "腾讯") -> list[IndexPriceData] | None:
     expected = {row.trade_date for row in official}
     by_day = {}
@@ -49,28 +49,28 @@ def match_hstech_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any
     return result
 
 
-def _sina_quotes() -> list[list[Any]]:
+def _sina_quotes(symbol: str) -> list[list[Any]]:
     import akshare as ak
 
-    frame: Any = ak.stock_hk_index_daily_sina(symbol="HSTECH")
+    frame: Any = ak.stock_hk_index_daily_sina(symbol=symbol)
     return [[str(row["date"])[:10], row["open"], row["close"], row["high"], row["low"]]
             for row in frame.to_dict("records")]
 
 
-def fetch_hstech_ohlc(official: list[IndexClosePriceData]) -> list[IndexPriceData] | None:
+def fetch_hk_ohlc(symbol: str, official: list[IndexClosePriceData]) -> list[IndexPriceData] | None:
     if not official:
         return None
     first, last = min(row.trade_date for row in official), max(row.trade_date for row in official)
     try:
         quotes = [quote for year in range(first.year, last.year + 1) for quote in tencent_history(
-            "HSTECH", str(max(first, date(year, 1, 1))), str(min(last, date(year, 12, 31))), 400)]
-        matched = match_hstech_ohlc(official, quotes)
+            symbol, str(max(first, date(year, 1, 1))), str(min(last, date(year, 12, 31))), 400)]
+        matched = match_hk_ohlc(official, quotes)
         if matched is not None:
             return matched
     except (requests.RequestException, TypeError, ValueError) as error:
-        logger.warning("恒生科技腾讯 OHLC 请求失败: %s", error)
+        logger.warning("%s 腾讯 OHLC 请求失败: %s", symbol, error)
     try:
-        return match_hstech_ohlc(official, _sina_quotes(), source="新浪")
+        return match_hk_ohlc(official, _sina_quotes(symbol), source="新浪")
     except Exception as error:  # noqa: BLE001 — 隔离 AkShare 备用请求
-        logger.warning("恒生科技新浪 OHLC 请求失败: %s", type(error).__name__)
+        logger.warning("%s 新浪 OHLC 请求失败: %s", symbol, type(error).__name__)
         return None

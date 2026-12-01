@@ -1,6 +1,7 @@
 """AkShare 数据源适配器 — A 股数据采集"""
 import csv
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import pairwise
@@ -39,7 +40,7 @@ from data.schemas import (
 )
 from data.source_selection import select_history
 from utils.numbers import parse_cn_number
-from utils.retry import retry_on_network_error
+from utils.retry import retry_on_network_error, start_network_request
 
 logger = logging.getLogger(__name__)
 _THS_GROSS_MARGIN_BASIS = "同花顺财务摘要-销售毛利率（摘要口径，未重算）"
@@ -1696,13 +1697,28 @@ class AkShareAdapter(DataSource):
         try:
             # 宽基指数使用 stock_zh_index_daily_em（主源，东方财富）
             if index_style == "broad":
+                tx_symbol = f"sz{symbol}" if symbol.startswith("399") else f"sh{symbol}"
                 actual_source = "东方财富指数日线"
-                df: Any = ak.stock_zh_index_daily_em(symbol=symbol)
+                try:
+                    primary = start_network_request(
+                        lambda: ak.stock_zh_index_daily_em(symbol=tx_symbol), name="eastmoney_index_daily")
+                    df: Any = primary.result(timeout=5)
+                except Exception as exc:
+                    logger.debug("东方财富指数日线 %s 不可用：%s", symbol, type(exc).__name__)
+                    df = None
                 if df is None or df.empty:
-                    # 主源不可用 → 回退腾讯源（参数需 sh/sz 前缀）
-                    tx_symbol = f"sz{symbol}" if symbol.startswith("399") else f"sh{symbol}"
+                    actual_source = "新浪指数日线（东方财富回退）"
+                    try:
+                        fallback = start_network_request(
+                            lambda: ak.stock_zh_index_daily(symbol=tx_symbol), name="sina_index_daily")
+                        df = fallback.result(timeout=5)
+                    except Exception as exc:
+                        logger.debug("新浪指数日线 %s 不可用：%s", symbol, type(exc).__name__)
+                        df = None
+                if df is None or df.empty:
                     actual_source = "腾讯指数日线（东方财富源无数据后回退）"
-                    df: Any = ak.stock_zh_index_daily_tx(symbol=tx_symbol)
+                    history_start = datetime.now().astimezone().date() - timedelta(days=1835)
+                    df = ak.stock_zh_index_daily_tx(symbol=tx_symbol, start_date=history_start.strftime("%Y%m%d"))
             elif index_style == "sector":
                 # 行业板块指数使用申万指数接口
                 actual_source = "申万指数历史"
@@ -1818,6 +1834,13 @@ class AkShareAdapter(DataSource):
             return []
         provider = StrategyValuationProvider(timeout=10, request_timeout=(5, 10))
         value = provider.fetch(symbol, provider=entry.provider, include_daily_pe=entry.provider in {"csi", "sse"})
+        if symbol == "000300":
+            end = datetime.now().astimezone().date()
+            monthly = provider.fetch_csi300_monthly(end)
+            if monthly:
+                value = value or IndexValuationData(symbol=symbol, date=max(max(series) for series in monthly.values()),
+                                                    valuation_valid=False)
+                value = value.model_copy(update={**monthly, "monthly_valuation_source": "乐咕乐股（AkShare）"})
         return [value] if value is not None else []
 
     @retry_on_network_error()
@@ -1939,24 +1962,34 @@ class AkShareAdapter(DataSource):
         return [result]
 
     def _fetch_us_index_macro(self, symbol: str) -> list[MacroContext]:
-        source = "AkShare 美国 CPI／东方财富国债收益率"
+        import requests
+
+        from data.us_cpi import CPI_MAX_AGE_DAYS, cpi_freshness_day, fetch_cpi_yoy
+
+        sources = []
         macro = MacroContext(symbol=symbol, fetch_date=datetime.now().astimezone().date())
-        macro._data_source = source
         specs = (
-            ("us_cpi_yoy", "美国 CPI", "macro_usa_cpi_yoy", "时间", "现值", "发布日期"),
-            ("us_10y_yield", "美国 10 年期国债收益率", "bond_zh_us_rate", "日期", "美国国债收益率10年", ""),
+            ("us_cpi_yoy", "美国 CPI", "时间", "现值", "发布日期"),
+            ("us_10y_yield", "美国 10 年期国债收益率", "日期", "美国国债收益率10年", ""),
         )
-        failures = []
-        for key, label, endpoint, day_column, value_column, release_column in specs:
+        failures = {}
+        cpi_releases: dict[date, date] = {}
+        deadline = time.monotonic() + 6
+        yield_start = (macro.fetch_date - timedelta(days=30)).strftime("%Y%m%d")
+        macro_requests = {
+            "us_cpi_yoy": start_network_request(ak.macro_usa_cpi_yoy, name="akshare_us_cpi"),
+            "us_10y_yield": start_network_request(lambda: ak.bond_zh_us_rate(start_date=yield_start), name="akshare_us_10y"),
+        }
+        for key, label, day_column, value_column, release_column in specs:
             try:
-                frame: Any = getattr(ak, endpoint)()
+                frame: Any = macro_requests[key].result(timeout=max(0, deadline - time.monotonic()))
             except Exception as exc:
                 logger.warning("%s 采集失败：%s", label, type(exc).__name__)
-                failures.append(f"{label} 请求失败")
+                failures[key] = f"{label} 请求失败"
                 continue
             columns = [day_column, value_column, *([release_column] if release_column else [])]
             if frame is None or any(column not in frame for column in columns):
-                failures.append(f"{label} 返回缺少字段")
+                failures[key] = f"{label} 返回缺少字段"
                 continue
             latest = None
             for values in frame[columns].itertuples(index=False, name=None):
@@ -1966,23 +1999,48 @@ class AkShareAdapter(DataSource):
                     release = _parse_date(values[2]) if release_column else day
                 except (TypeError, ValueError):
                     continue
-                if (value is not None and day <= release <= macro.fetch_date
-                        and (latest is None or day > latest[0])):
+                if not day <= release <= macro.fetch_date:
+                    continue
+                if release_column:
+                    cpi_releases[day.replace(day=1)] = release
+                    if (macro.fetch_date - cpi_freshness_day(day, release)).days > CPI_MAX_AGE_DAYS:
+                        continue
+                if value is not None and (latest is None or day > latest[0]):
                     latest = day, value, release
             if latest is None:
-                failures.append(f"{label} 未取得已发布的有效值")
+                failures[key] = f"{label} 未取得已发布且时效有效的数值"
                 continue
             day, value, release = latest
             setattr(macro, key, value)
             macro.indicator_dates[key] = day.isoformat()
             if release_column:
                 macro.indicator_dates[f"{key}_release"] = release.isoformat()
-        macro.notes.extend(failures)
+            sources.append("AkShare 美国 CPI" if release_column else "东方财富国债收益率")
+        if macro.us_cpi_yoy is None:
+            try:
+                fallback = start_network_request(lambda: fetch_cpi_yoy(macro.fetch_date), name="bls_cpi")
+                observation = fallback.result(timeout=8)
+            except (requests.RequestException, KeyError, TypeError, ValueError, TimeoutError) as exc:
+                logger.warning("美国劳工统计局 CPI 请求失败：%s", type(exc).__name__)
+                observation = None
+            if observation is not None:
+                day, value = observation
+                release = cpi_releases.get(day)
+                if 0 <= (macro.fetch_date - cpi_freshness_day(day, release)).days <= CPI_MAX_AGE_DAYS:
+                    macro.us_cpi_yoy = value
+                    macro.indicator_dates["us_cpi_yoy"] = day.isoformat()
+                    if release is not None:
+                        macro.indicator_dates["us_cpi_yoy_release"] = release.isoformat()
+                    failures.pop("us_cpi_yoy", None)
+                    sources.append("美国劳工统计局 CPI")
+        source = "／".join(sources) or "美国宏观数据"
+        macro._data_source = source
+        macro.notes.extend(failures.values())
         if failures:
             self._collection_diagnostics.record = make_record(
                 source, "partial" if macro.indicator_dates else "failed",
                 error_kind="partial_source" if macro.indicator_dates else "fetch_failed",
-                error_message="；".join(failures),
+                error_message="；".join(failures.values()),
             )
         return [macro] if macro.indicator_dates else []
 

@@ -86,6 +86,8 @@ class IndexReportBuilder:
                 capital["summary"] += "；" + "；".join(str(note) for note in notes)
         macro["display"] = {"rows": display_rows(macro["metrics"], ("pmi", "shibor_3m", "cpi_yoy", "usd_cny", "hibor_1m", "hk_base_rate", "hk_closing_balance_million", "us_cpi_yoy", "us_10y_yield"))}
         sentiment["display"] = {"rows": [], "items": sentiment["metrics"].get("items") or sentiment["metrics"].get("news_items") or []}
+        if sentiment["display"]["items"] and (not ctx.extra_analysis_enabled or not sentiment["summary"]):
+            sentiment["summary"] = f"本次取得市场新闻 {len(sentiment['display']['items'])} 条"
         performance["display"] = {"rows": [{"label": label, "value": format_metric_value(key, performance["metrics"][key]), "note": ""} for key, label in (("return_pct", "区间收益率"), ("max_drawdown_pct", "最大回撤"), ("annualized_volatility_pct", "年化波动率"), ("benchmark_aligned_index_return_pct", "同日指数区间收益"), ("benchmark_return_pct", "同日基准区间收益"), ("excess_return_pct", "同日基准超额收益")) if performance["metrics"].get(key) is not None], "windows": performance["metrics"].get("windows") or []}
         performance["display"]["etf_rows"] = []
         if performance["metrics"].get("etf_symbol"):
@@ -114,7 +116,7 @@ class IndexReportBuilder:
         price_rows = display_rows(overview, ("latest_close", "change_pct"))
         for row in price_rows:
             row["note"] = overview["price_date"]
-        overview["display_rows"] = price_rows + valuation_rows(ctx)
+        overview["display_rows"] = price_rows + valuation_rows(ctx, include_monthly=False)
         sections = {"performance": performance, "technical": technical, "valuation": valuation, "capital": capital, "macro": macro, "sentiment": sentiment, "strategy": strategy}
         quality = build_quality(ctx, sections, profile)
         limitation_values = {str(item.get("value") or "") for item in quality.get("limitations") or []}

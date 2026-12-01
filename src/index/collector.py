@@ -1,6 +1,8 @@
 """IndexDataCollector — 按 index_style 编排指数数据采集，只拉取原始数据"""
 import logging
+import time
 from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,8 +22,16 @@ from data.schemas import (
 )
 from index.profile import profile_for
 from utils.numbers import is_positive_finite
+from utils.retry import start_network_request
 
 logger = logging.getLogger(__name__)
+
+_HK_PRICE_CODES = {"HSI": "00001.00", "HSCEI": "00014.00", "HSTECH": "02083.00"}
+_STEP_FIELDS = {
+    "index_price": "price_data", "index_valuation": "valuation_data", "index_macro": "macro",
+    "index_capital_flow": "capital_flow", "index_sentiment": "news_items", "benchmark": "benchmark_prices",
+}
+_Step = tuple[str, str, Callable[[IndexAnalysisContext], None]]
 
 INDEX_COLLECT_LABELS = {
     "index_price": "采集行情数据",
@@ -48,9 +58,11 @@ def collect_etf_prices(ctx: IndexAnalysisContext, provider: Any) -> None:
 class IndexDataCollector:
     """按 index_style 编排采集策略，只拉取原始数据，不做衍生计算"""
 
-    def __init__(self, registry: Registry | None = None, *, isolate_requests: bool = True, cache_requests: bool | None = None):
+    def __init__(self, registry: Registry | None = None, *, isolate_requests: bool = True,
+                 cache_requests: bool | None = None, stage_budget: float | None = None):
         self.isolate_requests = isolate_requests
         self.cache_requests = isolate_requests if cache_requests is None else cache_requests
+        self.stage_budget = stage_budget
         self.checkpoint_path: Path | None = None
         self._adapter = AkShareAdapter()
         if registry is not None:
@@ -110,9 +122,9 @@ class IndexDataCollector:
             return self._fetch_result(symbol, data_type=data_type, **kwargs)
 
         # 预计算采集步骤
-        steps: list[tuple[str, str, Callable]] = []
+        steps: list[_Step] = []
 
-        def record(kind: str, result: CollectionResult) -> list:
+        def record(ctx: IndexAnalysisContext, kind: str, result: CollectionResult) -> list:
             policy = index_policy_for(kind)
             assert policy is not None
             state = policy.classify(target.symbol, result.rows, result.record, None, datetime.now().astimezone())
@@ -132,72 +144,75 @@ class IndexDataCollector:
                 error_kind="empty" if state == "failed" and not result.record else "")
             return result.rows
 
-        def _fetch_price():
-            # 仅已核验的港股指数简称可使用海外行情映射；其余走显式官方身份。
-            hk_codes = {"HSI": "00001.00", "HSCEI": "00014.00", "HSTECH": "02083.00"}
-            known = hk_codes.get(target.symbol)
-            hstech = target.market == "hk" and (target.official_index_code or known) == "02083.00"
-            if target.market == "hk" and (hstech or known is None or target.official_index_code not in (None, known)):
-                result = CollectionResult([])
-            else:
-                style = "overseas" if target.market == "hk" else target.index_style
-                result = _fetch(target.symbol, data_type="index_price", index_style=style)
-            # 旧简称仅使用核验过的价格指数代码；显式版本始终优先。
+        def _fetch_price(ctx: IndexAnalysisContext) -> None:
+            known = _HK_PRICE_CODES.get(target.symbol)
             official_code = target.official_index_code or known
-            if not result.rows and target.market == "hk" and official_code:
+            result = CollectionResult([])
+            if target.market == "hk" and official_code:
                 official = self._fetch_hsi_official(official_code, refresh=True) if refresh_cache else self._fetch_hsi_official(official_code)
                 rows = []
-                for day, close in official.value or []:
-                    item = IndexClosePriceData(symbol=target.symbol, trade_date=day, close=close)
+                previous_close = None
+                for day, close in sorted(official.value or []):
+                    change_pct = (close / previous_close - 1) * 100 if previous_close else None
+                    item = IndexClosePriceData(symbol=target.symbol, trade_date=day, close=close,
+                                               change_pct=change_pct)
+                    previous_close = close
                     item._data_source = "恒生官方历史"
                     rows.append(item)
-                if hstech and rows:
-                    from index.hk_ohlc import fetch_hstech_ohlc
+                provider_symbol = next((name for name, code in _HK_PRICE_CODES.items() if code == official_code), None)
+                if provider_symbol and rows:
+                    from index.hk_ohlc import fetch_hk_ohlc
 
-                    result = CollectionResult(fetch_hstech_ohlc(rows) or rows, official.record, official.errors)
+                    result = CollectionResult(fetch_hk_ohlc(provider_symbol, rows) or rows, official.record, official.errors)
                 else:
                     result = CollectionResult(rows, official.record, official.errors)
-            price_result = record("index_price", result)
+            if target.market != "hk":
+                result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style)
+            elif not result.rows and known in {"00001.00", "00014.00"} and official_code == known:
+                fallback = _fetch(target.symbol, data_type="index_price", index_style="overseas")
+                if fallback.rows:
+                    result = fallback
+            price_result = record(ctx, "index_price", result)
             if price_result:
                 ctx.price_data = price_result
 
-        def _fetch_valuation():
+        def _fetch_valuation(ctx: IndexAnalysisContext) -> None:
             if target.market == "hk":
-                code = target.official_index_code or {"HSI": "00001.00", "HSCEI": "00014.00", "HSTECH": "02083.00"}.get(target.symbol, "")
+                code = target.official_index_code or _HK_PRICE_CODES.get(target.symbol, "")
                 result = self._fetch_hk_pe(target.symbol, code, refresh=True) if refresh_cache else self._fetch_hk_pe(target.symbol, code)
                 ctx.collection_records["index_valuation"] = result.record
                 ctx.valuation_data = result.value
                 return
-            val_result = record("index_valuation", _fetch(
+            val_result = record(ctx, "index_valuation", _fetch(
                 target.symbol, data_type="index_valuation"
             ))
             if val_result:
                 ctx.valuation_data = val_result[0]
 
-        def _fetch_capital_flow():
+        def _fetch_capital_flow(ctx: IndexAnalysisContext) -> None:
             anchor = max((row.trade_date for row in ctx.price_data), default=None)
             if anchor is None:
-                record("index_capital_flow", CollectionResult([], make_record(
+                record(ctx, "index_capital_flow", CollectionResult([], make_record(
                     "沪深融资余额", "failed", error_kind="empty", error_message="没有可用行情日，未采集融资余额")))
                 return
-            cf_result = record("index_capital_flow", _fetch(
+            cf_result = record(ctx, "index_capital_flow", _fetch(
                 target.symbol, data_type="index_capital_flow",
                 index_style=target.index_style, as_of=anchor,
             ))
             if cf_result:
                 ctx.capital_flow = cf_result[0]
 
-        def _fetch_macro():
-            macro_result = record("index_macro", _fetch(
+        def _fetch_macro(ctx: IndexAnalysisContext) -> None:
+            macro_result = record(ctx, "index_macro", _fetch(
                 target.symbol, data_type="index_macro",
                 index_style=target.index_style, market=target.market,
             ))
             if macro_result:
                 ctx.macro = macro_result[0]
 
-        def _fetch_sentiment():
+        def _fetch_sentiment(ctx: IndexAnalysisContext) -> None:
             scope = {"market": target.market, "name": target.name} if profile.news_kind == "market_search" else {}
-            sentiment_result = record("index_sentiment", _fetch(
+            sentiment_result = record(ctx, "index_sentiment", _fetch(
                 target.symbol, data_type="index_sentiment", **scope,
             ))
             if sentiment_result and len(sentiment_result) > 0:
@@ -216,7 +231,7 @@ class IndexDataCollector:
             steps.append(("index_capital_flow", INDEX_COLLECT_LABELS["index_capital_flow"], _fetch_capital_flow))
 
         if target.market == "hk":
-            def _fetch_hk_capital():
+            def _fetch_hk_capital(ctx: IndexAnalysisContext) -> None:
                 from index.hk_southbound import fetch_southbound
                 result = fetch_southbound(datetime.now().astimezone().date(), max_age_days=10)
                 ctx.collection_records["index_capital_flow"] = result.record
@@ -227,7 +242,7 @@ class IndexDataCollector:
             steps.append(("index_capital_flow", INDEX_COLLECT_LABELS["index_capital_flow"], _fetch_hk_capital))
 
         if target.market == "hk":
-            def _fetch_hk_context():
+            def _fetch_hk_context(ctx: IndexAnalysisContext) -> None:
                 result = self._fetch_hk_macro(refresh=True) if refresh_cache else self._fetch_hk_macro()
                 ctx.collection_records["index_macro"] = result.record
                 if result.value is not None:
@@ -248,28 +263,19 @@ class IndexDataCollector:
             ctx.macro = MacroContext(symbol=target.symbol, fetch_date=datetime.now().astimezone().date())
 
         if target.market != "hk" and target.index_style == "sector":
-            def _fetch_benchmark():
-                ctx.benchmark_prices = _fetch("000300", data_type="index_price", index_style="broad").rows
+            def _fetch_benchmark(ctx: IndexAnalysisContext) -> None:
+                result = _fetch("000300", data_type="index_price", index_style="broad")
+                ctx.benchmark_prices = result.rows
+                source = getattr(result.rows[0], "_data_source", "") if result.rows else ""
+                ctx.collection_records["benchmark"] = make_record(
+                    source or "沪深300", "complete" if result.rows else "failed", diagnostic=result.record)
             steps.append(("benchmark", "采集同日比较基准", _fetch_benchmark))
 
         # 舆情（国内市场背景，不冒充海外指数专属新闻）
         if profile.news_kind != "none":
             steps.append(("index_sentiment", INDEX_COLLECT_LABELS["index_sentiment"], _fetch_sentiment))
 
-        total = len(steps)
-        for i, (data_type, label, fetch_fn) in enumerate(steps):
-            try:
-                fetch_fn()
-                if self.checkpoint_path is not None:
-                    self._checkpoint(ctx)
-            except Exception as e:  # noqa: BLE001 — 单项采集失败不影响其余维度
-                logger.warning(f"采集 {label} 失败: {e}")
-                ctx.collection_records[data_type] = make_record(
-                    "AkShare", "failed", collected_at=datetime.now().astimezone(),
-                    error_kind="fetch_failed", error_message="指数采集失败")
-            self._checkpoint(ctx)
-            if on_progress:
-                on_progress("collect", i + 1, total, label)
+        self._collect_steps(ctx, steps, profile.capital_kind == "margin_background", on_progress)
 
         if target.market != "hk" and target.index_style != "strategy" and ctx.requested_instrument:
             from index.strategy_data import StrategyDataProvider
@@ -280,6 +286,74 @@ class IndexDataCollector:
             ctx.risk_flags.extend(provider.refresh_notes)
             self._checkpoint(ctx)
         return ctx
+
+    def _collect_steps(self, ctx: IndexAnalysisContext, steps: list[_Step], margin_depends_on_price: bool,
+                       on_progress: ProgressCallback) -> None:
+        def run(step: _Step, stage_ctx: IndexAnalysisContext) -> None:
+            kind, label, fetch = step
+            try:
+                fetch(stage_ctx)
+            except Exception as exc:  # noqa: BLE001 — 单项采集失败不影响其余维度
+                logger.warning("采集 %s 失败: %s", label, exc)
+                stage_ctx.collection_records[kind] = make_record(
+                    "指数采集", "failed", error_kind="fetch_failed", error_message="指数采集失败")
+
+        completed = 0
+
+        def save(label: str) -> None:
+            nonlocal completed
+            completed += 1
+            self._checkpoint(ctx)
+            if on_progress:
+                on_progress("collect", completed, len(steps), label)
+
+        budget = self.stage_budget
+        if budget is None:
+            for step in steps:
+                run(step, ctx)
+                save(step[1])
+            return
+
+        pending: dict[Future[float], tuple[str, str, float, IndexAnalysisContext]] = {}
+
+        def start(step: _Step, timeout: float) -> None:
+            # 超时线程只持有自身结果，子进程退出时结束残余网络请求。
+            stage_ctx = ctx.model_copy(update={"collection_records": {}})
+            deadline = time.monotonic() + timeout
+            def worker() -> float:
+                run(step, stage_ctx)
+                return time.monotonic()
+
+            future = start_network_request(worker, name=step[0])
+            pending[future] = step[0], step[1], deadline, stage_ctx
+
+        margin_step = None
+        for step in steps:
+            if margin_depends_on_price and step[0] == "index_capital_flow":
+                margin_step = step
+            else:
+                start(step, budget)
+
+        while pending:
+            next_deadline = min(item[2] for item in pending.values())
+            wait(pending, timeout=max(0, next_deadline - time.monotonic()), return_when=FIRST_COMPLETED)
+            now = time.monotonic()
+            for future, (kind, label, deadline, stage_ctx) in list(pending.items()):
+                if not future.done() and now < deadline:
+                    continue
+                del pending[future]
+                if not future.done() or future.result() > deadline:
+                    logger.warning("%s %s 达到单项预算 %.1f 秒", ctx.target.symbol, label, budget)
+                    ctx.collection_records[kind] = make_record(
+                        "指数采集", "failed", error_kind="timeout", error_message=f"{label}达到单项预算")
+                else:
+                    field = _STEP_FIELDS[kind]
+                    setattr(ctx, field, getattr(stage_ctx, field))
+                    if kind in stage_ctx.collection_records:
+                        ctx.collection_records[kind] = stage_ctx.collection_records[kind]
+                if kind == "index_price" and margin_step is not None:
+                    start(margin_step, budget)
+                save(label)
 
 
     def _collect_strategy(self, ctx: IndexAnalysisContext, on_progress: ProgressCallback, *, refresh_cache: bool = False) -> IndexAnalysisContext:

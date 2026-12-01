@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from analysis.base import AnalysisModule
 from data.schemas import AnalysisResult, IndexAnalysisContext
+from data.us_cpi import CPI_MAX_AGE_DAYS, cpi_freshness_day
 from utils.numbers import is_finite_number
 
 
@@ -77,24 +78,27 @@ class MacroAnalyzer(AnalysisModule):
         notes, signals = list(macro.notes), []
         metrics: dict[str, Any] = {"indicator_dates": macro.indicator_dates, "notes": notes}
         for key, label, value, max_days in (
-            ("us_cpi_yoy", "美国CPI年率", macro.us_cpi_yoy, 90),
+            ("us_cpi_yoy", "美国CPI年率", macro.us_cpi_yoy, CPI_MAX_AGE_DAYS),
             ("us_10y_yield", "美国10年期国债收益率", macro.us_10y_yield, 14),
         ):
             raw_day = macro.indicator_dates.get(key, "")
+            released = macro.indicator_dates.get(f"{key}_release")
             metrics[key] = None
             try:
                 observed = date.fromisoformat(raw_day)
+                published = date.fromisoformat(released) if released else None
             except ValueError:
                 if value is not None:
                     notes.append(f"{label}日期未取得")
                 continue
-            if not 0 <= (today - observed).days <= max_days:
+            freshness_day = cpi_freshness_day(observed, published) if key == "us_cpi_yoy" else observed
+            if not observed <= freshness_day <= today or (today - freshness_day).days > max_days:
                 notes.append(f"{label}（{raw_day}）日期无效或已过期")
                 continue
             if is_finite_number(value):
                 metrics[key] = value
-                released = macro.indicator_dates.get(f"{key}_release")
-                dates = f"{observed:%Y-%m}，发布日期 {released}" if released else raw_day
+                dates = f"{observed:%Y-%m}，发布日期 {released}" if released else (
+                    f"{observed:%Y-%m}" if key == "us_cpi_yoy" else raw_day)
                 signals.append(f"{label} {value:g}%（{dates}）")
         status = "ok" if len(signals) == 2 and not notes else "partial" if signals or notes else "unavailable"
         return AnalysisResult(dimension=self.dimension, status=status, metrics=metrics,

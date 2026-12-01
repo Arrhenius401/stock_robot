@@ -128,6 +128,33 @@ class StrategyValuationProvider(StrategyDataProvider):
             self._write_cached(kind, key, {"ok": False, "error": str(exc)}, ttl=300)
             raise
 
+    def fetch_csi300_monthly(self, end: date) -> dict[str, dict[date, float]]:
+        """保留沪深300月末滚动PE和市净率，按指标独立校验。"""
+        import akshare as ak
+
+        result = {}
+        for key, fetch, column in (
+            ("monthly_pe", ak.stock_index_pe_lg, "滚动市盈率"),
+            ("monthly_pb", ak.stock_index_pb_lg, "市净率"),
+        ):
+            try:
+                frame: Any = fetch(symbol="沪深300")
+                months: dict[tuple[int, int], set[tuple[date, float]]] = {}
+                for row in frame.to_dict("records"):
+                    day = _date(row.get("日期"))
+                    number = _positive(row.get(column))
+                    if day is None or number is None or day > end or day.weekday() >= 5:
+                        continue
+                    if (day.year, day.month) == (end.year, end.month) and (end + timedelta(days=1)).month == end.month:
+                        continue
+                    months.setdefault((day.year, day.month), set()).add((day, number))
+                series = dict(sorted(next(iter(values)) for values in months.values() if len(values) == 1))
+                if series:
+                    result[key] = series
+            except Exception as exc:  # noqa: BLE001 — AkShare 请求和解析独立降级
+                logger.warning("沪深300月频估值获取失败 %s: %s", key, type(exc).__name__)
+        return result
+
     def fetch_sw(self, symbol: str, end: date) -> IndexValuationData | None:
         """按截止日缓存申万一级行业整批估值。"""
         kind, key = "valuation_sw", f"一级行业:{end}"

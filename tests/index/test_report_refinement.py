@@ -186,7 +186,7 @@ def test_objective_valuation_summary_does_not_label_valid_pe_invalid():
     assert "估值：" in IndexValuationAnalyzer().analyze(ctx).summary
 
 
-def test_two_pe_rows_are_distinguished_by_period():
+def test_report_prefers_ttm_pe_over_snapshot():
     from datetime import date
 
     from data.schemas import IndexValuationData
@@ -199,7 +199,7 @@ def test_two_pe_rows_are_distinguished_by_period():
             pe_snapshot_basis="官方当前PE（来源字段pe，口径未声明）"),
     )
     labels = [row["label"] for row in IndexReportBuilder().build(ctx, []).overview["display_rows"]]
-    assert labels.count("PE（日频）") == 1 and labels.count("PE（快照）") == 1
+    assert [label for label in labels if label.startswith("PE")] == ["PE（TTM）"]
 
 
 def test_valuation_coverage_uses_readable_dates_and_source_names():
@@ -281,7 +281,8 @@ def test_strategy_methodology_only_explains_relevant_metrics():
 def test_news_without_timestamp_omits_placeholder_but_keeps_source():
     from data.schemas import AnalysisResult
 
-    ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad"))
+    ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad"),
+                               extra_analysis_enabled=False)
     items = [{"title": "标题", "source": "来源", "url": "https://example.com/a"},
              {"title": "无来源", "source": "未记录", "url": "https://example.com/b"}]
     result = AnalysisResult(dimension="index_sentiment", status="ok", summary="新闻", metrics={"items": items})
@@ -289,3 +290,4 @@ def test_news_without_timestamp_omits_placeholder_but_keeps_source():
     assert "- 标题（来源）" in text
     assert "- 无来源" in text and "（未记录）" not in text
     assert "发布时间未记录" not in text
+    assert "暂无可核实的新闻" not in text

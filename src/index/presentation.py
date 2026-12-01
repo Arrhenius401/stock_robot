@@ -29,7 +29,10 @@ def _indicator_note(metrics: dict[str, Any], key: str) -> str:
         return ""
     dates = metrics.get("indicator_dates", {})
     release = dates.get(f"{key}_release")
-    return f"{dates[key][:7]}；发布日期 {release}" if release else dates.get(key, "")
+    day = dates.get(key, "")
+    if key == "us_cpi_yoy":
+        return f"{day[:7]}；发布日期 {release}" if release else day[:7]
+    return day
 
 
 def _valuation_source_names(*urls: str | None, fallback: str) -> str:
@@ -164,31 +167,51 @@ def build_quality(
     return quality
 
 
-def valuation_rows(ctx: IndexAnalysisContext) -> list[dict[str, str]]:
+def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -> list[dict[str, str]]:
     val = ctx.valuation_data
     if val is None:
         return []
     rows = []
-    pe_entries = [
-        (val.pe_ttm, val.pe_as_of or val.date, val.pe_basis or "滚动市盈率"),
-        (val.pe_snapshot, val.pe_snapshot_period or val.pe_snapshot_as_of or val.date,
-         val.pe_snapshot_basis or "官方快照，未声明TTM"),
-    ]
-    valid_pe = [(value, sampled, basis) for value, sampled, basis in pe_entries
-                if value is not None and is_finite_number(value)]
-    for index, (value, sampled, basis) in enumerate(valid_pe):
-        label = "PE"
-        if len(valid_pe) > 1:
-            label = "PE（日频）" if index == 0 else ("PE（月末快照）" if "月" in basis else "PE（快照）")
-        rows.append({"label": label, "value": f"{float(value):.2f}", "note": f"{sampled}；{basis}"})
+    if val.pe_ttm is not None and is_finite_number(val.pe_ttm):
+        rows.append({"label": "PE（TTM）", "value": f"{val.pe_ttm:.2f}",
+                     "note": f"{val.pe_as_of or val.date}；{val.pe_basis or '滚动市盈率'}"})
+    elif val.monthly_pe and not include_monthly:
+        latest = max(val.monthly_pe)
+        rows.append({"label": "PE（月末）", "value": f"{val.monthly_pe[latest]:.2f}",
+                     "note": f"{latest:%Y-%m}；{val.pe_snapshot_basis or '月末市盈率'}"})
+    elif not val.monthly_pe and val.pe_snapshot is not None and is_finite_number(val.pe_snapshot):
+        sampled = val.pe_snapshot_period or val.pe_snapshot_as_of or val.date
+        rows.append({"label": "PE（快照）", "value": f"{val.pe_snapshot:.2f}",
+                     "note": f"{sampled}；{val.pe_snapshot_basis or '官方快照，未声明TTM'}"})
     for label, value, sampled, basis in [
         ("PB", val.pb, val.pb_as_of or val.date, val.pb_basis or "市净率"),
         ("股息率", val.dividend_yield, val.date, "来源披露口径"),
     ]:
         if value is not None and is_finite_number(value):
             rows.append({"label": label, "value": f"{float(value):.2f}" + ("%" if label == "股息率" else ""), "note": f"{sampled}；{basis}"})
+    if not include_monthly and not is_positive_finite(val.pb) and val.monthly_pb:
+        latest = max(val.monthly_pb)
+        rows.append({"label": "PB（月末）", "value": f"{val.monthly_pb[latest]:.2f}",
+                     "note": f"{latest:%Y-%m}；{val.monthly_valuation_source}"})
     for label, value, count in [("PE历史分位", val.pe_percentile, val.pe_sample_count), ("PB历史分位", val.pb_percentile, val.pb_sample_count)]:
         valid = (val.valuation_valid and is_positive_finite(val.pe_ttm)) if label == "PE历史分位" else (val.pb_sample_count >= 252 and is_positive_finite(val.pb))
         if value is not None and is_valid_percentile(value) and valid:
             rows.append({"label": label, "value": f"{float(value):.1f}%", "note": f"近{val.percentile_lookback_years}年窗口，实际{count}个交易日；{val.percentile_sample_start}至{val.percentile_sample_end}"})
+    if include_monthly:
+        for label, monthly in (("PE", val.monthly_pe), ("PB", val.monthly_pb)):
+            if not monthly:
+                continue
+            days = sorted(monthly)
+            first, latest = days[0], days[-1]
+            count = len(days)
+            basis = ("滚动PE" if label == "PE" else "市净率") if val.symbol == "000300" else "月末加权平均PE"
+            rows.append({"label": f"{label}月频历史", "value": f"{monthly[latest]:.2f}",
+                         "note": f"{basis}最新值，{first:%Y-%m}至{latest:%Y-%m}，{count}个月末样本，{val.monthly_valuation_source}"})
+            if val.symbol == "000300" and count >= 60:
+                window = days[-60:]
+                offsets = [day.year * 12 + day.month for day in window]
+                if offsets == list(range(offsets[0], offsets[0] + 60)):
+                    rank = sum(monthly[day] <= monthly[latest] for day in window) / len(window) * 100
+                    rows.append({"label": f"{label}月频分位", "value": f"{rank:.1f}%",
+                                 "note": f"{window[0]:%Y-%m}至{latest:%Y-%m}，60个月末样本"})
     return rows

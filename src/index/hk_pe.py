@@ -20,7 +20,7 @@ SOURCES = {"00001.00": ("hsi", "HSI", "Hang Seng Index"),
            "02083.00": ("hstech", "HSTECH", "Hang Seng TECH Index")}
 
 
-def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date, float]:
+def _parse_hsi_pe_history(content: bytes, sheet_name: str, index_name: str) -> dict[date, float]:
     if not content.startswith(b"PK"):
         raise ValueError("恒生估值响应不是 XLSX")
     try:
@@ -59,9 +59,15 @@ def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date
                 results.append((day, float(ratio)))
         if not results:
             raise ValueError("恒生估值无有效月末数据")
-        return max(results)
+        return dict(sorted(results))
     except (KeyError, IndexError, TypeError, OSError, BadZipFile) as exc:
         raise ValueError("恒生估值文件无效") from exc
+
+
+def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date, float]:
+    history = _parse_hsi_pe_history(content, sheet_name, index_name)
+    latest = max(history)
+    return latest, history[latest]
 
 
 def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool = False) -> ValueResult[IndexValuationData]:
@@ -72,11 +78,15 @@ def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool =
     url = f"https://www.hsi.com.hk/content/dam/wpb/hsil/index_operation/historical_pe/en_hk/{series}/{series}.xlsx"
     entry = cache.get_entry("hsi_pe", code, "xlsx")
     def parse(raw: bytes) -> IndexValuationData:
-        day, value = parse_hsi_pe(raw, sheet, name)
+        history = _parse_hsi_pe_history(raw, sheet, name)
+        day = max(history)
+        value = history[day]
         month_only = code == "02083.00"
         return IndexValuationData(symbol=symbol, date=day, pe_snapshot=value, pe_snapshot_as_of=None if month_only else day,
             pe_snapshot_period=day.strftime("%Y-%m") if month_only else "",
             pe_snapshot_basis="月末加权平均市盈率", pe_snapshot_source_url=url, valuation_valid=False,
+            monthly_pe=history if code in {"00001.00", "00014.00"} else {},
+            monthly_valuation_source="恒生指数公司",
             valuation_notes=["官方月频快照，未提供可用于长期分位的完整历史"])
     old = None
     if entry:
