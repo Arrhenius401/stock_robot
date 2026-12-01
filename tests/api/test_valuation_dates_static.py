@@ -54,7 +54,7 @@ for(const [index,article] of articles.entries()) {
  const rows=descendants(article).filter(e=>e.tagName==='TR').map(e=>e.children.map(c=>c.textContent));
  if(!rows.some(c=>c[0]==='PB'&&c[1]==='2.00'&&c[2].includes('2026-09-30'))) throw new Error('新版PB数值和独立日期未保留');
  const end=index===0?'2026-10-22':'2026-10-21';
- if(!rows.some(c=>c[0]==='PE'&&c[1]==='20.00'&&c[2].includes(end))) throw new Error('新版PE日期被其他指数或PB覆盖');
+ if(!rows.some(c=>c[0]==='PE（TTM）'&&c[1]==='20.00'&&c[2].includes(end))) throw new Error('新版PE日期被其他指数或PB覆盖');
 }
 if(!box.textContent.includes(payload.compare.valuation_cutoff)) throw new Error('比较表统一日期缺失');
 // 旧快照保留原日期展示，仍能读取行内异日标记。
