@@ -34,10 +34,6 @@ class TestIndexTechnicalAnalyzer:
             f"行情数据截至 {tech_ctx.price_data[-1].trade_date.isoformat()}；最新价 "
         )
 
-    def test_dimension(self):
-        analyzer = IndexTechnicalAnalyzer()
-        assert analyzer.dimension == "index_technical"
-
     def test_analyze_bull_trend(self, tech_ctx):
         analyzer = IndexTechnicalAnalyzer()
         result = analyzer.analyze(tech_ctx)

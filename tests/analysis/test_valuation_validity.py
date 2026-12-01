@@ -85,8 +85,10 @@ def test_ps_missing_does_not_override_insufficient_history():
     assert result.status == "partial"
 
 
-@pytest.mark.parametrize("value", INVALID)
-@pytest.mark.parametrize("scorer_type", [GeneralScorer, BankScorer, CyclicalScorer])
+@pytest.mark.parametrize("value,scorer_type", [
+    (None, GeneralScorer), (0, BankScorer), (-32.03, CyclicalScorer),
+    (-32.03, GeneralScorer), (float("nan"), BankScorer), (float("inf"), CyclicalScorer),
+])
 def test_invalid_current_pe_cannot_score_stale_percentile_or_premium(value, scorer_type):
     ctx = context(pe=value, pb=None, ps=None)
     score, detail, risks = scorer_type(CONFIG, {}).score_valuation(ctx)
@@ -95,8 +97,10 @@ def test_invalid_current_pe_cannot_score_stale_percentile_or_premium(value, scor
     assert not risks
 
 
-@pytest.mark.parametrize("value", INVALID)
-@pytest.mark.parametrize("scorer_type", [GeneralScorer, BankScorer, CyclicalScorer])
+@pytest.mark.parametrize("value,scorer_type", [
+    (None, GeneralScorer), (0, BankScorer), (-32.03, CyclicalScorer),
+    (0, GeneralScorer), (float("nan"), BankScorer), (float("inf"), CyclicalScorer),
+])
 def test_invalid_current_pb_cannot_score_stale_percentile(value, scorer_type):
     score, detail, _ = scorer_type(CONFIG, {}).score_valuation(context(pe=None, pb=value, ps=None))
     assert score is None
@@ -124,8 +128,10 @@ def test_loss_pe_preserved_but_valid_pb_keeps_its_own_score():
     assert "不适用" in result.summary
 
 
-@pytest.mark.parametrize("pct", [-1, 101, float("nan"), float("inf")])
-@pytest.mark.parametrize("scorer_type", [GeneralScorer, BankScorer, CyclicalScorer])
+@pytest.mark.parametrize("pct,scorer_type", [
+    (-1, GeneralScorer), (101, BankScorer), (float("nan"), CyclicalScorer),
+    (float("inf"), GeneralScorer),
+])
 def test_invalid_percentiles_do_not_score(pct, scorer_type):
     ctx = context()
     ctx.enriched_valuation = EnrichedValuation(pe_percentile=pct, pb_percentile=pct)

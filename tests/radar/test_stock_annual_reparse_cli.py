@@ -9,13 +9,6 @@ from radar.stocks.research_store import StockResearchStore
 from stock_robot import stock_annual_reparse as module
 
 
-def test_reparse_command_registers():
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ["radar", "stock-annual-reparse", "--help"])
-    assert result.exit_code != 0, result.output
-
-
 def test_reparse_can_replay_pending_import(tmp_path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()

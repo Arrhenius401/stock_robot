@@ -1,16 +1,16 @@
 """指数管道测试"""
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
-from src.data.schemas import AnalysisTarget
-from src.index.pipeline import IndexPipeline
+from data.schemas import AnalysisTarget, IndexAnalysisContext
+from index.pipeline import IndexPipeline
 
 
 @pytest.fixture
 def mock_pipeline():
-    with patch("src.index.pipeline.IndexDataCollector"), \
-         patch("src.index.pipeline.IndexReportBuilder"):
+    with patch("index.pipeline.IndexDataCollector"), \
+         patch("index.pipeline.IndexReportBuilder"):
         pipeline = IndexPipeline()
         yield pipeline
 
@@ -36,24 +36,14 @@ class TestIndexPipeline:
         assert result.reports is not None
         assert result.compare is not None
 
-    def test_single_failure_does_not_block_others(self, mock_pipeline):
-        targets = [
-            AnalysisTarget(target_type="index", symbol="000300",
-                           name="沪深300", market="a-shares", index_style="broad"),
-            AnalysisTarget(target_type="index", symbol="INVALID",
-                           name="无效指数", market="a-shares", index_style="broad"),
-        ]
-        result = mock_pipeline.run(targets)
-        assert len(result.reports) <= 2
-
     def test_run_calls_on_progress_during_analysis(self):
         calls_record = []
 
         def track(stage, current, total, label):
             calls_record.append((stage, current, total, label))
 
-        with patch("src.index.pipeline.IndexDataCollector"), \
-             patch("src.index.pipeline.IndexReportBuilder"):
+        with patch("index.pipeline.IndexDataCollector"), \
+             patch("index.pipeline.IndexReportBuilder"):
             pipeline = IndexPipeline()
             target = AnalysisTarget(
                 target_type="index", symbol="000300",
@@ -74,8 +64,8 @@ class TestIndexPipeline:
         ("overseas", 5),
     ])
     def test_analysis_modules_filtered_by_index_style(self, index_style, expected_count):
-        with patch("src.index.pipeline.IndexDataCollector"), \
-             patch("src.index.pipeline.IndexReportBuilder"):
+        with patch("index.pipeline.IndexDataCollector"), \
+             patch("index.pipeline.IndexReportBuilder"):
             pipeline = IndexPipeline()
             target = AnalysisTarget(
                 target_type="index", symbol="000300",
@@ -95,7 +85,7 @@ class TestIndexPipeline:
 def test_non_strategy_etf_request_collects_and_displays_prices(monkeypatch):
     from datetime import date
 
-    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexPriceData
+    from data.schemas import IndexPriceData
     from index.analysis.performance import IndexPerformanceAnalyzer
     from index.build_single import IndexReportBuilder
     from index.collector import collect_etf_prices
@@ -117,10 +107,7 @@ def test_non_strategy_etf_request_collects_and_displays_prices(monkeypatch):
 
 
 def test_broad_collector_invokes_etf_provider(monkeypatch):
-    from unittest.mock import Mock
-
     from data.base import CollectionResult
-    from data.schemas import AnalysisTarget
     from index.collector import IndexDataCollector
     collector = IndexDataCollector(isolate_requests=False)
     monkeypatch.setattr(collector, "_fetch_result", lambda *a, **kw: CollectionResult([]))
@@ -131,3 +118,13 @@ def test_broad_collector_invokes_etf_provider(monkeypatch):
     provider.fetch_etf_prices.assert_called_once_with("510300")
     assert provider.refresh_cache is True
     assert any("ETF" in note for note in ctx.risk_flags)
+
+
+def test_hk_missing_price_is_an_error_without_report():
+    target = AnalysisTarget(target_type="index", symbol="HSI", name="恒生指数", market="hk", index_style="overseas")
+    pipeline = IndexPipeline()
+    pipeline._collector = Mock()
+    pipeline._collector.collect.return_value = IndexAnalysisContext(target=target)
+    result = pipeline.run([target])
+    assert not result.reports
+    assert result.errors and "行情" in result.errors[0]

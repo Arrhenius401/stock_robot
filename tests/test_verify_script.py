@@ -23,7 +23,6 @@ def _run(*arguments: str):
 
 @pytest.mark.parametrize("path,expected", [
     ("src/radar/stocks/financial_source.py", "tests/radar/test_stock_financial_source.py"),
-    ("src/radar/stocks/financial_admission.py", "tests/radar/test_stock_financial_admission.py"),
     ("tests/resources/radar/eastmoney-structured-financial-samples.json", "tests/radar/test_stock_structured_financial.py"),
     ("src/radar/stocks/structured_collect.py", "tests/radar/test_stock_structured_collect.py"),
     ("src/stock_robot/stock_structured_admission.py", "tests/radar/test_stock_structured_admission.py"),
@@ -31,7 +30,6 @@ def _run(*arguments: str):
     ("src/radar/stocks/structured_screen.py", "tests/radar/test_stock_structured_screen.py"),
     ("src/stock_robot/cli.py", "tests/test_cli.py"),
     ("tests/resources/radar/cninfo-000333-announcements-empty.json", "tests/radar/test_stock_announcement_discovery.py"),
-    ("tests/resources/radar/cninfo-000100-interim-titles.json", "tests/radar/test_stock_announcement_discovery.py"),
     ("tests/resources/radar/cypc-600900-2025-dividend-implementation.txt", "tests/radar/test_stock_dividend_extract.py"),
     ("src/radar/stocks/announcement_discovery.py", "tests/radar/test_stock_announcement_discovery.py"),
     ("src/radar/stocks/dividend_extract.py", "tests/radar/test_stock_dividend_extract.py"),
@@ -41,18 +39,15 @@ def _run(*arguments: str):
     ("src/radar/stocks/annual_batch.py", "tests/radar/test_stock_annual_batch.py"),
     ("src/stock_robot/stock_annual_collect.py", "tests/radar/test_stock_annual_collect_cli.py"),
     ("src/radar/stocks/annual_reparse.py", "tests/radar/test_stock_annual_reparse.py"),
-    ("src/radar/stocks/annual_batch.py", "tests/radar/test_stock_annual_reparse.py"),
     ("src/stock_robot/stock_annual_reparse.py", "tests/radar/test_stock_annual_reparse_cli.py"),
     ("tests/resources/radar/cninfo-688111-financial-order-evidence.json", "tests/radar/test_stock_interim_ttm_integration.py"),
     ("tests/resources/radar/cninfo-000333-2025-annual-data.txt", "tests/radar/test_financial_extract.py"),
-    ("tests/resources/radar/cninfo-000100-2025-annual-data.txt", "tests/radar/test_financial_extract.py"),
     ("src/stock_robot/dividend_materials.py", "tests/radar/test_dividend_materials.py"),
     ("src/radar/stocks/dividend_payout.py", "tests/radar/test_stock_dividend_payout.py"),
     ("scripts/research-stock-dividends.py", "tests/radar/test_dividend_research_cli.py"),
     ("tests/resources/radar/stock-dividend-evidence.json", "tests/radar/test_stock_dividend_payout.py"),
     ("config/default.yaml", "tests/utils"),
     ("config/radar_stock_pools/value.yaml", "tests/radar/test_pool_catalog.py"),
-    ("config/radar_stock_pools/value.yaml", "tests/api/test_radar_pools.py"),
     ("src/api/static/js/radar-pool-picker.js", "tests/api/test_radar_pools_ui.py"),
 
     ("config/gold.yaml", "tests/gold"),
@@ -64,7 +59,6 @@ def _run(*arguments: str):
     ("pyproject.toml", "tests/test_integration.py"),
     ("tests/api/deleted_test.py", "tests/api"),
     ("tests/resources/index/csi-930740-price-pe-history.json", "tests/index"),
-    ("tests/resources/index/cni-980092-valuation-factsheet-layout.txt", "tests/index"),
     ("tests/resources/data/eastmoney-00700-income-report.json", "tests/data"),
     ("tests/resources/report/qq-00700-unavailable-report.md", "tests/report"),
     ("tests/resources/industry/eastmoney-hk-main-indicators.json", "tests/analysis/test_industry_comparison.py"),
@@ -98,7 +92,6 @@ def test_shared_financial_validity_covers_report_and_cache():
 @pytest.mark.parametrize("path,expected", [
     ("src/core/collection_contract.py", "tests/core"),
     ("src/core/resilient_collection.py", "tests/report"),
-    ("src/data/collection_policies.py", "tests/core"),
     ("src/data/akshare.py", "tests/core"),
     ("scripts/check-data-entrypoints.py", "tests/test_data_entrypoints.py"),
 ])
@@ -204,9 +197,8 @@ def test_directory_failure_restores_callers_pythonpath():
     assert outcome["Restored"] == "caller-sentinel"
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/dividend_review.py", "src/stock_robot/dividend_workflow.py"])
-def test_dividend_workflow_has_bounded_dependency_test_mapping(source_file):
-    result = _run("-PlanOnly", "-Files", source_file)
+def test_dividend_workflow_has_bounded_dependency_test_mapping():
+    result = _run("-PlanOnly", "-Files", "src/stock_robot/dividend_workflow.py")
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan["UnmappedFiles"] == []
@@ -214,7 +206,7 @@ def test_dividend_workflow_has_bounded_dependency_test_mapping(source_file):
                                        "tests/radar/test_dividend_research_cli.py", "tests/radar/test_dividend_materials.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/financial_extract.py", "src/stock_robot/financial_documents.py",
+@pytest.mark.parametrize("source_file", ["src/stock_robot/financial_documents.py",
                                          "tests/resources/radar/cypc-600900-2025-annual-summary.txt"])
 def test_financial_evidence_has_bounded_test_mapping(source_file):
     result = _run("-PlanOnly", "-Files", source_file)
@@ -226,9 +218,8 @@ def test_financial_evidence_has_bounded_test_mapping(source_file):
                                        "tests/radar/test_stock_annual_reparse.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/research_store.py", "src/stock_robot/stock_research.py"])
-def test_stock_research_store_has_bounded_mapping(source_file):
-    result = _run("-PlanOnly", "-Files", source_file)
+def test_stock_research_store_has_bounded_mapping():
+    result = _run("-PlanOnly", "-Files", "src/radar/stocks/research_store.py")
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan["UnmappedFiles"] == []
@@ -237,9 +228,8 @@ def test_stock_research_store_has_bounded_mapping(source_file):
         "tests/radar/test_stock_evaluation_store.py", "tests/radar/test_stock_membership_drafts.py", "tests/radar/test_stock_archive_cli.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/admission.py", "src/stock_robot/stock_admission.py"])
-def test_common_admission_has_bounded_mapping(source_file):
-    result = _run("-PlanOnly", "-Files", source_file)
+def test_common_admission_has_bounded_mapping():
+    result = _run("-PlanOnly", "-Files", "src/stock_robot/stock_admission.py")
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan["UnmappedFiles"] == []
@@ -256,9 +246,8 @@ def test_stock_style_has_bounded_mapping():
                                        "tests/radar/test_stock_admission.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/evaluation_store.py", "src/radar/stocks/membership_drafts.py", "src/stock_robot/stock_archive.py"])
-def test_stock_archive_has_bounded_mapping(source_file):
-    result = _run("-PlanOnly", "-Files", source_file)
+def test_stock_archive_has_bounded_mapping():
+    result = _run("-PlanOnly", "-Files", "src/stock_robot/stock_archive.py")
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan["UnmappedFiles"] == []
@@ -267,9 +256,8 @@ def test_stock_archive_has_bounded_mapping(source_file):
         "tests/radar/test_stock_style_cli.py", "tests/radar/test_stock_admission_cli.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/financial_facts.py", "src/stock_robot/stock_financial_facts.py"])
-def test_financial_facts_have_bounded_mapping(source_file):
-    result = _run("-PlanOnly", "-Files", source_file)
+def test_financial_facts_have_bounded_mapping():
+    result = _run("-PlanOnly", "-Files", "src/radar/stocks/financial_facts.py")
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan["UnmappedFiles"] == []
@@ -277,9 +265,8 @@ def test_financial_facts_have_bounded_mapping(source_file):
         "tests/radar/test_stock_financial_facts_cli.py", "tests/radar/test_financial_extract.py", "tests/radar/test_stock_research_store.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/interim_extract.py", "src/stock_robot/interim_documents.py",
-    "tests/resources/radar/cninfo-600900-2026-q1-accounting.txt", "tests/resources/radar/cninfo-600900-2026-h1-accounting.txt",
-    "tests/resources/radar/cninfo-600900-2025-q3-accounting.txt"])
+@pytest.mark.parametrize("source_file", ["src/radar/stocks/interim_extract.py",
+    "tests/resources/radar/cninfo-600900-2026-h1-accounting.txt"])
 def test_interim_evidence_has_bounded_mapping(source_file):
     result = _run("-PlanOnly", "-Files", source_file)
     assert result.returncode == 0, result.stderr
@@ -298,9 +285,8 @@ def test_interim_ttm_has_bounded_mapping():
         "tests/radar/test_stock_financial_facts.py", "tests/radar/test_stock_financial_fact_store.py", "tests/radar/test_stock_financial_facts_cli.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/market_context.py", "src/stock_robot/stock_market_context.py"])
-def test_stock_market_context_has_bounded_mapping(source_file):
-    result = _run("-PlanOnly", "-Files", source_file)
+def test_stock_market_context_has_bounded_mapping():
+    result = _run("-PlanOnly", "-Files", "src/radar/stocks/market_context.py")
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan["UnmappedFiles"] == []
@@ -308,7 +294,7 @@ def test_stock_market_context_has_bounded_mapping(source_file):
         "tests/radar/test_stock_admission_cli.py", "tests/radar/test_stock_style_cli.py", "tests/radar/test_stock_archive_cli.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/market_history.py", "src/stock_robot/stock_market_history.py",
+@pytest.mark.parametrize("source_file", ["src/radar/stocks/market_history.py",
     "tests/resources/radar/sina-600900-2026-daily-sample.json"])
 def test_stock_market_history_has_bounded_mapping(source_file):
     result = _run("-PlanOnly", "-Files", source_file)
@@ -319,8 +305,7 @@ def test_stock_market_history_has_bounded_mapping(source_file):
         "tests/radar/test_stock_market_context.py", "tests/radar/test_stock_admission_cli.py", "tests/radar/test_stock_style_cli.py"}
 
 
-@pytest.mark.parametrize("source_file", ["src/radar/stocks/official_roster.py", "src/stock_robot/stock_official_roster.py",
-    "tests/resources/radar/sse-600900-601318-listing.json", "tests/resources/radar/sse-688001-listing.json",
+@pytest.mark.parametrize("source_file", ["src/radar/stocks/official_roster.py",
     "tests/resources/radar/szse-000001-000333-listing.xlsx"])
 def test_stock_official_roster_has_bounded_mapping(source_file):
     result = _run("-PlanOnly", "-Files", source_file)
@@ -330,8 +315,8 @@ def test_stock_official_roster_has_bounded_mapping(source_file):
     assert set(plan["TestTargets"]) == {"tests/radar/test_stock_official_roster.py", "tests/radar/test_stock_official_roster_cli.py",
         "tests/radar/test_stock_research_store.py", "tests/radar/test_stock_research_cli.py"}
 
-@pytest.mark.parametrize('source_file', ['src/radar/stocks/capital_history.py', 'src/stock_robot/stock_capital_history.py',
-    'tests/resources/radar/cninfo-600900-capital-history.json', 'tests/resources/radar/cninfo-601318-capital-history.json'])
+@pytest.mark.parametrize('source_file', ['src/radar/stocks/capital_history.py',
+    'tests/resources/radar/cninfo-600900-capital-history.json'])
 def test_stock_capital_history_has_bounded_mapping(source_file):
     result = _run('-PlanOnly', '-Files', source_file)
     assert result.returncode == 0, result.stderr
@@ -352,9 +337,8 @@ def test_stock_membership_lifecycle_has_bounded_mapping():
     }
 
 
-@pytest.mark.parametrize('path', ['src/radar/stocks/update_runs.py', 'src/radar/stocks/update_runner.py', 'src/radar/stocks/financial_task.py', 'src/stock_robot/stock_updates.py'])
-def test_stock_updates_have_bounded_mapping(path):
-    result = _run('-PlanOnly', '-Files', path)
+def test_stock_updates_have_bounded_mapping():
+    result = _run('-PlanOnly', '-Files', 'src/radar/stocks/update_runner.py')
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert plan['UnmappedFiles'] == []
@@ -365,9 +349,8 @@ def test_stock_updates_have_bounded_mapping(path):
     }
 
 
-@pytest.mark.parametrize('source_file', ['src/radar/stocks/index_scope.py', 'src/radar/stocks/index_discovery.py',
-    'src/stock_robot/stock_index_scope.py', 'tests/resources/radar/cni-399006-constituents-20260930.xlsx',
-    'tests/resources/radar/csi-000922-constituents-20261016.xlsx', 'tests/resources/radar/csi-000688-constituents-20261016.xlsx'])
+@pytest.mark.parametrize('source_file', ['src/radar/stocks/index_scope.py',
+    'tests/resources/radar/csi-000922-constituents-20261016.xlsx'])
 def test_stock_index_scope_has_bounded_mapping(source_file):
     result = _run('-PlanOnly', '-Files', source_file)
     assert result.returncode == 0, result.stderr

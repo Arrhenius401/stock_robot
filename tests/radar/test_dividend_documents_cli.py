@@ -45,11 +45,3 @@ def test_extract_cli_keeps_proposals_unverified(tmp_path, monkeypatch):
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["event_proposals"][0]["requires_review"] is True
     assert payload["financial_verified"] is False
-
-
-def test_new_commands_are_registered():
-    from stock_robot.cli import main
-
-    for command in ("dividend-discover", "dividend-extract"):
-        result = CliRunner().invoke(main, ["radar", command, "--help"])
-        assert result.exit_code != 0

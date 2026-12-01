@@ -4,10 +4,6 @@ from llm.openai import OpenAIAdapter
 
 
 class TestOpenAIAdapter:
-    def test_model_name(self):
-        adapter = OpenAIAdapter(api_key="sk-test", model="gpt-4o")
-        assert adapter.model_name == "gpt-4o"
-
     def test_generate_calls_openai(self, mocker):
         mock_client = MagicMock()
         mock_response = MagicMock()

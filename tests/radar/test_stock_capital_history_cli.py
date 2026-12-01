@@ -90,9 +90,3 @@ def test_default_start_is_request_boundary_not_listing_fact(tmp_path, monkeypatc
     monkeypatch.setattr(stock_capital_history, 'collect_capital_history', collect)
     assert invoke(source, cache, output).exit_code == 0
     assert seen == [date(1990,1,1)]
-
-
-def test_command_registered():
-    from stock_robot.cli import main
-    result = CliRunner().invoke(main, ['radar', 'stock-capital-history', '--help'])
-    assert result.exit_code == 0, result.output

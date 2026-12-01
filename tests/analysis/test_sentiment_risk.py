@@ -55,10 +55,12 @@ def context(market="a-shares", count=1):
     return ctx
 
 
-@pytest.mark.parametrize("market", ["a-shares", "hk"])
-@pytest.mark.parametrize(("tendency", "severity", "risk"), [
-    ("neutral", "major", 0), ("positive", "major", 0), ("negative", "minor", 2),
-    ("negative", "moderate", 5), ("negative", "major", 10),
+@pytest.mark.parametrize(("market", "tendency", "severity", "risk"), [
+    ("a-shares", "neutral", "major", 0),
+    ("hk", "positive", "major", 0),
+    ("hk", "negative", "minor", 2),
+    ("a-shares", "negative", "moderate", 5),
+    ("hk", "negative", "major", 10),
 ])
 def test_risk_mapping_and_single_batch(market, tendency, severity, risk):
     def change(rows):

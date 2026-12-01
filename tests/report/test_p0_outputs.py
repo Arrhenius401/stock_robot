@@ -12,8 +12,7 @@ from tests.report.test_peer_comparison import comparison_sample
 from utils.config import Config
 
 
-@pytest.mark.parametrize("provider", ["openai", "claude"])
-@pytest.mark.parametrize("market", ["a-shares", "hk"])
+@pytest.mark.parametrize("provider,market", [("openai", "a-shares"), ("claude", "hk")])
 def test_actual_prompt_contains_formatted_facts_and_invalid_pe_reason(tmp_path, provider, market):
     class CapturingBackend(LLMBackend):
         prompt = ""

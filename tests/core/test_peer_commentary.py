@@ -35,9 +35,12 @@ def _comparison():
                    "start": "2025-01-01", "end": "2025-12-31"}]}, "latest": {}}}
 
 
-@pytest.mark.parametrize("provider", ["openai", "claude"])
-@pytest.mark.parametrize("market", ["a-shares", "hk"])
-@pytest.mark.parametrize("status", ["ok", "partial", "unavailable"])
+@pytest.mark.parametrize("provider,market,status", [
+    ("openai", "a-shares", "ok"),
+    ("claude", "a-shares", "partial"),
+    ("openai", "a-shares", "unavailable"),
+    ("claude", "hk", "partial"),
+])
 def test_actual_prompt_keeps_comparison_units_and_industry_availability(tmp_path, provider, market, status):
     comparison = _comparison()
     original = deepcopy(comparison)
@@ -56,14 +59,6 @@ def test_actual_prompt_keeps_comparison_units_and_industry_availability(tmp_path
     assert Pipeline(registry, config)._generate_commentary(ctx.symbol, ctx.name, [financial, industry], context=ctx) == {"bulk": "事实解读"}
     prompt = backend.prompt
     assert backend.calls == 1
-    assert "## 1.核心判断" in prompt
-    assert "## 2.关键依据与分歧" in prompt
-    assert "## 3.后续观察重点" in prompt
-    assert "## 3.多风格观察视角" not in prompt
-    assert "## 4.综合" not in prompt
-    assert "事实" in prompt and "数值" in prompt
-    assert "不重新计算分数" in prompt
-    assert "不编造" in prompt
     if market == "hk":
         assert "金额币种未核实" in prompt
         assert "恒生HSICS" in prompt

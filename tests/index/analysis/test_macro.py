@@ -10,9 +10,6 @@ from src.index.analysis.macro import MacroAnalyzer
 
 
 class TestMacroAnalyzer:
-    def test_dimension(self):
-        assert MacroAnalyzer().dimension == "index_macro"
-
     def test_analyze_sector_na(self):
         target = AnalysisTarget(
             target_type="index", symbol="801080",

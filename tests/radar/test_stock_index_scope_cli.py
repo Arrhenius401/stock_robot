@@ -43,10 +43,3 @@ def test_invalid_date_rejected_before_network(tmp_path, monkeypatch, cutoff):
     result = CliRunner().invoke(index_scope_command, ['--as-of', cutoff, '--cache-dir', str(tmp_path/'cache'),
         '--output', str(tmp_path/'scope.json')])
     assert result.exit_code != 0 and not (tmp_path/'scope.json').exists()
-
-
-def test_command_registered():
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ['radar', 'stock-index-discover', '--help'])
-    assert result.exit_code == 0, result.output

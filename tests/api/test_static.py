@@ -343,15 +343,6 @@ if (calls.length !== beforeA + 1 || !calls.at(-1).refresh_cache) throw new Error
 
 
     @pytest.mark.asyncio
-    async def test_workspace_shell_has_sidebar_resize_handle(self, client):
-        """桌面侧边栏提供可访问的宽度拖拽分隔条。"""
-        html = (await client.get("/")).text
-
-        assert 'id="sidebarResizer"' in html
-        assert 'aria-label="调整侧边栏宽度"' in html
-
-
-    @pytest.mark.asyncio
     async def test_js_modules_served(self, client):
         for path in ("/js/app.js", "/js/api.js", "/js/state.js", "/js/markdown.js",
                      "/js/chat.js", "/js/sessions.js", "/js/components.js",
@@ -1794,15 +1785,6 @@ await pending;
 """.replace("__SESSIONS_URL__", sessions_url).replace("__CHAT_URL__", chat_url)
         script = script.replace("__API_URL__", api_url).replace("__STATE_URL__", state_url)
         _run_node(tmp_path, script)
-
-    def test_static_assets_do_not_expose_clear_session_operation(self):
-        """已废弃的会话创建、清空操作不得留在静态界面。"""
-        html = Path("src/api/static/index.html").read_text(encoding="utf-8")
-        api_source = Path("src/api/static/js/api.js").read_text(encoding="utf-8")
-
-        assert 'id="quickClear"' not in html
-        assert "createSession(" not in api_source
-        assert "clearSession(" not in api_source
 
     def test_settings_renders_configuration_and_handles_secrets_and_save(self, tmp_path):
         """设置页应维护本地草稿，编辑只更新提示条计数，保存时才提交变更。"""

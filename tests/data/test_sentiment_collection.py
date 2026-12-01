@@ -2,9 +2,11 @@
 from datetime import datetime
 
 import pandas as pd
+import pytest
 
 from data.akshare import AkShareAdapter
 from data.hk_news import HK_TZ, normalize_news
+from data.news_relevance import name_aliases
 from data.sentiment_rules import mark_related
 
 NOW = datetime(2026, 10, 25, 15, tzinfo=HK_TZ)
@@ -15,6 +17,19 @@ def test_mark_related_uses_name_and_code_without_model():
     result = mark_related(items, name="贵州茅台", symbol="600519")
     assert [item["related"] for item in result] == [True, True, False]
     assert all(item["assessable"] is False for item in result)
+
+
+@pytest.mark.parametrize("name,alias", [
+    ("中国平安", "平安"),
+    ("招商银行", "招商"),
+    ("宁德时代", "宁德"),
+    ("腾讯控股", "腾讯"),
+    ("美团", "美团"),
+])
+def test_company_aliases_exclude_generic_words(name, alias):
+    aliases = name_aliases(name)
+    assert alias in aliases
+    assert not set(aliases) & {"中国", "时代", "银行", "控股"}
 
 
 class FrozenDatetime(datetime):

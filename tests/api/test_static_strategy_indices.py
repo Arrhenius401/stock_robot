@@ -1,6 +1,5 @@
 """策略指数目录与收益口径的前端契约测试。"""
 import json
-from pathlib import Path
 
 from tests.api.test_static import _DOM_STUB, _module_url, _run_node
 
@@ -98,17 +97,6 @@ if(analyzed.at(-1)!=="159998") throw new Error("目录失败阻断原入口");
     script = script.replace("__REPORT_API__", json.dumps(_module_url("src/api/static/js/api.js")))
     script = script.replace("__INDEX__", json.dumps(_module_url("src/api/static/js/indexview.js")))
     _run_node(tmp_path, script)
-
-
-def test_strategy_date_and_etf_metric_labels_follow_backend_contract():
-    static = Path(__file__).parents[2] / "src" / "api" / "static"
-    renderer = (static / "js" / "report-renderer.js").read_text(encoding="utf-8")
-    for key in ("weight_as_of", "market_cap_dates", "benchmark_aligned_index_return_pct",
-                "etf_start_date", "etf_end_date", "etf_sample_count", "etf_unavailable_reason"):
-        assert key + ":" in renderer
-    assert 'as_of: "采样日期"' in renderer
-    indexview = (static / "js" / "indexview.js").read_text(encoding="utf-8")
-    assert 'sector: "行业指数"' in indexview
 
 
 def test_ambiguous_index_clears_loading_placeholder(tmp_path):

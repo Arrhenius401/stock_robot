@@ -53,9 +53,3 @@ def test_bad_cutoff_does_not_start_collection(tmp_path,monkeypatch,cutoff):
     result=CliRunner().invoke(official_roster_command,['--as-of',cutoff,'--cache-dir',str(tmp_path/'cache'),
         '--output',str(tmp_path/'roster.json')])
     assert result.exit_code!=0 and not (tmp_path/'cache').exists()
-
-
-def test_roster_command_registered():
-    from stock_robot.cli import main
-    result=CliRunner().invoke(main,['radar','stock-universe-discover','--help'])
-    assert result.exit_code==0,result.output

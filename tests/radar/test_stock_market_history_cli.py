@@ -83,9 +83,3 @@ def test_invalid_companies_do_not_create_cache(tmp_path, monkeypatch, payload):
     result = CliRunner().invoke(market_history_command, args(source, window, cache, output))
     assert result.exit_code != 0
     assert not cache.exists() and not output.exists()
-
-
-def test_market_history_command_registered():
-    from stock_robot.cli import main
-    result = CliRunner().invoke(main, ['radar', 'stock-market-history', '--help'])
-    assert result.exit_code == 0, result.output

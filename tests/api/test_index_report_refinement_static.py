@@ -1,6 +1,11 @@
 """新版指数报告的展示与降级契约。"""
 import json
+from datetime import date
 
+from data.schemas import AnalysisTarget, CapitalFlowData, IndexAnalysisContext
+from index.analysis.capital_flow import CapitalFlowAnalyzer
+from index.build_compare import IndexCompareReportBuilder
+from index.build_single import IndexReportBuilder
 from tests.api.test_static import _DOM_STUB, _module_url, _run_node
 
 
@@ -58,4 +63,79 @@ const article=renderIndexReport({tag_technical:'bull',tag_valuation:'invalid',
 for(const word of ['测试ETF','510300','样本风险','多头','无效','滚动估值','历史样本不足'])
  if(!article.textContent.includes(word))throw Error('缺失 '+word);
 '''.replace('__RENDERER__', json.dumps(_module_url('src/api/static/js/report-renderer.js')))
+    _run_node(tmp_path, script)
+
+
+def test_web_uses_capital_display_without_recalculating_summary(tmp_path):
+    ctx = IndexAnalysisContext(target=AnalysisTarget(
+        target_type="index", symbol="000300", name="沪深300", index_style="broad"))
+    ctx.capital_flow = CapitalFlowData(symbol="000300", date=date(2026, 10, 20), north_bound=0)
+    report = IndexReportBuilder().build(ctx, [CapitalFlowAnalyzer().analyze(ctx)])
+    compare = IndexCompareReportBuilder().build([ctx], [report])
+    payload = {"reports": [report.model_dump(mode="json")], "compare": {"headers": compare.headers, "rows": compare.rows}}
+    script = _DOM_STUB + "\nconst payload=" + json.dumps(payload, ensure_ascii=False) + ";\n"
+    script += "const {api}=await import(" + json.dumps(_module_url("src/api/static/js/api.js")) + ");\n"
+    script += "const {openIndex}=await import(" + json.dumps(_module_url("src/api/static/js/indexview.js")) + ");\n"
+    script += r'''
+const box=makeElement('indexContent');
+api.index=async()=>payload;
+await openIndex('000300');
+if(!box.textContent.includes('无净流入或净流出')) throw new Error('新版资金未正确解释真实零值');
+if(payload.compare.headers.includes('资金') || payload.compare.headers.includes('综合评级')) throw new Error('新版比较表仍将资金作为投票标签');
+if(!box.textContent.includes(payload.reports[0].section_capital.display.summary)) throw new Error('新版资金摘要未使用共享展示文案');
+if(box.textContent.includes('净流出 0.0亿')) throw new Error('零值被误报为流出');
+if(payload.reports[0].position_coeff!==null || /仓位|综合评级/.test(box.textContent)) throw new Error('新版出现仓位或评级');
+// 旧归档仍沿用已有展示元数据；新契约不反向重写旧快照。
+const legacy={...payload.reports[0],report_version:1,position_coeff:0.4,composite_comment:'旧归档结论',visible_sections:['capital']};
+api.index=async()=>({reports:[legacy],compare:{headers:['指数名称','资金'],rows:payload.compare.rows}});
+await openIndex('000300');
+if((box.textContent.match(/无净流入或净流出/g)||[]).length<2) throw new Error('旧归档资金卡片与比较表展示不一致');
+if(!descendants(box).some(e=>e.innerHTML.includes('旧归档结论'))||!box.textContent.includes('0.4')) throw new Error('旧归档结论或系数丢失');
+if(box.textContent.includes('净流出 0.0亿')) throw new Error('旧归档忽略共享零值展示文案');
+'''
+    _run_node(tmp_path, script)
+
+
+def test_index_web_summary_and_comparison_keep_independent_dates(tmp_path):
+    from datetime import date
+
+    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexValuationData
+    from index.analysis.valuation import IndexValuationAnalyzer
+    from index.build_compare import IndexCompareReportBuilder
+    from index.build_single import IndexReportBuilder
+
+    contexts, reports = [], []
+    for code, end in (("000015", date(2026, 10, 22)), ("000922", date(2026, 10, 21))):
+        val = IndexValuationData(symbol=code, date=end, pe_ttm=20, pb=2, pe_percentile=50,
+            pe_as_of=end, pb_as_of=date(2026, 9, 30), percentile_sample_end=end)
+        ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol=code,
+            name=code, index_style="strategy"), valuation_data=val)
+        contexts.append(ctx)
+        reports.append(IndexReportBuilder().build(ctx, [IndexValuationAnalyzer().analyze(ctx)]))
+    compare = IndexCompareReportBuilder().build(contexts, reports)
+    payload = {"reports": [report.model_dump(mode="json") for report in reports],
+               "compare": {"headers": compare.headers, "rows": compare.rows, "valuation_cutoff": compare.valuation_cutoff}}
+    script = _DOM_STUB + "\nconst payload=" + json.dumps(payload, ensure_ascii=False) + ";\n"
+    script += "const {api}=await import(" + json.dumps(_module_url("src/api/static/js/api.js")) + ");\n"
+    script += "const {openIndex}=await import(" + json.dumps(_module_url("src/api/static/js/indexview.js")) + ");\n"
+    script += r'''
+const box=makeElement('indexContent');
+api.index=async()=>payload;
+await openIndex('000015 000922');
+if(!box.textContent.includes('50.00%（截至 2026-10-21）')) throw new Error('对比表漏异日日期');
+const articles=byClass(box,'index-report');
+if(articles.length!==2) throw new Error('新版指数报告数量不符');
+for(const [index,article] of articles.entries()) {
+ const rows=descendants(article).filter(e=>e.tagName==='TR').map(e=>e.children.map(c=>c.textContent));
+ if(!rows.some(c=>c[0]==='PB'&&c[1]==='2.00'&&c[2].includes('2026-09-30'))) throw new Error('新版PB数值和独立日期未保留');
+ const end=index===0?'2026-10-22':'2026-10-21';
+ if(!rows.some(c=>c[0]==='PE（TTM）'&&c[1]==='20.00'&&c[2].includes(end))) throw new Error('新版PE日期被其他指数或PB覆盖');
+}
+if(!box.textContent.includes(payload.compare.valuation_cutoff)) throw new Error('比较表统一日期缺失');
+// 旧快照保留原日期展示，仍能读取行内异日标记。
+api.index=async()=>({reports:payload.reports.map(r=>({...r,report_version:1}))});
+await openIndex('000015 000922');
+if(!descendants(box).some(e=>e.innerHTML.includes('PB 2.00（截至 2026-09-30）'))) throw new Error('旧报告摘要漏PB日期');
+if((box.textContent.match(/估值数据截至 2026-10-22/g)||[]).length<1) throw new Error('旧报告概览日期丢失');
+'''
     _run_node(tmp_path, script)

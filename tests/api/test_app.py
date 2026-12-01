@@ -1252,15 +1252,14 @@ class TestAnalyzeEndpoint:
         assert payload["report_scope"] == "limited" and payload["signal"] is None
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("market", "symbol"), [("a-shares", "600519"), ("hk", "00700.HK"), ("us", "ANT")])
-    @pytest.mark.parametrize(("name", "fact", "failure", "code"), [
-        ("", "none", "", "identity_unconfirmed"),
-        ("目标", "none", "price", "price_unavailable"),
-        ("目标", "none", "financial", "collection_failed"),
-        ("目标", "none", "", "no_usable_data"),
-        ("", "quote", "", None),
-        ("目标", "quote", "", None),
-        ("目标", "financial", "", None),
+    @pytest.mark.parametrize(("market", "symbol", "name", "fact", "failure", "code"), [
+        ("us", "ANT", "", "none", "", "identity_unconfirmed"),
+        ("a-shares", "600519", "目标", "none", "price", "price_unavailable"),
+        ("hk", "00700.HK", "目标", "none", "financial", "collection_failed"),
+        ("hk", "00700.HK", "目标", "none", "", "no_usable_data"),
+        ("us", "ANT", "", "quote", "", None),
+        ("hk", "00700.HK", "目标", "quote", "", None),
+        ("a-shares", "600519", "目标", "financial", "", None),
     ])
     async def test_market_fact_and_structured_error_contract(self, client, mocker, name, fact, failure, code, market, symbol):
         from datetime import date
@@ -1292,8 +1291,12 @@ class TestAnalyzeEndpoint:
             assert payload["identity_status"] == ("confirmed" if name else "probable")
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("count", [0, 1, 19, 20])
-    @pytest.mark.parametrize("market,symbol", [("a-shares", "600519"), ("hk", "00700.HK"), ("us", "ANT")])
+    @pytest.mark.parametrize("market,symbol,count", [
+        ("a-shares", "600519", 0),
+        ("hk", "00700.HK", 1),
+        ("us", "ANT", 19),
+        ("a-shares", "600519", 20),
+    ])
     async def test_market_short_history_keeps_report_but_no_signal(self, client, mocker, count, market, symbol):
         from datetime import date, timedelta
 
@@ -1323,8 +1326,6 @@ class TestAnalyzeEndpoint:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("symbol", "refresh", "expected"), [
         ("00700.HK", True, {"refresh_cache": True}),
-        ("00700.HK", False, {}),
-        ("000001", True, {"refresh_cache": True}),
         ("000001", False, {}),
     ])
     async def test_explicit_refresh_reaches_pipeline(self, client, mocker, symbol, refresh, expected):

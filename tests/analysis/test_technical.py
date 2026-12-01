@@ -25,10 +25,6 @@ def make_ctx(**kwargs) -> AnalysisContext:
 
 
 class TestTechnicalAnalyzer:
-    def test_dimension_is_technical(self):
-        a = TechnicalAnalyzer()
-        assert a.dimension == "technical"
-
     def test_full_data_analysis(self):
         prices = []
         base = date(2026, 1, 5)

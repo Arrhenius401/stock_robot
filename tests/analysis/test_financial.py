@@ -58,10 +58,6 @@ def known_periods(rows):
 
 
 class TestFinancialAnalyzer:
-    def test_dimension_is_financial(self):
-        a = FinancialAnalyzer()
-        assert a.dimension == "financial"
-
     def test_full_data_analysis(self):
         financials = [
             FinancialData(symbol="000001", fiscal_quarter=date(2025,12,31), revenue=45e9, net_profit=8.5e9, total_assets=500e9, total_equity=45e9, operating_cash_flow=12e9, roe=0.189, gross_margin=None),

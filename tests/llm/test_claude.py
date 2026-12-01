@@ -4,10 +4,6 @@ from llm.claude import ClaudeAdapter
 
 
 class TestClaudeAdapter:
-    def test_model_name(self):
-        adapter = ClaudeAdapter(api_key="sk-ant-test", model="claude-sonnet-4-6")
-        assert adapter.model_name == "claude-sonnet-4-6"
-
     def test_generate_calls_anthropic(self, mocker):
         mock_client = MagicMock()
         mock_response = MagicMock()

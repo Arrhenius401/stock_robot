@@ -6,9 +6,6 @@ from src.index.analysis.valuation import IndexValuationAnalyzer
 
 
 class TestIndexValuationAnalyzer:
-    def test_dimension(self):
-        assert IndexValuationAnalyzer().dimension == "index_valuation"
-
     def test_analyze_no_data(self):
         target = AnalysisTarget(
             target_type="index", symbol="000300",

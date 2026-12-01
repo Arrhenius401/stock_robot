@@ -79,6 +79,9 @@ def test_sync_cache_nanosecond_boundaries(tmp_path, monkeypatch, age_ns, expecte
     monkeypatch.setattr(time, 'time', lambda: (stamp - 1000) / 1_000_000_000)
     monkeypatch.setattr(time, 'time_ns', lambda: stamp + age_ns)
     calls = []
+    saved = []
+    monkeypatch.setattr('data.index_catalog_sources.save_catalog_snapshot',
+                        lambda destination, records: saved.append((destination, records)))
 
     def fetch():
         calls.append(1)
@@ -86,6 +89,7 @@ def test_sync_cache_nanosecond_boundaries(tmp_path, monkeypatch, age_ns, expecte
 
     assert sync_catalog(path, fetch, ttl_seconds=10)[1] == expected
     assert len(calls) == (0 if expected == 'cache' else 1)
+    assert saved == ([] if expected == 'cache' else [(path, entries)])
 
 
 def test_sync_uses_fresh_cache_and_preserves_old_on_failure(tmp_path):

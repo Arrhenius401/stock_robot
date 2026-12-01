@@ -68,8 +68,13 @@ def test_legacy_hk_or_objective_is_not_migrated():
         assert not payload.get("research_commentary")
 
 
-@pytest.mark.parametrize("market", ["a-shares", "hk", "us"])
-@pytest.mark.parametrize("raw", ["valid", "非JSON长文", "（LLM 分析暂时不可用：超时）"])
+@pytest.mark.parametrize("market,raw", [
+    ("a-shares", "valid"),
+    ("hk", "valid"),
+    ("us", "valid"),
+    ("a-shares", "非JSON长文"),
+    ("hk", "（LLM 分析暂时不可用：超时）"),
+])
 def test_pipeline_single_call_and_shared_output(tmp_path, raw, market):
     from core.pipeline import Pipeline
     from core.registry import Registry

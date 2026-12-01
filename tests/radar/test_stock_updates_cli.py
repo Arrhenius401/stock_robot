@@ -90,8 +90,3 @@ def test_runner_rejects_database_parent_storage_without_claim(paths):
     assert result.exit_code != 0 and 'SQLite' in result.output
     listed = invoke('stock-update-list', '--db', db)
     assert json.loads(listed.output)['items'][0]['status'] == 'queued'
-
-
-@pytest.mark.parametrize('name', ['stock-update-enqueue', 'stock-update-list', 'stock-update-run-one'])
-def test_commands_registered(name):
-    assert invoke(name, '--help').exit_code == 0

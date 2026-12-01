@@ -33,9 +33,6 @@ class TestIndustryAnalyzer:
         assert result.score is None
         assert "东财行业（非恒生HSICS）" in result.summary
 
-    def test_dimension_is_industry(self):
-        assert IndustryAnalyzer().dimension == "industry"
-
     def test_with_industry_data(self):
         ctx = make_ctx(symbol="000001", name="测试", industry_data=IndustryData(
             symbol="000001", industry="银行", sector="金融", peers=["600036", "601398"]

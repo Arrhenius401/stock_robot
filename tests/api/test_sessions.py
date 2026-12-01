@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from agent.memory import Memory
+from api.session_titles import derive_session_title_from_messages
 from api.sessions import SessionManager, SessionStore
 
 
@@ -357,3 +358,7 @@ class TestSessionManager:
         for i in range(7):
             memory.add_message("user", f"消息{i}")
         assert len(memory.messages) == 5
+
+
+def test_second_user_message_improves_generic_first_title():
+    assert derive_session_title_from_messages(["你好", "比较平安银行和招商银行"]) == "平安银行与招商银行比较"

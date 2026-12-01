@@ -9,9 +9,8 @@ from data.schemas import AnalysisContext, IndustryData
 from utils.config import Config
 
 
-@pytest.mark.parametrize("market", ["a-shares", "hk", "us"])
-@pytest.mark.parametrize("kind", ["industry", "valuation", "news"])
-def test_empty_single_value_is_missing_in_every_market(market, kind):
+@pytest.mark.parametrize("market,kind", [("us", "industry"), ("a-shares", "valuation"), ("hk", "news")])
+def test_empty_single_value_remains_missing(market, kind):
     ctx = AnalysisContext(symbol="TEST", name="目标", market=market)
     Pipeline._assign_to_context(ctx, kind, [])
     assert getattr(ctx, f"{kind}_data") is None

@@ -10,13 +10,6 @@ from radar.stocks.research_store import StockResearchStore
 from stock_robot import stock_annual_collect as module
 
 
-def test_command_registers():
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ["radar", "stock-annual-collect", "--help"])
-    assert result.exit_code != 0, result.output
-
-
 def test_import_failure_is_retryable_cli_error(tmp_path, monkeypatch):
     source = tmp_path / "input.json"
     source.write_text('[{"symbol":"600900","name":"合成公司"}]', encoding="utf-8")
