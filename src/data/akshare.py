@@ -461,7 +461,7 @@ class AkShareAdapter(DataSource):
         if data_type == "index_price":
             return self._fetch_index_price(symbol, kwargs.get("index_style", "broad")), self.get_collection_error()
         if data_type == "index_valuation":
-            return self._fetch_index_valuation(symbol), self.get_collection_error()
+            return self._fetch_index_valuation(symbol, refresh=bool(kwargs.get("refresh"))), self.get_collection_error()
         if data_type == "index_capital_flow":
             style = kwargs.get("index_style", "broad") if kwargs.get("market", "a-shares") == "a-shares" else "overseas"
             return self._fetch_capital_flow(symbol, style, kwargs.get("as_of")), self.get_collection_error()
@@ -1791,7 +1791,7 @@ class AkShareAdapter(DataSource):
         return results
 
     @retry_on_network_error()
-    def _fetch_index_valuation(self, symbol: str) -> list[IndexValuationData]:
+    def _fetch_index_valuation(self, symbol: str, *, refresh: bool = False) -> list[IndexValuationData]:
         from data.index_mapping import IndexMapping
         from index.valuation_data import StrategyValuationProvider
 
@@ -1801,6 +1801,18 @@ class AkShareAdapter(DataSource):
                 "指数估值", "failed", error_kind="not_supported", error_message="指数官方估值来源尚未核实",
             )
             return []
+        if entry is not None and entry.index_style == "sector" and entry.provider in {"", "sw"}:
+            provider = StrategyValuationProvider()
+            provider.refresh_cache = refresh
+            value = provider.fetch_sw(symbol, datetime.now().astimezone().date())
+            if provider.refresh_notes:
+                self._collection_diagnostics.record = make_record(
+                    "申万指数日报", "partial", cache_status="stale",
+                    error_kind="refresh_failed", error_message=provider.refresh_notes[-1],
+                )
+            elif value is not None:
+                self._collection_diagnostics.record = make_record("申万指数日报", "partial")
+            return [value] if value is not None else []
         if entry is None or not entry.provider:
             self._record_collection_error("指数估值", ValueError("指数官方估值来源尚未核实"))
             return []

@@ -82,7 +82,7 @@ def _quote_fx_note(conversion: dict) -> str:
         return ""
     rate = evidence.get("rate")
     if rate is None:
-        return ""
+        return "汇率未核实，未折算"
     currency = str(evidence.get("currency") or "源币种")
     target = str(evidence.get("target") or "CNY")
     if currency == target:

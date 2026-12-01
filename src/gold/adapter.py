@@ -40,6 +40,7 @@ class GoldSourceAdapter(DataSource):
         key = kwargs.get("key")
         now = kwargs.get("now")
         timeout = kwargs.get("timeout")
+        price_rules = kwargs.get("price_rules")
         if (symbol != "GOLD" or not isinstance(key, str) or key not in SOURCE_INFO
                 or not isinstance(now, datetime) or now.utcoffset() is None
                 or isinstance(timeout, bool) or not isinstance(timeout, (int, float))
@@ -52,7 +53,8 @@ class GoldSourceAdapter(DataSource):
             result = self.request_executor(
                 "gold.sources", "fetch_source",
                 {"key": key, "now_iso": now.isoformat(), "history_dir": str(self.history_dir),
-                 "historical_cache_seconds": self.historical_cache_seconds}, timeout=timeout,
+                 "historical_cache_seconds": self.historical_cache_seconds,
+                 **({"price_rules": price_rules} if price_rules is not None else {})}, timeout=timeout,
             )
         except TimeoutError:
             logger.warning("黄金来源 %s 请求超时", key)

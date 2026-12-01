@@ -242,7 +242,8 @@ class GoldCollector:
             adapter = GoldSourceAdapter(self.request_executor, self.directory / "history",
                                         self.rules.historical_cache_seconds)
             return adapter.fetch_result("GOLD", key=key, now=now,
-                                        timeout=min(self.rules.source_timeout_seconds, 30, remaining))
+                                        timeout=min(self.rules.source_timeout_seconds, 30, remaining),
+                                        price_rules=self.rules.model_dump() if key in ("domestic", "international") else None)
         finally:
             _REQUEST_SLOTS.release()
 

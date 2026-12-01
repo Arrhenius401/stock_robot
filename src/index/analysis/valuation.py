@@ -24,7 +24,7 @@ class IndexValuationAnalyzer(AnalysisModule):
             return AnalysisResult(dimension=self.dimension, status="unavailable",
                                   summary=reason or "估值数据不可用", metrics={})
 
-        if context.target.index_style == "strategy" or val.pe_snapshot is not None or val.valuation_notes:
+        if context.target.index_style == "strategy" or val.pe_snapshot is not None or val.valuation_notes or val.pb_basis == "申万指数日报":
             return self._analyze_strategy(val, extra=context.extra_analysis_enabled)
 
         pe_pct = val.pe_percentile if val.valuation_valid and is_positive_finite(val.pe_ttm) and is_valid_percentile(val.pe_percentile) else None

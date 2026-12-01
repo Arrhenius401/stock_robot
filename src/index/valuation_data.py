@@ -1,6 +1,6 @@
 """策略指数公开官方估值：实际交易日 PE 与独立月度快照。"""
 import logging
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -127,6 +127,63 @@ class StrategyValuationProvider(StrategyDataProvider):
                 return cached["value"]
             self._write_cached(kind, key, {"ok": False, "error": str(exc)}, ttl=300)
             raise
+
+    def fetch_sw(self, symbol: str, end: date) -> IndexValuationData | None:
+        """按截止日缓存申万一级行业整批估值。"""
+        kind, key = "valuation_sw", f"一级行业:{end}"
+        old = self._read_refresh_cached(kind, key)
+        rows = old
+        if rows is None or self.refresh_cache:
+            try:
+                import akshare as ak
+
+                frame: Any = ak.index_analysis_daily_sw(
+                    symbol="一级行业", start_date=(end - timedelta(days=7)).strftime("%Y%m%d"),
+                    end_date=end.strftime("%Y%m%d"),
+                )
+                rows = [
+                    [str(row["指数代码"]).split(".")[0], str(row["发布日期"]),
+                     *[finite_number(row.get(name)) for name in ("市盈率", "市净率", "股息率")]]
+                    for row in frame.to_dict("records")
+                ]
+                rows = [row for row in rows
+                        if (day := _date(row[1])) is not None and day <= end and day.weekday() < 5
+                        and (_positive(row[2]) is not None or _positive(row[3]) is not None
+                             or (row[4] is not None and row[4] >= 0))]
+                if not rows:
+                    raise ValueError("申万一级行业估值为空")
+                if old and not {row[0] for row in old} <= {row[0] for row in rows}:
+                    raise ValueError("申万指数日报刷新覆盖退化")
+                self._write_cached(kind, key, rows)
+            except Exception as exc:  # noqa: BLE001 — AkShare 请求边界
+                logger.warning("申万估值刷新失败：%s", type(exc).__name__)
+                rows = old
+                if old:
+                    self.refresh_notes.append("申万估值刷新失败，使用原日期缓存")
+        candidates = {}
+        for code, raw_date, pe, pb, dividend in rows or []:
+            day = _date(raw_date)
+            if code == symbol and day is not None and day <= end and day.weekday() < 5:
+                values = (_positive(pe), _positive(pb), dividend if dividend is not None and dividend >= 0 else None)
+                if any(v is not None for v in values):
+                    candidates.setdefault(day, set()).add(values)
+        if not candidates:
+            return None
+        day = max(candidates)
+        if len(candidates[day]) != 1:
+            return None
+        pe, pb, dividend = candidates[day].pop()
+        url = "https://www.swsresearch.com/institute_sw/allIndex/analysisIndex"
+        basis = "申万指数日报"
+        result = IndexValuationData(
+            symbol=symbol, date=day, pe_snapshot=pe, pb=pb, dividend_yield=dividend,
+            pe_snapshot_as_of=day if pe is not None else None,
+            pe_snapshot_basis=basis if pe is not None else "",
+            pe_snapshot_source_url=url if pe is not None else "",
+            pb_as_of=day if pb is not None else None, pb_basis=basis,
+            pb_source_url=url if pb is not None else "",
+        )
+        return result
 
     def fetch(self, symbol: str, provider: str = "csi", end: date | None = None, *,
               include_daily_pe: bool = True) -> IndexValuationData | None:

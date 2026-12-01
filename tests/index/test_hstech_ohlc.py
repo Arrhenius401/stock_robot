@@ -32,8 +32,18 @@ def test_hstech_request_failure_preserves_official_input(mocker):
     from requests import Timeout
 
     mocker.patch("index.hk_ohlc.tencent_history", side_effect=Timeout())
+    mocker.patch("index.hk_ohlc._sina_quotes", return_value=[])
     official = [IndexClosePriceData(symbol="HSTECH", trade_date=date(2026, 11, 17), close=100)]
     assert fetch_hstech_ohlc(official) is None
     assert official[0].model_dump(exclude_none=True) == {
         "symbol": "HSTECH", "trade_date": date(2026, 11, 17), "close": 100,
     }
+
+
+def test_hstech_uses_validated_sina_when_tencent_has_a_gap(mocker):
+    day = date(2026, 11, 17)
+    mocker.patch("index.hk_ohlc.tencent_history", return_value=[])
+    mocker.patch("index.hk_ohlc._sina_quotes", return_value=[[day.isoformat(), 99, 100.00002, 100, 98]])
+    result = fetch_hstech_ohlc([IndexClosePriceData(symbol="HSTECH", trade_date=day, close=100)])
+    assert result is not None
+    assert result[0]._data_source == "恒生官方收盘 + 新浪 OHLC"

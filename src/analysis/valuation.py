@@ -76,8 +76,6 @@ class ValuationAnalyzer(AnalysisModule):
         if context.market == "hk":
             metrics["market_cap"] = latest.market_cap if latest else None
             metrics["display_currency"] = "CNY"
-            metrics["valuation_notes"].extend([context.currency_conversion["note"],
-                                               *context.currency_conversion["notes"]])
         if context.market in {"hk", "us"} or (latest is not None and latest.history_source.startswith(("百度", "东财"))):
             snapshot_dates = valuation_snapshot_dates(context)
             metrics.update(pe_as_of=snapshot_dates["pe_ttm"], pb_as_of=snapshot_dates["pb"],

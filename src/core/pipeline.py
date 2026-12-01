@@ -543,6 +543,22 @@ class Pipeline:
             except Exception as error:  # noqa: BLE001 — 年度补取边界失败只跳过缺失子项
                 logger.warning("年度财务评分依据获取失败 %s: %s", symbol, type(error).__name__)
                 ctx.financial_scoring_facts = {"annual_roe": {"value": None, "reason": "年度依据获取失败"}}
+        if market == "a-shares" and dimension in (None, "financial") and ctx.industry_data is not None:
+            industry = ctx.industry_data.industry
+            if "银行" in industry or "保险" in industry or industry == "非银金融":
+                from data.a_financial_sources import financial_special_facts
+                from radar.provider_request import (
+                    ProviderRequestError,
+                    bounded_provider_call,
+                )
+
+                try:
+                    ctx.financial_special = bounded_provider_call(
+                        financial_special_facts.__module__, financial_special_facts.__name__,
+                        args=(symbol, datetime.now().astimezone().date()), timeout=10,
+                    )
+                except ProviderRequestError as error:
+                    logger.warning("金融专项数据获取失败 %s: %s", symbol, type(error).__name__)
         sentiment_enricher = SentimentEnricher()
         has_main_data = any(
             getattr(ctx.sufficiency, key).level != SufficiencyLevel.INSUFFICIENT

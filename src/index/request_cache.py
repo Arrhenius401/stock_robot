@@ -51,6 +51,11 @@ class IndexRequestCache:
                 if source:
                     record = record.model_copy(update={"source": source})
             return CollectionResult(rows, record, raw.get('errors', []))
+        if refresh and kind == "index_valuation":
+            from data.akshare import AkShareAdapter
+
+            if isinstance(adapter, AkShareAdapter):
+                kwargs["refresh"] = True
         result = adapter.fetch_result(symbol, data_type=kind, **kwargs)
         source = getattr(result.rows[0], "_data_source", "") if result.rows else ""
         if source:

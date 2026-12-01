@@ -1,4 +1,4 @@
-"""以恒生官方交易日和收盘为唯一价格基准，补充腾讯开高低。"""
+"""以恒生官方交易日和收盘为唯一价格基准，补充开高低。"""
 import logging
 from datetime import date
 from typing import Any
@@ -12,7 +12,8 @@ from data.schemas import IndexClosePriceData, IndexPriceData
 logger = logging.getLogger(__name__)
 
 
-def match_hstech_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any]]) -> list[IndexPriceData] | None:
+def match_hstech_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any]],
+                      *, source: str = "腾讯") -> list[IndexPriceData] | None:
     expected = {row.trade_date for row in official}
     by_day = {}
     for quote in quotes:
@@ -35,13 +36,25 @@ def match_hstech_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any
         opening, close, high, low = (finite_number(value) for value in quote[1:5])
         if opening is None or close is None or high is None or low is None:
             return None
-        if abs(close - row.close) > 0.005 or not 0 < low <= min(opening, row.close, close) <= max(opening, row.close, close) <= high:
+        if abs(close - row.close) > 0.005:
+            return None
+        # 新浪收盘偶有浮点尾差，仍以已核验的官方收盘校验价格区间。
+        bounds_close = row.close if source == "新浪" else close
+        if not 0 < low <= min(opening, row.close, bounds_close) <= max(opening, row.close, bounds_close) <= high:
             return None
         item = IndexPriceData(**row.model_dump(), open=opening, high=high, low=low,
                               volume=0)
-        item._data_source = "恒生官方收盘 + 腾讯 OHLC"
+        item._data_source = f"恒生官方收盘 + {source} OHLC"
         result.append(item)
     return result
+
+
+def _sina_quotes() -> list[list[Any]]:
+    import akshare as ak
+
+    frame: Any = ak.stock_hk_index_daily_sina(symbol="HSTECH")
+    return [[str(row["date"])[:10], row["open"], row["close"], row["high"], row["low"]]
+            for row in frame.to_dict("records")]
 
 
 def fetch_hstech_ohlc(official: list[IndexClosePriceData]) -> list[IndexPriceData] | None:
@@ -51,7 +64,13 @@ def fetch_hstech_ohlc(official: list[IndexClosePriceData]) -> list[IndexPriceDat
     try:
         quotes = [quote for year in range(first.year, last.year + 1) for quote in tencent_history(
             "HSTECH", str(max(first, date(year, 1, 1))), str(min(last, date(year, 12, 31))), 400)]
-        return match_hstech_ohlc(official, quotes)
+        matched = match_hstech_ohlc(official, quotes)
+        if matched is not None:
+            return matched
     except (requests.RequestException, TypeError, ValueError) as error:
-        logger.warning("恒生科技腾讯 OHLC 请求失败，保留官方收盘: %s", error)
+        logger.warning("恒生科技腾讯 OHLC 请求失败: %s", error)
+    try:
+        return match_hstech_ohlc(official, _sina_quotes(), source="新浪")
+    except Exception as error:  # noqa: BLE001 — 隔离 AkShare 备用请求
+        logger.warning("恒生科技新浪 OHLC 请求失败: %s", type(error).__name__)
         return None

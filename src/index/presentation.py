@@ -99,7 +99,8 @@ def build_quality(
             if val.pe_as_of:
                 cutoff_parts.append(f"{val.pe_as_of}（PE）")
             if snapshot_date:
-                cutoff_parts.append(f"{snapshot_date}（月末快照）")
+                label = "日频快照" if val.pe_snapshot_basis == "申万指数日报" else "月末快照"
+                cutoff_parts.append(f"{snapshot_date}（{label}）")
             if val.pb_as_of:
                 cutoff_parts.append(f"{val.pb_as_of}（PB）")
             cutoff = "；".join(dict.fromkeys(cutoff_parts)) or str(val.date)
