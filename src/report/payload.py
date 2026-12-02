@@ -5,13 +5,13 @@ from zoneinfo import ZoneInfo
 
 from data.schemas import AnalysisContext, AnalysisResult
 from report.market_profile import build_disclaimer, profile_for
-from report.presentation import signal_presentation
-from report.quality import build_data_quality, hk_industry_label
+from report.quality import hk_industry_label
 from report.scoring import (
+    A_SHARE_SCORING_METHOD,
     LLM_UNAVAILABLE_PREFIXES,
     SCORING_METHOD,
+    assess_report_signal,
     compute_price_info,
-    compute_score_summary,
     quantitative_commentary,
     with_commentary_fallback,
 )
@@ -20,13 +20,14 @@ from report.valuation_dates import stock_date_presentation
 
 
 def dimension_table_view(result: AnalysisResult, display: dict | None = None, *,
-                         currency_conversion: dict | None = None) -> dict[str, Any]:
+                         currency_conversion: dict | None = None,
+                         scoring_method: str = SCORING_METHOD) -> dict[str, Any]:
     """将报告展示契约随快照保存，网页无需再实现一份表注规则。"""
     from report.peer_comparison import format_peer_comparison_markdown
     from report.table_notes import stock_table_view
 
     if result.dimension == "industry" and result.metrics.get("comparison"):
-        return {"markdown": format_peer_comparison_markdown(result.metrics["comparison"], SCORING_METHOD, compact=True)}
+        return {"markdown": format_peer_comparison_markdown(result.metrics["comparison"], scoring_method, compact=True)}
     return stock_table_view(result.dimension, result.metrics, display, currency_conversion=currency_conversion)
 
 
@@ -44,17 +45,14 @@ def build_stock_payload(
 
         results = objective_results(results)
     profile = profile_for(ctx.market)
-    quality = build_data_quality(ctx, results, profile=profile)
+    method = A_SHARE_SCORING_METHOD if ctx.market == "a-shares" else SCORING_METHOD
+    summary, quality, signal = assess_report_signal(ctx, results, signal_cfg)
     facts_only = quality.get("report_scope") == "facts_only"
     if facts_only:
         if any(result.dimension == "technical" for result in results):
             commentary = {}
         results = [result for result in results if result.dimension != "technical"]
-    summary = compute_score_summary(results)
-    summary.score_label = quality.get("score_label", "最终综合得分")
-    if not quality["has_scored_data"]:
-        summary.base_score = None
-        summary.final_score = None
+
     price = compute_price_info(ctx)
     if facts_only:
         price.update(year_high=None, year_low=None, price_position="不适用（事实报告）")
@@ -77,7 +75,7 @@ def build_stock_payload(
     else:
         status = "failed"
         bulk = with_commentary_fallback(commentary, summary, no_llm=False).get("bulk", "")
-    signal = None
+
     from report.research import render_research, resolve_research
 
     research = resolve_research(ctx, results, commentary, profile=profile, allow_model=(
@@ -89,8 +87,7 @@ def build_stock_payload(
         if status == "ok" and not research.get("model"):
             status = "failed"
         bulk = render_research(research)
-    if quality["signal_allowed"] and signal_cfg is not None and summary.final_score is not None:
-        signal = signal_presentation(summary.final_score, signal_cfg)
+
     if signal is not None and ctx.market == "us":
         signal = {**signal, "basis": signal["basis"] + "；美股规则信号未做历史回测校准，仅研究参考。"}
     if ctx.market == "us":
@@ -104,18 +101,20 @@ def build_stock_payload(
     for result in results:
         if facts_only and result.dimension == "technical":
             continue
+        if method == A_SHARE_SCORING_METHOD and result.dimension in {"industry", "sentiment"}:
+            result = result.model_copy(update={"score": None, "score_detail": "仅展示，不计分"})
         display = stock_date_presentation(ctx, result.metrics, result.summary) if result.dimension == "valuation" else None
         dimensions[result.dimension] = {
             **result.model_dump(mode="json", exclude={"dimension", "charts"}),
             **({"display": display} if display else {}),
-            "table_view": dimension_table_view(result, display, currency_conversion=ctx.currency_conversion),
+            "table_view": dimension_table_view(result, display, currency_conversion=ctx.currency_conversion, scoring_method=method),
         }
     return {
         **({key: quality[key] for key in ("report_scope", "assessment_status", "identity_status")}
            if ctx.market in {"a-shares", "hk", "us"} else {}),
         "analysis_mode": "extra" if ctx.extra_analysis_enabled else "objective",
         **({"currency_conversion": ctx.currency_conversion} if ctx.market == "hk" else {}),
-        "scoring_method": SCORING_METHOD,
+        "scoring_method": method,
         "symbol": symbol, "code": symbol, "name": name, "market": ctx.market,
         "market_profile": profile.payload(),
         "price": {"bars": price["price_bars"], "start": price["price_start"], "end": price["price_end"],

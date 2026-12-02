@@ -86,5 +86,5 @@ def test_actual_prompt_keeps_comparison_units_and_industry_availability(tmp_path
         section = prompt.split("### 行业对比", 1)[1].split("### 舆情风险", 1)[0]
         if status != "unavailable":
             assert "数据不足，跳过此维度" not in section
-            assert "暂无评分" in section
+            assert "本维度不计分" in section
             assert industry.summary in section

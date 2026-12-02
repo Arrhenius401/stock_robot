@@ -432,6 +432,7 @@ class AnalysisContext(BaseModel):
     enriched_valuation: EnrichedValuation | None = None
     enriched_industry: EnrichedIndustry | None = None
     enriched_sentiment: EnrichedSentiment | None = None
+    stock_scoring_config: dict[str, Any] | None = None
     financial_scoring_facts: dict[str, Any] = Field(default_factory=dict)
     financial_special: dict[str, Any] = Field(default_factory=dict)
     # 新版由额外分析流程启用；历史上下文仍走旧解读契约。

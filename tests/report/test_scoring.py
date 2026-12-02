@@ -137,7 +137,7 @@ class TestBuildReport:
 
         bulk = mock_builder.build.call_args.kwargs["commentary"]["bulk"]
         assert "7.0/10" in bulk
-        assert "舆情风险" in bulk
+        assert "舆情风险" not in bulk
 
     def test_build_report_keeps_existing_ai_commentary(self, mocker):
         mock_builder_cls = mocker.patch("report.builder.ReportBuilder")

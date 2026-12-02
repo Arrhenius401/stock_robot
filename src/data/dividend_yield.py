@@ -39,30 +39,36 @@ def _date(value: Any) -> date | None:
         return None
 
 
-def a_share_dividend_yield(symbol: str) -> DividendYield:
-    """最近已实施现金分红方案的股息率；东财字段为小数比例，展示前转百分比。"""
+A_TTM_BASIS = "近12个月已实施且除息的每股现金分红／不复权收盘价"
+
+
+def a_share_dividend_yield(symbol: str, *, as_of: date, close: float | None) -> DividendYield:
+    """用除息日过滤已实施方案，东财现金分红比例为每十股金额。"""
+    if close is None or close <= 0:
+        return DividendYield(None, None, A_SOURCE, "", "缺少不复权收盘价")
     try:
         frame: Any = ak.stock_fhps_detail_em(symbol=symbol)
         rows = frame.to_dict("records")
-    except Exception as error:  # noqa: BLE001 — 第三方分红接口边界，缺失不阻断财务
+    except Exception as error:  # noqa: BLE001 — 第三方分红接口边界
         logger.warning("A 股股息率获取失败 %s: %s", symbol, type(error).__name__)
         return DividendYield(None, None, A_SOURCE, "", "东财分红送配暂不可用")
-    candidates: list[tuple[date, float]] = []
+    if not rows:
+        return DividendYield(None, None, A_SOURCE, "", "缺少可核验的分红记录")
+    try:
+        start = as_of.replace(year=as_of.year - 1)
+    except ValueError:
+        start = as_of.replace(year=as_of.year - 1, day=28)
+    total = 0.0
     for row in rows:
         if str(row.get("方案进度") or "").strip() != "实施分配":
             continue
-        value = finite_number(row.get("现金分红-股息率"))
-        day = _date(row.get("股权登记日")) or _date(row.get("除权除息日")) or _date(row.get("最新公告日期"))
-        if value is None or value <= 0 or day is None:
-            continue
-        candidates.append((day, value))
-    if not candidates:
-        return DividendYield(None, None, A_SOURCE, "", "没有已实施的现金分红股息率")
-    day, raw = max(candidates, key=lambda item: item[0])
-    return DividendYield(
-        raw * 100, day, A_SOURCE,
-        "最近已实施现金分红方案股息率（东财，方案口径）",
-    )
+        cash = finite_number(row.get("现金分红-现金分红比例"))
+        day = _date(row.get("除权除息日"))
+        if (day is None and cash != 0) or (day is not None and start < day <= as_of and cash is None):
+            return DividendYield(None, None, A_SOURCE, "", "已实施方案的现金金额或除息日不完整")
+        if day is not None and start < day <= as_of and cash is not None:
+            total += cash / 10
+    return DividendYield(total / close * 100, as_of, A_SOURCE + "／新浪不复权收盘", A_TTM_BASIS)
 
 
 def hk_dividend_yield(code: str) -> DividendYield:

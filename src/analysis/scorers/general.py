@@ -6,8 +6,9 @@ from analysis.financial_scoring import (
     trusted_rows,
 )
 from analysis.scorers.base import BaseScorer
+from analysis.stock_model import DIVIDEND_FULL_YIELD, DIVIDEND_MAX_SCORE
 from analysis.technical_indicators import calculate_macd, moving_average, volume_ratio
-from analysis.valuation_rules import valuation_evidence
+from analysis.valuation_rules import a_share_scoring_yield, valuation_evidence
 from data.financial_scoring_facts import annual_roe_fact
 from data.schemas import AnalysisContext
 from utils.numbers import is_finite_number, is_positive_finite
@@ -180,6 +181,8 @@ class GeneralScorer(BaseScorer):
             ("pb_percentile", "PB 分位", pb_pct, 2),
             ("industry_premium", "同行 PE 溢价", premium, 4),
         )
+        if ctx.market == "a-shares":
+            items = (*items[:2], ("dividend_yield", "近12个月股息率", a_share_scoring_yield(ctx), DIVIDEND_MAX_SCORE))
         for key, label, value, default_max in items:
             item = cfg.get(key, {})
             if not item.get("enabled", True):
@@ -195,7 +198,11 @@ class GeneralScorer(BaseScorer):
                 details.append(f"{label}不适用或数据不足，不计分")
                 continue
             reverse = key == "pe_percentile" and item.get("percentile_reverse", False)
-            score, _ = self._tier_score(value, item.get("tiers", []), reverse=reverse)
+            if key == "dividend_yield":
+                # 校准前使用公开的临时基线，股息率达到 5% 时取得该子项满分。
+                score = min(value / DIVIDEND_FULL_YIELD, 1.0) * maximum
+            else:
+                score, _ = self._tier_score(value, item.get("tiers", []), reverse=reverse)
             total += score
             available_max += maximum
             suffix = "（周期反转解读）" if key == "pe_percentile" and cyclical else ""

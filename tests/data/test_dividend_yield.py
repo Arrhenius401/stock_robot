@@ -11,29 +11,25 @@ from data.dividend_yield import (
 )
 
 
-def test_a_share_uses_latest_implemented_plan_and_converts_ratio(mocker):
+def test_a_share_sums_cash_per_share_before_cutoff(mocker):
     frame = pd.DataFrame([
-        {"方案进度": "实施分配", "现金分红-股息率": 0.01, "股权登记日": pd.NaT,
-         "除权除息日": "2026-04-01"},
-        {"方案进度": "实施分配", "现金分红-股息率": 0.01, "股权登记日": "2026-05-01",
-         "除权除息日": "2026-05-02"},
-        {"方案进度": "实施分配", "现金分红-股息率": 0.02, "股权登记日": "2026-07-01",
-         "除权除息日": "2026-07-02"},
-        {"方案进度": "预披露", "现金分红-股息率": 0.09, "股权登记日": "2026-08-01"},
+        {"方案进度": "实施分配", "现金分红-现金分红比例": cash, "除权除息日": day}
+        for cash, day in [(50, "2025-05-02"), (2, "2025-12-01"), (3, "2026-05-02"), (20, "2026-07-02")]
     ])
     mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", return_value=frame)
-    result = a_share_dividend_yield("600519")
+    result = a_share_dividend_yield("600519", as_of=date(2026, 6, 1), close=25)
     assert result.value == pytest.approx(2.0)
-    assert result.as_of == date(2026, 7, 1)
-    assert "已实施" in result.basis
+    assert result.as_of == date(2026, 6, 1)
 
 
-def test_a_share_without_implemented_plan_is_explicitly_missing(mocker):
-    frame = pd.DataFrame([{"方案进度": "预披露", "现金分红-股息率": 0.09, "股权登记日": "2026-08-01"}])
-    mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", return_value=frame)
-    result = a_share_dividend_yield("600519")
-    assert result.value is None
-    assert "没有已实施" in result.reason
+def test_a_share_empty_response_is_missing_but_verified_no_cash_is_zero(mocker):
+    fetch = mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", return_value=pd.DataFrame())
+    day = date(2026, 6, 1)
+    assert a_share_dividend_yield("600519", as_of=day, close=25).value is None
+    fetch.return_value = pd.DataFrame([
+        {"方案进度": "实施分配", "现金分红-现金分红比例": 0, "除权除息日": "2026-05-02"},
+    ])
+    assert a_share_dividend_yield("600519", as_of=day, close=25).value == 0
 
 
 def test_hk_f10_uses_latest_valid_report_period(mocker):

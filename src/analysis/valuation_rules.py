@@ -1,6 +1,7 @@
 """估值证据逐项校验；残留历史结果不能替代当前有效快照。"""
 from datetime import date
 
+from data.dividend_yield import A_TTM_BASIS
 from data.schemas import AnalysisContext
 from utils.numbers import is_finite_number, is_positive_finite, is_valid_percentile
 
@@ -18,6 +19,19 @@ def valuation_snapshot_dates(ctx: AnalysisContext) -> dict[str, date | None]:
         "pb": (val.pb_as_of or legacy_date) if val.pb is not None else None,
         "ps_ttm": val.ps_as_of if val.ps_ttm is not None else None,
     }
+
+
+def a_share_scoring_yield(ctx: AnalysisContext) -> float | None:
+    """旧版单次分红股息率只用于展示。"""
+    val = ctx.valuation_data
+    if ctx.market != "a-shares" or val is None or val.dividend_yield_basis != A_TTM_BASIS:
+        return None
+    yield_pct = val.dividend_yield
+    price_day = max((bar.trade_date for bar in ctx.price_data or []), default=None)
+    if (price_day is None or val.dividend_yield_as_of != price_day
+            or yield_pct is None or not is_finite_number(yield_pct) or yield_pct < 0):
+        return None
+    return yield_pct
 
 
 def valuation_evidence(ctx: AnalysisContext) -> tuple[float | None, float | None, float | None]:

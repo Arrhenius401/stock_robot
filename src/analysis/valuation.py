@@ -3,7 +3,11 @@ from typing import Any, Literal
 
 from analysis.base import AnalysisModule
 from analysis.financial import FinancialAnalyzer
-from analysis.valuation_rules import valuation_evidence, valuation_snapshot_dates
+from analysis.valuation_rules import (
+    a_share_scoring_yield,
+    valuation_evidence,
+    valuation_snapshot_dates,
+)
 from data.schemas import AnalysisContext, AnalysisResult, SufficiencyLevel
 from utils.numbers import is_finite_number, is_positive_finite
 
@@ -26,8 +30,10 @@ class ValuationAnalyzer(AnalysisModule):
             # A 股历史充实失败时，旧分位不能复用；本次独立同行估值仍可单项参与。
             scoring_context = context.model_copy(update={"enriched_valuation": None})
         pe_pct, pb_pct, premium = valuation_evidence(scoring_context)
-        scoring_evidence = any(value is not None for value in (pe_pct, pb_pct, premium))
-        if val_data is None and not scoring_evidence:
+        scoring_evidence = any(value is not None for value in (
+            pe_pct, pb_pct, a_share_scoring_yield(context), premium if context.market != "a-shares" else None,
+        ))
+        if val_data is None and not scoring_evidence and premium is None:
             return AnalysisResult(dimension=self.dimension, status="unavailable",
                                   summary="估值数据不可用", metrics={})
 
@@ -38,6 +44,9 @@ class ValuationAnalyzer(AnalysisModule):
             "ps_ttm": latest.ps_ttm if latest else None,
         }
 
+        if context.market == "a-shares" and latest is not None and latest.dividend_yield is not None:
+            metrics.update(dividend_yield=latest.dividend_yield,
+                           dividend_yield_basis=latest.dividend_yield_basis)
         applicability = {}
         for key in ("pe_ttm", "pb", "ps_ttm"):
             value = metrics[key]

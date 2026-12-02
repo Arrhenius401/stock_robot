@@ -55,6 +55,9 @@ def test_independent_comparison_premium_survives_original_insufficient_gate(mark
                                              "sample_count": 5, "status": "ok"}]}})
     config = ConfigLoader().load("机械设备")
     result = ValuationAnalyzer().analyze(ctx, config)
+    if market == "a-shares":
+        assert result.score is None
+        return
     assert result.score == 10
     assert result.status == "partial"
     assert ctx.sufficiency.valuation.level == original_level
@@ -89,4 +92,4 @@ def test_a_insufficient_history_cannot_reuse_residual_percentiles(has_comparison
     result = ValuationAnalyzer().analyze(ctx, ConfigLoader().load("机械设备"))
     assert result.metrics["pe_percentile"] is None
     assert result.metrics["pb_percentile"] is None
-    assert result.score == (10 if has_comparison else None)
+    assert result.score is None

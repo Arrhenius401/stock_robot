@@ -598,6 +598,31 @@ def backtest(symbol, strategy, start, end, benchmark):
     console.print(f"[green]报告已保存: {output}[/green]")
 
 
+@main.command("backtest-monthly")
+@click.argument("input_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--output", required=True, type=click.Path(dir_okay=False, path_type=Path), help="结果 JSON 路径")
+def backtest_monthly(input_file: Path, output: Path) -> None:
+    """用离线时点快照回放 A 股三维月度信号。"""
+    import json
+
+    from backtest.data import BacktestDataError
+    from backtest.monthly_replay import MonthlyReplayInput, replay_monthly
+    from report.signal import load_signal_config
+
+    config = Config()
+    if not _check_disclaimer(config):
+        return
+    try:
+        data = MonthlyReplayInput.model_validate_json(input_file.read_bytes())
+        result = replay_monthly(data, load_signal_config(config))
+        payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False, default=str)
+        with output.open("x", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+    except (OSError, ValueError, BacktestDataError) as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"月度回测结果已保存：{output}")
+
+
 @main.command("industry-mapping")
 @click.argument("action_or_symbol", required=False)
 @click.option("--resume", is_flag=True, help="从候选文件的断点继续全量构建")

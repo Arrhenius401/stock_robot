@@ -956,7 +956,19 @@ class AkShareAdapter(DataSource):
                        if day is not None]
         from data.dividend_yield import a_share_dividend_yield
 
-        dividend = a_share_dividend_yield(symbol)
+        today = datetime.now().astimezone().date()
+        close = None
+        close_day = today
+        try:
+            raw = _ak_daily(symbol, (today - timedelta(days=10)).strftime("%Y%m%d"), today.strftime("%Y%m%d"), "")
+            if raw is not None and not raw.empty:
+                row = raw.sort_values("date").iloc[-1]
+                if is_positive_finite(row["close"]):
+                    close = float(row["close"])
+                    close_day = date.fromisoformat(str(row["date"])[:10])
+        except Exception:  # 第三方日线接口失败时，仅跳过股息率
+            logger.warning("A 股股息率缺少不复权日线 %s", symbol)
+        dividend = a_share_dividend_yield(symbol, as_of=close_day, close=close)
         if dividend.value is None:
             notes.append(f"股息率：{dividend.reason}")
         item = ValuationData(

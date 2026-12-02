@@ -573,7 +573,9 @@ class Pipeline:
             ctx = sentiment_stage.enrich(ctx)
 
         # 加载按真实市场分类匹配的计分配置
-        industry_config = (self._config_loader.load_for_context(ctx)
+        from analysis.stock_model import load_stock_scoring_config
+
+        industry_config = (load_stock_scoring_config(ctx, self._config_loader)
                            if self._extra_analysis_enabled else None)
 
         results = []
@@ -633,6 +635,7 @@ class Pipeline:
                              context: AnalysisContext | None = None) -> dict[str, str]:
         """单次批量 LLM 调用，生成结构化解读"""
         commentary = {}
+        from analysis.stock_model import A_SHARE_WEIGHTS
         from report.quality import build_data_quality, has_analysis_data
         from report.scoring import compute_score_summary, participation_score
 
@@ -690,7 +693,9 @@ class Pipeline:
                     break
             available = r is not None and r.status in {"ok", "partial"}
             scoring_applicable = not (context is not None and context.market == "us" and dim == "sentiment")
-            scored = participation_score(r) is not None
+            if context is not None and context.market == "a-shares":
+                scoring_applicable = dim in A_SHARE_WEIGHTS
+            scored = scoring_applicable and participation_score(r) is not None
             scores.append({
                 "label": label,
                 "score": r.score if available and r and scored else None,
@@ -733,7 +738,9 @@ class Pipeline:
                 industry_note=industry_note,
                 name=name, symbol=symbol, scores=scores,
                 risk_flags=all_risk_flags,
-                score_summary=compute_score_summary(results),
+                score_summary=compute_score_summary(
+                    results, weights=A_SHARE_WEIGHTS if context and context.market == "a-shares" else None,
+                ),
                 covered_dims="、".join(covered) if covered else "无",
                 missing_dims="、".join(missing) if missing else "无",
                 analysis_facts=json.dumps([
