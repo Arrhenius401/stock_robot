@@ -8,7 +8,12 @@ from analysis.financial_scoring import (
 from analysis.scorers.base import BaseScorer
 from analysis.stock_model import DIVIDEND_FULL_YIELD, DIVIDEND_MAX_SCORE
 from analysis.technical_indicators import calculate_macd, moving_average, volume_ratio
-from analysis.valuation_rules import a_share_scoring_yield, valuation_evidence
+from analysis.valuation_rules import (
+    a_share_negative_valuation,
+    a_share_scoring_yield,
+    a_share_short_history_scores,
+    valuation_evidence,
+)
 from data.financial_scoring_facts import annual_roe_fact
 from data.schemas import AnalysisContext
 from utils.numbers import is_finite_number, is_positive_finite
@@ -90,6 +95,10 @@ class GeneralScorer(BaseScorer):
             if item.get("use_custom_calc"):
                 reason = "专项指标接口未接入"
             elif key == "roe":
+                if fact.get("status") == "not_applicable":
+                    available += maximum
+                    details.append(f"{label}（{fact['period_end']}年报披露不适用），得 0/{maximum} 分")
+                    continue
                 value = fact["value"]
                 reason = fact.get("reason", "")
                 if value is not None:
@@ -172,6 +181,8 @@ class GeneralScorer(BaseScorer):
         if not cfg.get("enabled", True):
             return None, "估值维度不计分", []
         pe_pct, pb_pct, premium = valuation_evidence(ctx)
+        negatives = a_share_negative_valuation(ctx)
+        short_history = a_share_short_history_scores(ctx)
         total = 0.0
         available_max = 0.0
         details: list[str] = []
@@ -193,6 +204,19 @@ class GeneralScorer(BaseScorer):
             maximum = item.get("max_score", default_max)
             if not is_positive_finite(maximum):
                 details.append(f"{label}权重无效，不计分")
+                continue
+            metric = {"pe_percentile": "pe_ttm", "pb_percentile": "pb"}.get(key)
+            if metric in negatives:
+                available_max += maximum
+                details.append(f"{label}对应倍数为负且已核实，得 0/{maximum} 分")
+                continue
+            if metric is not None and metric in short_history:
+                fraction = short_history[metric]
+                score = fraction * maximum
+                total += score
+                available_max += maximum
+                reason = "上市历史不足" if fraction else "近一年有效点数不足"
+                details.append(f"{label}{reason}，得 {score}/{maximum} 分")
                 continue
             if value is None:
                 details.append(f"{label}不适用或数据不足，不计分")

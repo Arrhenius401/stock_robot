@@ -22,14 +22,28 @@ def test_a_share_sums_cash_per_share_before_cutoff(mocker):
     assert result.as_of == date(2026, 6, 1)
 
 
-def test_a_share_empty_response_is_missing_but_verified_no_cash_is_zero(mocker):
+@pytest.mark.parametrize(("description", "expected"), [("10转3.00", 0.0), ("10转4.50股", 0.0), ("10送1派2", None)])
+def test_a_share_empty_response_and_no_cash_are_zero(mocker, description, expected):
     fetch = mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", return_value=pd.DataFrame())
     day = date(2026, 6, 1)
-    assert a_share_dividend_yield("600519", as_of=day, close=25).value is None
-    fetch.return_value = pd.DataFrame([
-        {"方案进度": "实施分配", "现金分红-现金分红比例": 0, "除权除息日": "2026-05-02"},
-    ])
-    assert a_share_dividend_yield("600519", as_of=day, close=25).value == 0
+    assert a_share_dividend_yield("688981", as_of=day, close=25).value == 0
+    fetch.return_value = pd.DataFrame([{
+        "方案进度": "实施分配", "现金分红-现金分红比例": None,
+        "现金分红-现金分红比例描述": description, "除权除息日": "2026-05-02",
+    }])
+    assert a_share_dividend_yield("600519", as_of=day, close=25).value == expected
+
+
+@pytest.mark.parametrize(("code", "message", "expected"), [
+    (9201, "返回数据为空", 0.0),
+    (9999, "接口异常", None),
+])
+def test_a_share_distinguishes_eastmoney_no_data_from_failure(mocker, code, message, expected):
+    mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", side_effect=TypeError("result is None"))
+    response = mocker.Mock()
+    response.json.return_value = {"code": code, "message": message, "result": None}
+    mocker.patch("data.dividend_yield.requests.get", return_value=response)
+    assert a_share_dividend_yield("688981", as_of=date(2026, 6, 1), close=25).value == expected
 
 
 def test_hk_f10_uses_latest_valid_report_period(mocker):

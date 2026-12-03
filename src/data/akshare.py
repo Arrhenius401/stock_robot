@@ -971,8 +971,21 @@ class AkShareAdapter(DataSource):
         dividend = a_share_dividend_yield(symbol, as_of=close_day, close=close)
         if dividend.value is None:
             notes.append(f"股息率：{dividend.reason}")
+        listing_date = None
+        observed_dates = []
+        if (history and history_result.record.result_state == "complete"
+                and is_positive_finite(pe) and is_positive_finite(pb)
+                and min(len(pe_history), len(pb_history)) < 120):
+            try:
+                profile = _ak_individual_info_em(symbol)
+                info = dict(zip(profile["item"], profile["value"]))
+                listing_date = _parse_date(info.get("上市时间"))
+                observed_dates = [row.trade_date for row in history if row.trade_date >= cutoff - timedelta(days=372)]
+            except Exception as error:  # 个股资料失败时仅跳过上市历史计分
+                logger.debug("A 股上市时间不可核实 %s: %s", symbol, type(error).__name__)
         item = ValuationData(
             symbol=symbol,
+            listing_date=listing_date, observed_valuation_dates=observed_dates,
             date=max(known_dates) if known_dates else datetime.now().astimezone().date(),
             pe_ttm=pe, pb=pb,
             pe_as_of=pe_as_of, pb_as_of=pb_as_of,

@@ -8,7 +8,7 @@ from analysis.config_loader import ConfigLoader
 from data.dividend_yield import A_TTM_BASIS
 from data.schemas import AnalysisContext
 
-A_SHARE_SCORING_METHOD = "a-share-three-dimension-v1"
+A_SHARE_SCORING_METHOD = "a-share-three-dimension-v4"
 A_SHARE_WEIGHTS = {"financial": 0.30, "technical": 0.20, "valuation": 0.25}
 DIVIDEND_FULL_YIELD = 5.0
 DIVIDEND_MAX_SCORE = 2
@@ -31,6 +31,9 @@ def stock_model_identity(ctx: AnalysisContext, thresholds: dict | None) -> dict[
         "weights": dict(A_SHARE_WEIGHTS),
         "thresholds": dict(thresholds) if thresholds is not None else None,
         "missing_policy": "有效维度按原相对权重归一，信号使用三维数据质量门槛",
+        "short_valuation_history": {"minimum_points": 120, "ipo_days": 365, "ipo_fraction": 0.5, "mature_fraction": 0},
+        "annual_roe_not_applicable": {"verified_item_score": 0, "preserve_weight": True},
+        "negative_valuation": {"verified_item_score": 0, "preserve_weight": True, "negative_pb_cap": "watch"},
         "dividend": {"full_yield_pct": DIVIDEND_FULL_YIELD, "max_score": DIVIDEND_MAX_SCORE,
                      "basis": A_TTM_BASIS},
         "template": deepcopy(config),

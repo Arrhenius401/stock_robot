@@ -204,3 +204,90 @@ def test_hk_missing_snapshot_keeps_independent_history_percentile(metric):
         pb_history_summary=ValuationHistorySummary(source="百度", sample_count=130, reference=2.0),
     )
     assert valuation_evidence(ctx)[:2] == (10, 10)
+
+
+@pytest.mark.parametrize(("pe", "pb", "verified", "expected_score", "expected_signal"), [
+    (-20, 2, {"pe_ttm": "2020-03-30"}, 5.0, "attack"),
+    (20, -2, {"pb": "2020-03-30"}, 7.5, "watch"),
+    (-20, -2, {"pe_ttm": "2020-03-30", "pb": "2020-03-30"}, 2.5, "watch"),
+    (-20, 2, {"pe_ttm": "2020-04-02"}, 10.0, None),
+    (-20, None, {"pe_ttm": "2020-03-30"}, 10 / 3, None),
+])
+def test_verified_negative_valuation_preserves_weight_and_caps_signal(
+    pe, pb, verified, expected_score, expected_signal,
+):
+    from datetime import datetime
+
+    from data.dividend_yield import A_TTM_BASIS
+    from data.schemas import AnalysisResult, PriceData
+    from report.scoring import assess_report_signal
+    from report.signal import SignalConfig
+
+    day = date(2020, 4, 1)
+    ctx = history_context(pe=pe, pb=pb, ps=None)
+    ctx.collected_at = datetime(2020, 4, 1).astimezone()
+    ctx.price_data = [PriceData(symbol=ctx.symbol, trade_date=day, open=1, high=1, low=1, close=1, volume=100)]
+    ctx.valuation_data = ValuationData(
+        symbol=ctx.symbol, date=day, pe_ttm=pe, pb=pb, pe_as_of=day, pb_as_of=day,
+        dividend_yield=5, dividend_yield_as_of=day, dividend_yield_basis=A_TTM_BASIS,
+    )
+    ctx.financial_scoring_facts["negative_valuation"] = {
+        key: {"value": -100, "as_of": day.isoformat(), "available_on": released,
+              "source": "东方财富原始公告"}
+        for key, released in verified.items()
+    }
+    ctx.sufficiency.price = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT)
+    ctx.sufficiency.financial = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT)
+    valuation = ValuationAnalyzer().analyze(ctx, CONFIG)
+    assert valuation.score == pytest.approx(expected_score)
+    results = [
+        AnalysisResult(dimension="financial", status="ok", score=10, summary="已核实"),
+        AnalysisResult(dimension="technical", status="ok", score=10, summary="已核实"),
+        valuation,
+    ]
+    _, _, signal = assess_report_signal(ctx, results, SignalConfig())
+    assert (signal["level"] if signal else None) == expected_signal
+
+@pytest.mark.parametrize(("age", "has_missing_date", "points", "score", "signal"), [
+    (119, False, 119, 3.75, "watch"),
+    (119, False, 120, 7.5, "attack"),
+    (364, False, 119, 3.75, "watch"),
+    (365, False, 119, 0, "watch"),
+    (119, True, 119, 0, None),
+])
+def test_a_share_short_valuation_history_score_and_signal(age, has_missing_date, points, score, signal):
+    from datetime import datetime
+
+    from data.dividend_yield import A_TTM_BASIS
+    from data.schemas import AnalysisResult, PriceData
+    from report.scoring import assess_report_signal
+    from report.signal import SignalConfig
+
+    day = date(2025, 12, 31)
+    listed = day - timedelta(days=age)
+    observed = [listed + timedelta(days=i) for i in range(age + 1)]
+    ctx = AnalysisContext(symbol="000333", name="测试", collected_at=datetime(2025, 12, 31).astimezone())
+    ctx.price_data = [
+        PriceData(symbol=ctx.symbol, trade_date=d, open=1, high=1, low=1, close=1, volume=100)
+        for d in observed
+    ]
+    if has_missing_date:
+        observed.pop(10)
+    history = {d: 1.0 for d in observed[-points:]}
+    ctx.valuation_data = ValuationData(
+        symbol=ctx.symbol, date=day, pe_ttm=1, pb=1, pe_as_of=day, pb_as_of=day,
+        listing_date=listed, observed_valuation_dates=observed, history_source="同源日线",
+        pe_history=history, pb_history=history, dividend_yield=0, dividend_yield_as_of=day,
+        dividend_yield_basis=A_TTM_BASIS,
+    )
+    ctx.sufficiency.price = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT)
+    ctx.sufficiency.financial = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT)
+    ValuationEnricher._enrich_measured(ctx, "a-shares")
+    valuation = ValuationAnalyzer().analyze(ctx, CONFIG)
+    assert valuation.score == pytest.approx(score)
+    _, _, result = assess_report_signal(ctx, [
+        AnalysisResult(dimension="financial", status="ok", score=8, summary="已核实"),
+        AnalysisResult(dimension="technical", status="ok", score=8, summary="已核实"),
+        valuation,
+    ], SignalConfig())
+    assert (result["level"] if result else None) == signal

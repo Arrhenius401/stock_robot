@@ -60,6 +60,18 @@ class TestGeneralScorerFinancial:
         assert score is not None and score > 0
         assert "ROE" in detail
 
+    def test_disclosed_annual_roe_not_applicable_counts_as_zero_with_full_weight(self, config, ctx):
+        for field in ("debt_ratio", "cashflow_match", "gross_margin_stability"):
+            config["financial"][field]["enabled"] = False
+        scorer = GeneralScorer(config, {})
+        fact = ctx.financial_scoring_facts["annual_roe"]
+        fact["value"] = None
+        assert scorer.score_financial(ctx)[0] is None
+        fact["status"] = "not_applicable"
+        score, _, _ = scorer.score_financial(ctx)
+        assert score == 0
+        assert scorer.financial_score_basis["available_max"] == scorer.financial_score_basis["eligible_max"] > 0
+
     def test_no_financial_data_has_no_score(self, config):
         ctx = AnalysisContext(symbol="000333", name="测试")
         scorer = GeneralScorer(config, {})

@@ -4,7 +4,10 @@ from typing import Any, Literal
 from analysis.base import AnalysisModule
 from analysis.financial import FinancialAnalyzer
 from analysis.valuation_rules import (
+    a_share_negative_valuation,
     a_share_scoring_yield,
+    a_share_short_history_scores,
+    a_share_valuation_exception_signal_basis,
     valuation_evidence,
     valuation_snapshot_dates,
 )
@@ -30,7 +33,8 @@ class ValuationAnalyzer(AnalysisModule):
             # A 股历史充实失败时，旧分位不能复用；本次独立同行估值仍可单项参与。
             scoring_context = context.model_copy(update={"enriched_valuation": None})
         pe_pct, pb_pct, premium = valuation_evidence(scoring_context)
-        scoring_evidence = any(value is not None for value in (
+        negatives = a_share_negative_valuation(context)
+        scoring_evidence = bool(negatives) or any(value is not None for value in (
             pe_pct, pb_pct, a_share_scoring_yield(context), premium if context.market != "a-shares" else None,
         ))
         if val_data is None and not scoring_evidence and premium is None:
@@ -72,7 +76,8 @@ class ValuationAnalyzer(AnalysisModule):
         equity = (latest_fin.common_equity if latest_fin.common_equity is not None else latest_fin.total_equity) if latest_fin else None
         revenue_ttm = financial_ttm(financials, "revenue", context.market, require_precision=True)
         if equity is not None and equity <= 0:
-            metrics["pb"] = None
+            if "pb" not in negatives:
+                metrics["pb"] = None
             metrics["pb_percentile"] = None
             applicability["pb"] = {"applicable": False, "reason": "净资产非正，PB 不适用"}
         if revenue_ttm is not None and revenue_ttm <= 0:
@@ -149,9 +154,15 @@ class ValuationAnalyzer(AnalysisModule):
                                   score=None, score_detail="估值维度数据不足，跳过打分")
 
         if config:
+            metrics["confirmed_negative_multiples"] = sorted(negatives)
+            short_history = a_share_short_history_scores(scoring_context)
+            metrics["short_history_score_fractions"] = short_history
+            metrics["valuation_exception_signal_ready"] = a_share_valuation_exception_signal_basis(
+                scoring_context, config, negatives | set(short_history),
+            )
             scorer = FinancialAnalyzer._get_scorer(config)
             score, score_detail, risk_flags = scorer.score_valuation(scoring_context)
-            if score is not None and (pe_pct is None or pb_pct is None):
+            if score is not None and not metrics["valuation_exception_signal_ready"] and (pe_pct is None or pb_pct is None):
                 score_detail += "；PE/PB 历史分位未齐，仅按已验证的有效子项计分；原历史数据覆盖限制保留"
             industry_note = scorer._industry_note() if hasattr(scorer, '_industry_note') else ""
             partial_status = "partial" if (context.sufficiency and context.sufficiency.valuation.level == SufficiencyLevel.PARTIAL) else status

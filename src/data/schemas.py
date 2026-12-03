@@ -197,6 +197,9 @@ class FinancialData(BaseModel):
     cash_flow_period_start: "date | None" = None
     # 显式持久化来源，不依赖不会进入 model_dump 的 _data_source。
     financial_source: str = ""
+    disclosed_on: date | None = None
+    version_on: date | None = None
+    parent_equity: float | None = None
     field_sources: dict[str, str] = Field(default_factory=dict)
     field_positions: dict[str, dict[str, str]] = Field(default_factory=dict)
     # 精度与业务等效位置分离；旧缓存缺证据，不能升级为原生精度。
@@ -275,6 +278,8 @@ class ValuationData(BaseModel):
     pe_history: dict[DateType, float] = Field(default_factory=dict)
     pb_history: dict[DateType, float] = Field(default_factory=dict)
     history_source: str = ""
+    listing_date: "date | None" = None
+    observed_valuation_dates: list[DateType] = Field(default_factory=list)
     history_window_days: int = 365
     history_window_label: str = "近一年"
     extended_pe_history: dict[DateType, float] = Field(default_factory=dict)

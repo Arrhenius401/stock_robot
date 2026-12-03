@@ -108,7 +108,11 @@ def assess_report_signal(
         summary.final_score = None
     signal = None
     if signal_cfg is not None and quality["signal_allowed"] and summary.final_score is not None:
-        signal = signal_presentation(summary.final_score, signal_cfg)
+        valuation = next((r for r in results if r.dimension == "valuation"), None)
+        cap_at_watch = ctx.market == "a-shares" and valuation is not None and (
+            "pb" in valuation.metrics.get("confirmed_negative_multiples", [])
+        )
+        signal = signal_presentation(summary.final_score, signal_cfg, cap_at_watch=cap_at_watch)
     return summary, quality, signal
 
 

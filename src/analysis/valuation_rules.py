@@ -1,7 +1,9 @@
 """估值证据逐项校验；残留历史结果不能替代当前有效快照。"""
-from datetime import date
+from datetime import date, timedelta
+from typing import Any
 
 from data.dividend_yield import A_TTM_BASIS
+from data.financial_ttm import financial_ttm
 from data.schemas import AnalysisContext
 from utils.numbers import is_finite_number, is_positive_finite, is_valid_percentile
 
@@ -73,3 +75,100 @@ def valuation_evidence(ctx: AnalysisContext) -> tuple[float | None, float | None
             break
         return pe_pct, pb_pct, premium
     return pe_pct, pb_pct, None
+
+
+
+def a_share_negative_valuation(ctx: AnalysisContext) -> set[str]:
+    """核实当日负倍数的财务依据，历史回放接受带生效日期的原披露证明。"""
+    val = ctx.valuation_data
+    if ctx.market != "a-shares" or val is None:
+        return set()
+    if not any(v is not None and is_finite_number(v) and v < 0 for v in (val.pe_ttm, val.pb)):
+        return set()
+    snapshot = valuation_snapshot_dates(ctx)
+    price_day = max((bar.trade_date for bar in ctx.price_data or []), default=None)
+    if price_day is None or price_day > ctx.collected_at.date():
+        return set()
+
+    rows = sorted(ctx.financial_data or [], key=lambda row: row.fiscal_quarter)
+    latest = rows[-1] if rows else None
+    stamped = [
+        row for row in rows
+        if row.symbol == ctx.symbol and row.period_basis == "cumulative"
+        and row.report_currency == "CNY" and row.disclosed_on is not None
+        and row.version_on is not None and row.fiscal_quarter < row.disclosed_on
+        and row.disclosed_on <= row.version_on < price_day
+    ]
+    explicit = ctx.financial_scoring_facts.get("negative_valuation", {})
+    result = set()
+    for key, value in (("pe_ttm", val.pe_ttm), ("pb", val.pb)):
+        if value is None or not is_finite_number(value) or value >= 0 or snapshot[key] != price_day:
+            continue
+        fact = explicit.get(key, {}) if isinstance(explicit, dict) else {}
+        verified = False
+        if isinstance(fact, dict) and fact.get("source") and fact.get("as_of") == price_day.isoformat():
+            amount = fact.get("value")
+            available = fact.get("available_on")
+            verified = (isinstance(available, str) and len(available) == 10
+                        and available < price_day.isoformat() and amount is not None
+                        and is_finite_number(amount) and amount < 0)
+        if not verified and latest is not None and stamped and stamped[-1] == latest:
+            amount = (financial_ttm(stamped, "net_profit", "a-shares", require_precision=True)
+                      if key == "pe_ttm" else latest.parent_equity)
+            verified = amount is not None and is_finite_number(amount) and amount < 0
+        if verified:
+            result.add(key)
+    return result
+
+
+def a_share_short_history_scores(ctx: AnalysisContext) -> dict[str, float]:
+    """已核实的一年实测历史不足时，返回各子项满分比例。"""
+    val, ev = ctx.valuation_data, ctx.enriched_valuation
+    if (ctx.market != "a-shares" or val is None or ev is None or val.cache_degraded
+            or not val.listing_date or not val.observed_valuation_dates
+            or not is_positive_finite(val.pe_ttm) or not is_positive_finite(val.pb)):
+        return {}
+    dates = valuation_snapshot_dates(ctx)
+    price_day = max((bar.trade_date for bar in ctx.price_data or []), default=None)
+    if (price_day is None or price_day > ctx.collected_at.date() or val.listing_date > price_day
+            or dates["pe_ttm"] != price_day or dates["pb"] != price_day):
+        return {}
+    start = max(val.listing_date, price_day - timedelta(days=365))
+    observed = set(val.observed_valuation_dates)
+    if (min(observed) > start + timedelta(days=7) or price_day not in observed
+            or any(bar.trade_date not in observed for bar in ctx.price_data or []
+                   if start <= bar.trade_date <= price_day)):
+        return {}
+    pe_rank, pb_rank, _ = valuation_evidence(ctx)
+    latest = max(ctx.financial_data or [], key=lambda r: r.fiscal_quarter, default=None)
+    equity = (latest.common_equity if latest.common_equity is not None else latest.total_equity) if latest else None
+    scores = {}
+    for key, field, rank, summary in (
+        ("pe_ttm", "pe_history", pe_rank, ev.pe_history_summary),
+        ("pb", "pb_history", pb_rank, ev.pb_history_summary),
+    ):
+        if (rank is None and summary.source and summary.sample_count < 120
+                and summary.as_of == price_day and field not in val.failed_components
+                and (key != "pb" or equity is None or equity > 0)):
+            scores[key] = 0.5 if (price_day - val.listing_date).days < 365 else 0.0
+    return scores
+
+
+def a_share_valuation_exception_signal_basis(
+    ctx: AnalysisContext, config: dict[str, Any], exceptions: set[str],
+) -> bool:
+    """负值按有效零分处理，其余启用子项仍需有完整依据。"""
+    if not exceptions:
+        return False
+    valuation = config.get("valuation", {})
+    if not valuation.get("enabled", True):
+        return False
+    pe_rank, pb_rank, _ = valuation_evidence(ctx)
+    active = [(key, rank) for key, rank, item in (
+        ("pe_ttm", pe_rank, "pe_percentile"), ("pb", pb_rank, "pb_percentile"),
+    ) if valuation.get(item, {}).get("enabled", True)]
+    if not exceptions.intersection(key for key, _ in active):
+        return False
+    return (all(rank is not None or key in exceptions for key, rank in active)
+            and (not valuation.get("dividend_yield", {}).get("enabled", True)
+                 or a_share_scoring_yield(ctx) is not None))

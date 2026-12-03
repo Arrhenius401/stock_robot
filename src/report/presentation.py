@@ -20,9 +20,12 @@ def compact_score_detail(detail: str) -> str:
     return re.sub(r"；有效子项 [\d.]+/[\d.]+ 分，按原相对权重折算为 [\d.]+/10", "", detail)
 
 
-def signal_presentation(score: float, config: SignalConfig) -> dict[str, str]:
+def signal_presentation(score: float, config: SignalConfig, *, cap_at_watch: bool = False) -> dict[str, str]:
     """以实际配置说明分数映射，不向报告暴露动作或仓位。"""
     level = derive_signal(score, config.thresholds)
+    if cap_at_watch and level == "attack":
+        return {"level": "watch", "label": SIGNAL_LABELS["watch"],
+                "basis": f"综合得分 {score:.1f}/10，已核实 PB 和净资产为负，最高为观望。"}
     attack, watch = config.thresholds["attack"], config.thresholds["watch"]
     return {"level": level, "label": SIGNAL_LABELS[level], "basis": (
         f"本次综合得分 {score:.1f}/10；按当前配置，≥{attack}分为进攻，"

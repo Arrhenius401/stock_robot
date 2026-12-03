@@ -280,7 +280,7 @@ def fetch_eastmoney_financial(symbol: str) -> FinancialPackage:
         )):
             income = {}
         capex, fcf = _cash_metrics(cash)
-        output.append(_model(
+        row = _model(
             symbol, period, source, revenue=_choose(summary, "TOTALOPERATEREVE"),
             net_profit=_choose(summary, "PARENTNETPROFIT"), deducted=_choose(income, "DEDUCT_PARENT_NETPROFIT"),
             assets=_choose(balance, "TOTAL_ASSETS"), equity=_choose(balance, "TOTAL_EQUITY"),
@@ -288,7 +288,17 @@ def fetch_eastmoney_financial(symbol: str) -> FinancialPackage:
             eps=_choose(summary, "EPSJB"), roe=_choose(summary, "ROEJQ"),
             gross=None if bank else _choose(summary, "XSMLL"),
             capex=capex, fcf=fcf,
-        ))
+        )
+        row.financial_source = source
+        row.parent_equity = _choose(summary, "TOTAL_EQUITY_PK")
+        for key, attribute in (("NOTICE_DATE", "disclosed_on"), ("UPDATE_DATE", "version_on")):
+            value = summary.get(key)
+            if isinstance(value, str):
+                try:
+                    setattr(row, attribute, date.fromisoformat(value[:10]))
+                except ValueError:
+                    logger.debug("东财财报日期无效 %s %s %s", symbol, period, key)
+        output.append(row)
     return FinancialPackage(source, output, {})
 
 

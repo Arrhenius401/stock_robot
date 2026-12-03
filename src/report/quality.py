@@ -228,6 +228,10 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 news_record = records.get(source_key)
                 if getattr(news_record, "error_message", "") or getattr(news_record, "cache_status", "") == "stale":
                     level = min(level, 1)
+        valuation_exception_ready = (key == "valuation" and ctx.market == "a-shares" and result is not None
+                          and value is not None and result.metrics.get("valuation_exception_signal_ready") is True)
+        if valuation_exception_ready:
+            level = 2
         if weight and key in applicable:
             coverage += weight * (level / 2)
             if (key in {"financial", "technical", "valuation"} or value is not None
@@ -241,8 +245,8 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 # 港股原季度计数固定为partial；信号改用已逐项核验的财务证据。
                 sufficient = (is_finite_number(available_max) and is_finite_number(eligible_max)
                               and available_max >= eligible_max > 0)
-            signal_ready = (sufficient and result is not None
-                            and result.status == "ok" and value is not None)
+            signal_ready = valuation_exception_ready or (sufficient and result is not None
+                                              and result.status == "ok" and value is not None)
             signal_complete = signal_complete and signal_ready
             if not signal_ready:
                 signal_blocked.append(title)
