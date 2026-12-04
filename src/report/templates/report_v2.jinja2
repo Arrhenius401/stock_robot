@@ -30,7 +30,7 @@
 
 ---
 
-## 二、{{ "三维量化与参考信息" if scoring_method == "a-share-three-dimension-v1" else "五大维度量化数据" }}
+## 二、五大维度量化数据
 
 {% for dim in ["financial", "technical", "valuation", "industry", "sentiment"] if not (data_quality.report_scope == "facts_only" and dim == "technical") %}
 
@@ -45,8 +45,6 @@
 {% endif %}
 {% elif extra_analysis_enabled and five_dimension and dim == "sentiment" and r %}
 {{ r.metrics | sentiment_risk_markdown }}
-{% elif dim == "sentiment" and scoring_method == "a-share-three-dimension-v1" and r %}
-{{ r.metrics | news_facts_markdown }}
 {% elif market == "港股" and dim == "sentiment" %}
 {% if r %}
 {{ r.metrics | hk_news_markdown }}
@@ -124,7 +122,7 @@
 {{ score_rows | md_table({"维度": "label", "得分": "score", "权重": "weight", "充足状态": "sufficiency"}) }}
 {% endif %}
 
-{% if not five_dimension and scoring_method != "a-share-three-dimension-v1" %}
+{% if not five_dimension %}
 **综合得分（扣风险前）：** {{ (base_score | metric_value("base_score")) ~ "/10" if base_score is not none else "暂无" }}
 {% if risk_deduction > 0 %}
 **风险扣分：** -{{ risk_deduction | metric_value("risk_deduction") }}
@@ -177,9 +175,6 @@
 ## {{ "五" if extra_analysis_enabled else "三" }}、数据覆盖与时效
 
 {% if data_quality %}
-{% if data_quality.quant_model %}
-模型版本 `{{ data_quality.quant_model.version }}` · 指纹 `{{ data_quality.quant_model.fingerprint }}`
-{% endif %}
 {{ data_quality.summary_rows | quality_table }}
 
 {{ "计分维度覆盖" if extra_analysis_enabled else "数据覆盖" }}：{{ data_quality.coverage }}%。{{ data_quality.coverage_basis or "不表示字段完整度。" }}
