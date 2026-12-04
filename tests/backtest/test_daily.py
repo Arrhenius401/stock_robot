@@ -115,3 +115,13 @@ def test_prelisting_quotes_are_not_missing_but_held_delisted_quote_is():
     ], TradingCosts(0, 0, 0, 0, 0), initial_cash=10000)
     assert result["metrics"]["missing_quote_days"] == 1
     assert result["metrics"]["held_missing_quote_days"] == 1
+
+def test_nitori_blocked_open_uses_latest_close_for_next_fill():
+    from analysis.nitori import CloseDecision, action
+
+    strong = CloseDecision(True, -0.2, -0.18, True, False, False)
+    assert action(strong, held=False, recent_sale=True) is None
+    bars = [DailyBar(f"2025-01-0{i}", 10, 10, i != 3, True, None) for i in (2, 3, 6)]
+    result = simulate_single_stock("000001", bars, TradingCosts(),
+                                   decision=lambda day, held, recent: action(strong, held, recent))
+    assert [(t["day"], t["signal_day"]) for t in result["trades"]] == [("2025-01-06", "2025-01-03")]

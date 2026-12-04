@@ -29,10 +29,13 @@ class DailyBar:
     signal: Signal | None
     missing_quote: bool = False
     outside_lifetime: bool = False
+    dividend: float = 0.0
+    bonus: float = 0.0
 
 
 def simulate_single_stock(
     code: str, bars: list[DailyBar], costs: TradingCosts, *, initial_cash: float = 1000000,
+    decision: Callable[[str, bool, bool], str | None] | None = None,
     outside_signal: Callable[[str], Signal | None] | None = None,
 ) -> dict:
     """仅用前收信号成交，全买全卖；费用、停牌和调出均进入逐日账本。"""
@@ -51,7 +54,13 @@ def simulate_single_stock(
     trades, curve, events = [], [], []
     missing, suspended, held_missing = 0, 0, 0
     previous_equity = initial_cash
-    for bar in bars:
+    last_sale = None
+    for i, bar in enumerate(bars):
+        if bar.dividend or bar.bonus:
+            cash += shares * bar.dividend
+            shares += int(shares * bar.bonus + 0.5)
+            if last_close is not None:
+                last_close = (last_close - bar.dividend) / (1 + bar.bonus)
         missing_quote = bar.missing_quote and (not bar.outside_lifetime or shares > 0)
         missing += int(missing_quote)
         held_missing += int(missing_quote and shares > 0)
@@ -75,6 +84,8 @@ def simulate_single_stock(
                         qty = (raw if raw >= 200 else 0) if code.startswith("688") else raw // 100 * 100
                     if qty > 0:
                         notional = qty * price
+                        if not buy:
+                            last_sale = i
                         fees = costs.fees(notional, buy)
                         cash += (-notional if buy else notional) - fees
                         shares += qty if buy else -qty
@@ -89,10 +100,12 @@ def simulate_single_stock(
         signal = outside_signal(bar.day) if shares and not bar.member and outside_signal else bar.signal
         desired = "buy" if shares == 0 and bar.member and signal == "attack" else (
             "sell" if shares > 0 and signal == "defend" else None)
+        if decision is not None:
+            desired = decision(bar.day, shares > 0, last_sale is not None and i - last_sale < 10)
         if pending is not None and pending[0] != desired:
             events.append({"day": bar.day, "event": "cancelled", "signal_day": pending[1]})
             pending = None
-        if pending is None and desired:
+        if desired and (pending is None or decision is not None):
             pending = (desired, bar.day)
         if bar.close is not None:
             last_close = bar.close

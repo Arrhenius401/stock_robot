@@ -4,6 +4,7 @@ include data/industry_mapping.csv data/eastmoney_sw_mapping.csv
 include data/index_mapping.csv data/etf_index_mapping.csv
 include data/hk_stock_connect.snapshot.json
 include data/hk_hsics_industry.csv data/hk_hsics_industry.snapshot.json
+recursive-include models/nitori/twin-250/v1 *.json
 recursive-include config *.yaml
 recursive-include src/analysis/config *.yaml
 recursive-include src/api/static *.html *.css *.js *.png

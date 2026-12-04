@@ -107,7 +107,18 @@ def assess_report_signal(
         summary.base_score = None
         summary.final_score = None
     signal = None
+    if signal_cfg and signal_cfg.model != "default" and ctx.market == "a-shares":
+        quality["signal_model"] = signal_cfg.model
     if signal_cfg is not None and quality["signal_allowed"] and summary.final_score is not None:
+        if ctx.market == "a-shares" and signal_cfg.model != "default":
+            from analysis.nitori import report_signal
+
+            day = max((p.trade_date.isoformat() for p in ctx.price_data or []), default="")
+            signal, reason = report_signal(signal_cfg.database, ctx.symbol, day)
+            if reason:
+                quality["signal_allowed"] = False
+                quality["signal_unavailable_reason"] = reason
+            return summary, quality, signal
         valuation = next((r for r in results if r.dimension == "valuation"), None)
         cap_at_watch = ctx.market == "a-shares" and valuation is not None and (
             "pb" in valuation.metrics.get("confirmed_negative_multiples", [])
