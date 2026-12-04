@@ -43,6 +43,24 @@ def read_bars(root: Path, code: str) -> dict[str, dict]:
     return {r[0]: dict(zip(data["fields"], r, strict=True)) for r in data["rows"]}
 
 
+def stock_return_labels(frame: pd.DataFrame, root: Path) -> pd.DataFrame:
+    """从同批不复权行情计算个股有符号价格收益，保留既有标签窗口。"""
+    data = frame.drop(columns=[f"excess_{h}" for h in (20, 40, 60)], errors="ignore").copy()
+    for code, group in data.groupby("code"):
+        quotes = read_bars(root, str(code))
+        opening = group["next_open"]
+        if not (opening > 0).all():
+            raise ValueError(f"{code} 入样记录缺少有效次日开盘价")
+        for h in (20, 40, 60):
+            closes = {d: number(quotes[d]["close"]) for d in group[f"end_{h}"].unique()
+                      if d in quotes and quotes[d].get("tradestatus") == "1"}
+            end_price = group[f"end_{h}"].map(closes.get)
+            if not (end_price > 0).all():
+                raise ValueError(f"{code} 缺少有效的 {h} 日终点收盘价")
+            data.loc[group.index, f"return_{h}"] = end_price / opening - 1
+    return data
+
+
 def load_samples(database: Path, *, end: str) -> pd.DataFrame:
     """回放包含不入训练的行；本入口不读收益标签，避免误用未来筛选。"""
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:

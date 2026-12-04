@@ -24,6 +24,7 @@ from backtest.daily_dataset import (
     load_training,
     number,
     read_json,
+    stock_return_labels,
 )
 from report.signal import Signal
 
@@ -91,7 +92,7 @@ def fit_parameters(frame: pd.DataFrame, *, weights_enabled: bool) -> tuple[Param
     grid = [base.weights]
     if weights_enabled:
         grid += [(a / 10, b / 10, (10-a-b) / 10) for a in range(11) for b in range(11-a)]
-    targets = frame[["excess_20", "excess_40", "excess_60"]].mean(axis=1).to_numpy()
+    targets = frame[["return_20", "return_40", "return_60"]].mean(axis=1).to_numpy()
     days, day_index = np.unique(frame["day"].to_numpy(), return_inverse=True)
     negative_pb = frame["pb_mrq"].to_numpy(dtype=float) < 0
     records = []
@@ -116,7 +117,7 @@ def fit_parameters(frame: pd.DataFrame, *, weights_enabled: bool) -> tuple[Param
                 records.append({"financial_weight": weights[0], "technical_weight": weights[1],
                                 "valuation_weight": weights[2], "attack": attack, "watch": watch,
                                 "buy_count": counts[0], "sell_count": counts[1], "buy_days": coverage[0],
-                                "sell_days": coverage[1], "buy_excess": means[0], "sell_excess": means[1],
+                                "sell_days": coverage[1], "buy_return": means[0], "sell_return": means[1],
                                 "objective": objective, "eligible": eligible, "distance": distance})
     table = pd.DataFrame(records)
     valid = table.loc[table["eligible"]].sort_values(
@@ -135,7 +136,7 @@ def label_metrics(frame: pd.DataFrame, params: Parameters) -> dict:
     for level in ("attack", "watch", "defend"):
         selected = frame.loc[signals == level]
         result[level] = {"count": len(selected), **{
-            f"mean_excess_{h}": float(selected[f"excess_{h}"].mean()) if len(selected) else None
+            f"mean_return_{h}": float(selected[f"return_{h}"].mean()) if len(selected) else None
             for h in (20, 40, 60)}}
     return result
 
@@ -183,7 +184,7 @@ class ResearchRun:
                    "research_sources": {p.name: sha256(p) for p in Path(__file__).parent.glob("daily*.py")},
                    "costs": asdict(self.costs), "initial_cash_per_symbol": 1000000,
                    "accounting": "独立单股全买全卖，扣费用不复权价格回报，不含分红送转，不是投资组合",
-                   "training_objective": "买入组标签均值减卖出组标签均值的一半，20/40/60日等权、组内按日等权",
+                   "label_basis": "stock_price_return", "training_objective": "买入组标签均值减卖出组标签均值的一半，20/40/60日等权、组内按日等权",
                    "minimum_signal_rows": 1000, "minimum_signal_days": 60,
                    "execution_proxy": "相对前一有效收盘涨8%禁买、跌8%禁卖；非盘口验证"})
 
@@ -294,11 +295,13 @@ def run_research(root: Path, output: Path, *, baseline_only: bool = False, resum
         folds, schedules = [], {"thresholds": {}, "weights": {}}
         for year in range(2019, 2025):
             train, purged = load_training(run.database, boundary=f"{year}-01-01")
+            train = stock_return_labels(train, root)
             print(f"训练 {year}: {len(train)} 条，清除跨折标签 {purged} 条", flush=True)
             fold = {"validation_year": year, "train_rows": len(train), "purged": purged, "models": {}}
             with closing(sqlite3.connect(run.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
                 validation = pd.read_sql_query("SELECT * FROM daily_model_eligibility WHERE model_status='eligible' AND split='development' AND day>=? AND day<?",
                                                db, params=[f"{year}-01-01", f"{year+1}-01-01"])
+            validation = stock_return_labels(validation, root)
             fold["old_labels"] = label_metrics(validation, Parameters())
             for name, schedule in schedules.items():
                 params, candidates = fit_parameters(train, weights_enabled=name == "weights")
@@ -312,7 +315,8 @@ def run_research(root: Path, output: Path, *, baseline_only: bool = False, resum
             run.replay("rolling", name, "2019-01-01", "2024-12-31", lambda day, s=schedule: s[day[:4]])
         # 两组均在开发期拟合并锁定，不按留出结果选模型。
         train, purged = load_training(run.database, boundary="2025-01-01")
-        locked = {"training_rows": len(train), "purged": purged, "holdout_start": "2025-01-01", "models": {}}
+        train = stock_return_labels(train, root)
+        locked = {"label_basis": "stock_price_return", "training_rows": len(train), "purged": purged, "holdout_start": "2025-01-01", "models": {}}
         parameters = {}
         for name in schedules:
             params, candidates = fit_parameters(train, weights_enabled=name == "weights")
@@ -326,6 +330,7 @@ def run_research(root: Path, output: Path, *, baseline_only: bool = False, resum
         print(f"参数已锁定 {lock_sha}，开始留出评估", flush=True)
         with closing(sqlite3.connect(run.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             holdout = pd.read_sql_query("SELECT m.*,p.point_in_time_status FROM daily_model_eligibility m LEFT JOIN daily_point_in_time_eligibility p USING(code,day,split) WHERE m.model_status='eligible' AND m.split='holdout'", db)
+        holdout = stock_return_labels(holdout, root)
         comparison = {}
         for name, params in {"old": Parameters(), **parameters}.items():
             comparison[name] = {"labels": label_metrics(holdout, params),
