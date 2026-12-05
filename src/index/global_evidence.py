@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 BIS = "https://stats.bis.org/api/v2/data/dataflow/BIS"
 BIS_CPI = "https://data.bis.org/topics/CPI"
 BIS_RATE = "https://data.bis.org/topics/CBPOL"
+JP_STATISTICS = "https://www.stat.go.jp/english/index.htm"
 BOK = "https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200643"
 BOK_POLICY = "https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200656"
 NIKKEI = "https://indexes.nikkei.co.jp/nkave/archives/data"
@@ -472,6 +473,23 @@ def _bok_rate(today: date) -> tuple[str, float, str]:
         return _bok_table_rate(BOK, today)
 
 
+def _market_cpi(area: str, today: date) -> tuple[str, float, str]:
+    if area == "JP":
+        from bs4 import BeautifulSoup
+
+        try:
+            page = BeautifulSoup(_get(JP_STATISTICS, timeout=(2, 3)).content, "html.parser")
+            text = " ".join(page.stripped_strings)
+            match = re.search(r"Consumer Price Index\s+([+-]?\d+(?:\.\d+)?)\s*%\s+([A-Za-z]+ \d{4})\s+change over the year", text)
+            if match:
+                month = datetime.strptime(match[2], "%B %Y").replace(tzinfo=ZoneInfo("Asia/Tokyo")).date()
+                if 0 <= (today - month).days <= 90:
+                    return month.strftime("%Y-%m"), float(match[1]), JP_STATISTICS
+        except (requests.RequestException, ValueError) as error:
+            logger.info("日本统计局全国 CPI 未取得：%s", error)
+    return _bis(area, True, today)
+
+
 def _bok_reference(today: date) -> tuple[str, float, str] | None:
     saved = evidence_cache().get("bok_base_rate", "KR", "last-success")
     if saved:
@@ -495,7 +513,7 @@ def _macro_reference(cache: CacheManager, area: str, label: str, today: date) ->
 def fetch_study_macro(symbol: str, today: date) -> CollectionResult:
     area = {"000300": "CN", "SPX": "US", "N225": "JP", "KOSPI": "KR", "FTSE": "GB", "SX5E": "XM"}[symbol]
     jobs = {
-        "当地CPI同比": start_network_request(lambda: _bis(area, True, today), name="bis-cpi"),
+        "当地CPI同比": start_network_request(lambda: _market_cpi(area, today), name="market-cpi"),
         "政策利率": start_network_request(
             lambda: _bok_rate(today) if area == "KR" else _bis(area, False, today), name="market-rate"),
     }
@@ -522,12 +540,12 @@ def fetch_study_macro(symbol: str, today: date) -> CollectionResult:
                 prior = _macro_reference(cache, area, label, today)
                 if prior is None or period >= prior[0]:
                     cache.put("global_macro_observation", area, label, json.dumps([period, value, source]), ttl_seconds=-1)
-        label_source = "韩国央行" if source in (BOK, BOK_POLICY) else "BIS"
+        label_source = {BOK: "韩国央行", BOK_POLICY: "韩国央行", JP_STATISTICS: "日本统计局"}.get(source, "BIS")
         macro.local_evidence.append({"label": label, "value": value, "as_of": period, "source_url": source,
                                      "source": f"{label_source}历史缓存" if cached else label_source})
     count = len(macro.local_evidence)
     state = "complete" if count == 2 and not used_reference else "partial" if count else "failed"
-    source = "BIS／韩国央行" if area == "KR" else "BIS"
+    source = "／".join(dict.fromkeys(str(item["source"]).removesuffix("历史缓存") for item in macro.local_evidence)) or "BIS"
     return CollectionResult([macro] if count else [], make_record(source, state, error_message="；".join(macro.notes),
                                                                   error_kind="fetch_failed" if not count or used_reference else ""))
 

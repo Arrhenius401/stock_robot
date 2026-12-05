@@ -117,9 +117,12 @@ def build_quality(
             cutoff = str(ctx.capital_flow.date)
         elif key == "macro" and ctx.macro:
             dates = getattr(ctx.macro, "indicator_dates", {})
-            cutoff = "；".join(
-                f"{LABELS.get(k, k)} {v}" for k, v in dates.items() if not k.endswith("_release")
-            ) or "未记录"
+            observations = [f"{LABELS.get(k, k)} {v}" for k, v in dates.items() if v and not k.endswith("_release")]
+            observations.extend(
+                f"{item['label']} {item['as_of']}" for item in ctx.macro.local_evidence
+                if item.get("label") and item.get("as_of")
+            )
+            cutoff = "；".join(dict.fromkeys(observations)) or "未记录"
         elif key == "sentiment":
             sample = f"本次取得{len(metrics.get('items') or [])}条新闻"
         elif key == "strategy" and ctx.strategy_data:
