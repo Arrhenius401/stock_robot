@@ -471,7 +471,7 @@ class AkShareAdapter(DataSource):
             if market == "us" and kwargs.get("nasdaq_symbol") == symbol:
                 from data.nasdaq_index import fetch_history
 
-                result = fetch_history(symbol)
+                result = fetch_history(symbol, include_dividends=kwargs.get("nasdaq_dividends") == "price")
                 return result.rows, result.record
             if market in GLOBAL_INDEX_MARKETS:
                 return self._fetch_global_index_price(symbol, market), self.get_collection_error()

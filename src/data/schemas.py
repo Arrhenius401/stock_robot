@@ -471,9 +471,18 @@ class AnalysisTarget(BaseModel):
     return_type: str = "price"
 
 
+class IndexDividendPoints(BaseModel):
+    """指定区间内逐交易日核验的累计股息点数。"""
+    start_date: date
+    end_date: date
+    trading_days: int = Field(gt=0)
+    points: float = Field(ge=0, allow_inf_nan=False)
+
+
 class IndexPriceData(PriceData):
     """指数日线行情（继承 PriceData 的 OHLCV 字段）"""
     turnover: float | None = None
+    dividend_points_12m: IndexDividendPoints | None = None
     change_pct: float | None = None
 
 
@@ -483,6 +492,7 @@ class IndexClosePriceData(BaseModel):
     symbol: str
     trade_date: date
     close: float = Field(ge=0)
+    dividend_points_12m: IndexDividendPoints | None = None
     change_pct: float | None = None
 
 

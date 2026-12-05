@@ -183,6 +183,8 @@ class IndexDataCollector:
                 scope = {"market": target.market} if target.market in GLOBAL_INDEX_MARKETS else {}
                 if entry and entry.provider == "nasdaq":
                     scope.update(market="us", nasdaq_symbol=entry.price_symbol)
+                    if entry.return_type == "price":
+                        scope["nasdaq_dividends"] = "price"
                     nasdaq_index = True
                 result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style, **scope)
             elif not result.rows and known in {"00001.00", "00014.00"} and official_code == known:

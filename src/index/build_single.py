@@ -127,6 +127,17 @@ class IndexReportBuilder:
         market = GLOBAL_INDEX_MARKETS.get(ctx.target.market)
         if price_record and price_record.source.startswith(NASDAQ_PRICE_SOURCE):
             market = US_INDEX_MARKET
+            if ctx.target.return_type == "price":
+                latest = max((p for p in ctx.price_data if p.symbol == ctx.target.symbol),
+                             key=lambda p: p.trade_date, default=None)
+                dividends = getattr(latest, "dividend_points_12m", None)
+                price_rows.append({
+                    "label": "近12个月累计股息点数",
+                    "value": f"{dividends.points:.4f} 点" if dividends else "不可用",
+                    "note": (f"{dividends.start_date} 至 {dividends.end_date} · {dividends.trading_days} 个交易日"
+                             if dividends else "未取得完整区间的已核验数据")
+                            + f" · https://indexes.nasdaq.com/Index/History/{ctx.target.symbol}",
+                })
             base = NASDAQ_BASE_DATES.get(ctx.target.symbol)
             if base:
                 first = min((p.trade_date for p in ctx.price_data if p.symbol == ctx.target.symbol), default=None)

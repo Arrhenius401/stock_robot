@@ -1,5 +1,7 @@
 """Nasdaq 官方图表只采纳已收盘且身份一致的收盘点位。"""
 import logging
+import math
+from calendar import monthrange
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -8,7 +10,12 @@ import requests
 from data.base import CollectionResult
 from data.collection_state import make_record
 from data.global_index import STUDY_CLOSE_MARKETS, market_now
-from data.schemas import IndexClosePriceData, IndexPriceData, IndexRangePriceData
+from data.schemas import (
+    IndexClosePriceData,
+    IndexDividendPoints,
+    IndexPriceData,
+    IndexRangePriceData,
+)
 from data.us_stock import US_TZ, us_market_holidays, us_market_session
 from utils.numbers import is_positive_finite
 
@@ -109,7 +116,36 @@ def _with_open(symbol: str, rows: list[IndexClosePriceData]) -> list[IndexPriceD
     return result
 
 
-def fetch_history(symbol: str) -> CollectionResult:
+def _dividend_points(symbol: str, rows: list[IndexClosePriceData]) -> IndexDividendPoints:
+    end = rows[-1].trade_date
+    anniversary = end.replace(year=end.year - 1, day=min(end.day, monthrange(end.year - 1, end.month)[1]))
+    start = anniversary + timedelta(days=1)
+    expected = {day for offset in range((end - start).days + 1)
+                if is_nasdaq_trading_day(day := start + timedelta(days=offset))}
+    closes = {row.trade_date: row.close for row in rows}
+    response = requests.post(
+        "https://indexes.nasdaq.com/Index/HistoryData",
+        data={"id": symbol, "startDate": f"{start}T00:00:00", "endDate": f"{end}T00:00:00", "timeOfDay": ""},
+        headers={"Referer": f"{_HISTORY_PAGE}/{symbol}", "X-Requested-With": "XMLHttpRequest"}, timeout=(4, 8))
+    response.raise_for_status()
+    points = {}
+    for item in response.json()["aaData"]:
+        day = date.fromisoformat(item["TradeDate"][:10])
+        if day not in expected:
+            continue
+        value, cash, divisor, close = (item[key] for key in ("Idp", "DividendMarketValue", "Divisor", "Value"))
+        if (day in points or item["Currency"] != "USD" or day not in closes
+                or not all(type(v) in (int, float) and math.isfinite(v) for v in (value, cash, divisor, close))
+                or divisor <= 0 or cash < 0 or value < 0 or abs(value - cash / divisor) > 0.00011
+                or abs(close - closes[day]) > 0.001):
+            raise ValueError(f"{day} 股息点数或指数收盘校验失败")
+        points[day] = value
+    if points.keys() != expected:
+        raise ValueError("股息点数未覆盖完整十二个月交易日")
+    return IndexDividendPoints(start_date=start, end_date=end, trading_days=len(points), points=math.fsum(points.values()))
+
+
+def fetch_history(symbol: str, *, include_dividends: bool = False) -> CollectionResult:
     now = market_now()
     end = latest_nasdaq_close(now)
     start = end - timedelta(days=1835)
@@ -126,6 +162,11 @@ def fetch_history(symbol: str) -> CollectionResult:
         logger.warning("Nasdaq %s 收盘历史不可用：%s", symbol, error)
         return CollectionResult([], make_record(NASDAQ_PRICE_SOURCE, "failed", collected_at=now,
                                 error_kind="fetch_failed", error_message="Nasdaq 官方收盘历史未取得或响应无效"))
+    if include_dividends:
+        try:
+            rows[-1].dividend_points_12m = _dividend_points(symbol, rows)
+        except (requests.RequestException, KeyError, TypeError, ValueError, OverflowError) as error:
+            logger.info("Nasdaq %s 十二个月股息点数不可用：%s", symbol, error)
     if symbol in _SINA_SYMBOLS:
         try:
             supplemented = _with_open(symbol, rows)
