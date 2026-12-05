@@ -154,3 +154,24 @@ def test_hscei_month_end_snapshot(monkeypatch):
     assert result.value is not None
     assert result.value.pe_snapshot == 12.03
     assert result.value.pe_percentile is None and not result.value.valuation_valid
+
+
+def test_roundup_preserves_newer_date_and_survives_corrupt_cache(tmp_path, monkeypatch):
+    from data.cache import CacheManager
+    from data.collection_state import ValueResult, make_record
+    from index import hk_roundup
+
+    cache = CacheManager(tmp_path / "roundup.db")
+    previous = ValueResult(None, make_record("恒生估值", "empty"))
+    key = ("hsi_monthly_roundup", "hk", "last-success")
+    cache.put(*key, "{")
+    month = {"date": "2026-11-30", "url": "https://www.hsi.com.hk/content/dam/month.pdf",
+             "values": {"00001.01": [9.33, 4.13]}}
+    monkeypatch.setattr(hk_roundup, "_load_month", lambda: month)
+    result = hk_roundup.add_monthly_valuation("HSI:00001.01", "00001.01", cache, previous)
+    assert result.value and result.value.dividend_yield == 4.13
+    assert result.value.pe_snapshot == 9.33 and result.value.pe_ttm is None
+    monkeypatch.setattr(hk_roundup, "_load_month", lambda: {**month, "date": "2026-10-30"})
+    result = hk_roundup.add_monthly_valuation("HSI:00001.01", "00001.01", cache, previous, refresh=True)
+    assert result.value and result.value.date.isoformat() == "2026-11-30"
+    assert result.record.cache_status == "stale"
