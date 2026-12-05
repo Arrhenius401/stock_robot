@@ -172,10 +172,12 @@ class IndexDataCollector:
                     item._data_source = "恒生官方历史"
                     rows.append(item)
                 provider_symbol = next((name for name, code in _HK_PRICE_CODES.items() if code == official_code), None)
-                if provider_symbol and rows:
+                if rows:
                     from index.hk_ohlc import fetch_hk_ohlc
+                    from index.hk_ranges import supplement_ranges
 
-                    result = CollectionResult(fetch_hk_ohlc(provider_symbol, rows) or rows, official.record, official.errors)
+                    full = fetch_hk_ohlc(provider_symbol, rows) if provider_symbol else None
+                    result = CollectionResult(full or supplement_ranges(official_code, rows), official.record, official.errors)
                 else:
                     result = CollectionResult(rows, official.record, official.errors)
             price_market = GLOBAL_INDEX_MARKETS.get(target.market)
