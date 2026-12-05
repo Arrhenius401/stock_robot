@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 from click.testing import CliRunner
 
+from stock_robot.cli import main
 from stock_robot.stock_structured_financial import (
     run_structured_batch,
     structured_collect_command,
@@ -66,7 +67,10 @@ def test_cli_reads_explicit_roster_without_database_option(tmp_path, monkeypatch
         return {'summary': {'attempted': 1, 'data_complete': 0, 'not_attempted': 0}}
 
     monkeypatch.setattr('stock_robot.stock_structured_financial.run_structured_batch', run)
-    result = CliRunner().invoke(structured_collect_command, ['--input', str(source), '--workspace', str(tmp_path/'output'), '--as-of', '2026-10-17'])
+    result = CliRunner().invoke(main, [
+        'radar', 'stock-financial-collect', '--input', str(source),
+        '--workspace', str(tmp_path / 'output'), '--as-of', '2026-10-17',
+    ])
     assert result.exit_code == 0, result.output
     assert seen['companies'] == [{'symbol': '000100', 'name': 'TCL科技'}]
     assert seen['as_of'] == date(2026, 10, 17)
@@ -95,14 +99,6 @@ def test_cross_company_response_cannot_become_usable_artifact(tmp_path):
     result = run_structured_batch([{'symbol': '000100', 'name': 'TCL科技'}], tmp_path, date(2026, 10, 17), collector=collector)
     assert result['items'][0]['status'] == 'source_error'
     assert result['summary']['data_complete'] == 0
-
-
-def test_registered_in_real_cli():
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ['radar', 'stock-financial-collect', '--help'])
-    assert result.exit_code == 0
-    assert '--workspace' in result.output
 
 
 def test_workspace_junction_is_rejected_before_output_write(tmp_path, monkeypatch):

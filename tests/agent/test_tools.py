@@ -6,15 +6,6 @@ from agent.tools import ToolResult
 
 
 class TestToolResult:
-    def test_success_result_has_status_data_and_metadata(self):
-        result = ToolResult(status="success", data={"price": 10.5},
-                           metadata={"execution_time_ms": 42})
-
-        assert result.status == "success"
-        assert result.data == {"price": 10.5}
-        assert result.error is None
-        assert result.metadata == {"execution_time_ms": 42}
-
     def test_error_result_has_status_error_and_null_data(self):
         result = ToolResult(status="error", error="连接超时",
                            metadata={"source": "akshare"})
@@ -23,19 +14,6 @@ class TestToolResult:
         assert result.data is None
         assert result.error == "连接超时"
         assert result.metadata == {"source": "akshare"}
-
-    def test_result_defaults_data_and_error_to_none(self):
-        result = ToolResult(status="partial")
-
-        assert result.data is None
-        assert result.error is None
-        assert result.metadata is None
-
-    def test_metadata_defaults_to_none(self):
-        result = ToolResult(status="success")
-
-        assert result.metadata is None
-
 
 class TestToolProtocol:
     def test_tool_protocol_defines_required_attributes(self):
@@ -90,11 +68,6 @@ class TestToolRegistry:
             FakeTool("rag_search", "搜索知识库获取研报观点",
                      tags=["rag", "knowledge"]),
         ]
-
-    def test_register_adds_tool_to_registry(self, registry):
-        tool = FakeTool("test", "test tool")
-        registry.register(tool)
-        assert registry.get("test") is tool
 
     def test_register_replaces_existing_same_name(self, registry):
         tool1 = FakeTool("dup", "first")

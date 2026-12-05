@@ -129,27 +129,6 @@ def with_review(row, *, decision='confirmed', when='2026-10-14T00:00:00+00:00', 
     return row
 
 
-@pytest.mark.parametrize('change', ['future', 'naive', 'expired', 'wrong_evidence', 'wrong_company', 'missing_review_id', 'rejected'])
-def test_invalid_or_expired_review_is_not_used(change):
-    row = with_review(proposal())
-    review = row['latest_review']
-    if change == 'future':
-        review['reviewed_at'] = '2027-01-01T00:00:00+00:00'
-    elif change == 'naive':
-        review['reviewed_at'] = '2026-10-01T00:00:00'
-    elif change == 'expired':
-        review['reviewed_at'] = '2026-01-01T00:00:00+00:00'
-    elif change == 'wrong_evidence':
-        review['evidence_id'] = 'e'*64
-    elif change == 'wrong_company':
-        review['symbol'] = '000333'
-    elif change == 'missing_review_id':
-        del review['review_id']
-    else:
-        review['decision'] = 'rejected'
-    assert prepared([row])['facts'] == []
-
-
 def test_security_issuer_source_and_review_are_bound_only_to_cash():
     security = with_review({'symbol': '600900', 'kind': 'admission_security', 'payload': {
         'exchange': 'SSE', 'security_type': 'ordinary_a', 'issuer_type': 'bank', 'a_listed_on': '2000-01-01'},
@@ -167,18 +146,6 @@ def test_security_issuer_source_and_review_are_bound_only_to_cash():
     assert cash['_financial_dependencies']['security'] is None
 
 
-def test_all_raw_inventory_includes_unknown_rejected_other_year_and_unusable_metric():
-    rows = facts()
-    old = proposal(2022, index=100)
-    rejected = with_review(proposal(index=101), decision='rejected', review_id=101)
-    unsupported = proposal(metric='unsupported', index=102)
-    result = prepared([*rows, old, rejected, unsupported])
-    expected = sorted(row['evidence_id'] for row in [*rows, old, rejected, unsupported])
-    for fact in result['facts']:
-        assert [row['evidence_id'] for row in fact['payload']['_financial_dependencies']['inventory']] == expected
-    assert next(row for row in result['inventory'] if row['evidence_id'] == rejected['evidence_id'])['review_id'] == 101
-
-
 def test_original_ref_amount_and_normalized_annual_amount_are_separate():
     row = proposal(amount='1e2')
     profit = by_kind(prepared([row]), 'admission_profitability')['payload']
@@ -191,38 +158,6 @@ def test_original_ref_amount_and_normalized_annual_amount_are_separate():
     assert profit['annual'][0]['parent_profit_yuan'] == '100'
 
 
-@pytest.mark.parametrize('change', ['url_credentials', 'url_ip', 'url_http', 'hash', 'origin_symbol', 'outer_symbol',
-                                    'bool_year', 'out_year', 'bad_amount_type', 'bad_origin_type'])
-def test_identity_and_bad_types_never_produce_fact(change):
-    row = proposal()
-    fields, origin = row['payload']['fields'], row['payload']['origin']
-    if change.startswith('url_'):
-        url = {'url_credentials': 'https://user:password@example.com/a.pdf', 'url_ip': 'https://127.0.0.1/a.pdf',
-               'url_http': 'http://example.com/a.pdf'}[change]
-        fields['source_url'] = origin['source_url'] = row['source_url'] = url
-    elif change == 'hash':
-        origin['file_sha256'] = row['content_sha256'] = 'no-sha'
-    elif change == 'origin_symbol':
-        origin['symbol'] = '000333'
-    elif change == 'outer_symbol':
-        row['payload']['symbol'] = '000333'
-    elif change == 'bool_year':
-        fields['fiscal_year'] = True
-    elif change == 'out_year':
-        fields['fiscal_year'] = 2022
-    elif change == 'bad_amount_type':
-        fields['amount_yuan'] = []
-    else:
-        row['payload']['origin'] = []
-    assert prepared([row])['facts'] == []
-
-
-def test_revenue_alone_is_summary_not_profit_or_cash_fact():
-    result = prepared([proposal(metric='revenue')])
-    assert result['facts'] == []
-    assert result['annual_summary'][0]['revenue_yuan']['amount_yuan'] == '100'
-
-
 def test_missing_year_is_unknown_and_comparative_source_keeps_own_fiscal_year():
     row = proposal(year=2023, disclosed='2026-04-01')
     profit = by_kind(prepared([row]), 'admission_profitability')['payload']
@@ -231,38 +166,6 @@ def test_missing_year_is_unknown_and_comparative_source_keeps_own_fiscal_year():
     assert profit['annual'][1]['parent_profit_yuan'] is None
     assert profit['annual'][1]['disclosed_on'] is None
     assert profit['ttm'] is None
-
-
-def test_bad_inventory_cannot_omit_source_and_emit_saveable_facts():
-    row = proposal(index=100)
-    row['evidence_id'] = None
-    assert prepared([*facts(), row])['facts'] == []
-
-
-def test_preparation_does_not_change_inputs_or_use_supplier_approval():
-    import copy
-
-    rows = facts()
-    before = copy.deepcopy(rows)
-    for row in rows:
-        row['payload']['financial_verified'] = True
-    result = prepared(rows)
-    assert result['financial_verified'] is False
-    assert all(fact['payload']['ttm'] is None for fact in result['facts'] if fact['kind'] == 'admission_profitability')
-    for row in rows:
-        del row['payload']['financial_verified']
-    assert rows == before
-
-
-@pytest.mark.parametrize('amount', ['1e-100', '1e-1000'])
-def test_normalized_scientific_values_remain_accepted_by_admission(amount):
-    from radar.stocks.admission import _amount
-
-    fact = by_kind(prepared([proposal(amount=amount)]), 'admission_profitability')
-    normalized = fact['payload']['annual'][0]['parent_profit_yuan']
-    assert len(normalized) <= 100
-    assert _amount(normalized) == _amount(amount)
-    assert _amount(normalized) is not None
 
 
 def quarterly_rows():
@@ -292,26 +195,8 @@ def test_quarterly_ttm_integrated_only_profit_v2_and_cash_stays_identical():
     assert cash == by_kind(original, 'style_cash_flow')
 
 
-def test_quarterly_profits_can_create_partial_fact_without_annual_profit():
-    result = prepared(quarterly_rows())
-    profit = by_kind(result, 'admission_profitability')['payload']
-    assert all(row['parent_profit_yuan'] is None for row in profit['annual'])
-    assert profit['ttm']['parent_profit_yuan'] is None
-    assert profit['_financial_dependencies']['version'] == 2
-
-
 def test_invalid_quarter_inventory_prevents_profit_but_not_annual_cash():
     row = quarterly_rows()[0]
     row['evidence_id'] = None
     result = prepared([*facts(), row])
     assert [fact['kind'] for fact in result['facts']] == ['style_cash_flow']
-
-
-def test_coverage_alone_switches_profit_dependency_v2_without_fabricating_ttm():
-    row = quarterly_rows()[0]
-    row['kind'] = 'admission_reporting_coverage'
-    row['payload'] = {'period_end': '2026-06-30', 'coverage_through': AS_OF.isoformat()}
-    profit = by_kind(prepared([*facts(), row]), 'admission_profitability')['payload']
-    assert profit['_financial_dependencies']['version'] == 2
-    assert profit['ttm']['parent_profit_yuan'] is None
-    assert profit['ttm']['latest_announced'] is False

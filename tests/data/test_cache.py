@@ -35,10 +35,6 @@ class TestCacheManager:
         parsed = json.loads(result)
         assert parsed["close"] == 10.5
 
-    def test_get_nonexistent_key_returns_none(self, tmp_path):
-        cache = CacheManager(db_path=tmp_path / "cache.db")
-        assert cache.get("price", "000001", "2026-07-01") is None
-
     def test_get_expired_returns_none(self, tmp_path):
         cache = CacheManager(db_path=tmp_path / "cache.db")
         data = PriceData(
@@ -91,20 +87,6 @@ class TestCacheManager:
         cache.clear()
         assert cache.get("price", "000001", "2026-07-01") is None
         assert cache.get("financial", "000001", "2025Q4") is None
-
-    def test_stats(self, tmp_path):
-        cache = CacheManager(db_path=tmp_path / "cache.db")
-        cache.put("price", "000001", "2026-07-01", '{"a": 1}')
-        stats = cache.stats()
-        assert stats["total_entries"] == 1
-        assert stats["db_size_bytes"] > 0
-
-    def test_default_ttl_used_when_not_specified(self, tmp_path):
-        cache = CacheManager(db_path=tmp_path / "cache.db", default_ttls={"price": 0})
-        cache.put("price", "000001", "2026-07-01", '{"a": 1}')
-        time.sleep(0.1)
-        assert cache.get("price", "000001", "2026-07-01") is None
-
 
 def test_diagnostic_retention_and_interrupted_write(tmp_path, monkeypatch):
     import os

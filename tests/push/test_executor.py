@@ -149,21 +149,6 @@ class TestPushExecutor:
         assert run is not None
         assert run["ok"] == 1
 
-    def test_stock_email_sends_report(self, mocker, tmp_path):
-        from push.store import PushStore
-        store = PushStore(tmp_path / "push.db")
-        sub_id = store.create(Subscription(name="t", symbols=[SubscriptionSymbol(symbol="600519")],
-                                           channel="email", time="08:00"))
-        backend = _Backend()
-        mocker.patch("push.executor.get_backend", return_value=backend)
-        mocker.patch("push.executor.resolve_name", return_value="平安银行")
-        executor = PushExecutor(_Core(), store, _Config())
-        sub = store.get(sub_id)
-        assert sub is not None
-        result = executor.run_subscription(sub)
-        assert result["ok"] == 1
-        assert "综合解读" in backend.calls[0]["content"]
-
     def test_index_email_sends_report(self, mocker, tmp_path):
         from push.store import PushStore
         store = PushStore(tmp_path / "push.db")

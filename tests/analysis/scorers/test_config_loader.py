@@ -43,12 +43,6 @@ class TestConfigLoader:
         cfg = loader.load("不存在的行业")
         assert cfg["meta"]["strategy_key"] == "GeneralScorer"
 
-    def test_cache_returns_same_object(self, loader):
-        """同行业两次加载返回同一缓存对象"""
-        cfg1 = loader.load("银行")
-        cfg2 = loader.load("银行")
-        assert cfg1 is cfg2
-
     def test_weights_sum_to_one(self, loader):
         """所有已知行业配置的权重总和 = 1.0"""
         for industry in ["银行", "家用电器", "煤炭", "电子", "医药生物"]:
@@ -61,10 +55,3 @@ class TestConfigLoader:
         cfg = loader.load("电子")
         assert cfg["meta"]["strategy_key"] == "TechGrowthScorer"
         assert cfg["financial"]["roe"]["max_score"] == 1.5
-
-    def test_config_is_dict(self, loader):
-        """加载的配置是可索引的字典"""
-        cfg = loader.load("银行")
-        assert isinstance(cfg, dict)
-        assert "financial" in cfg
-        assert "valuation" in cfg

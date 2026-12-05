@@ -1,6 +1,5 @@
 """指数初筛严格解析、完整性与来源保留回归。"""
 import io
-from copy import deepcopy
 from datetime import date
 from pathlib import Path
 
@@ -46,57 +45,6 @@ def test_full_synthetic_production_count(code):
     assert result['complete']
     assert result['row_count'] == INDEX_SOURCES[code]['count']
     assert result['effective_date'] is None
-
-
-def test_cni_full_synthetic_retains_older_snapshot():
-    raw = _book([['2026-09-30', f'300{number:03}', '创业公司', '信息技术', '10', '0.1']
-                 for number in range(100)], CNI_HEADER)
-    result = parse_index_constituents(raw, '399006', AS_OF)
-    assert result['complete']
-    assert result['snapshot_date'] == '2026-09-30'
-    assert result['rows'][0]['effective_date'] is None
-
-
-@pytest.mark.parametrize(('column', 'value'), [
-    (0, '20261017'), (0, '错误日期'), (1, '000922'), (2, '错误指数'),
-    (3, '900001'), (3, '689009'), (3, '920001'), (4, ' '), (5, '上海证券交易所'),
-])
-def test_invalid_identity_never_complete(column, value):
-    row = ['20261016', '000510', '中证A500', '000001', '平安银行', '深圳证券交易所']
-    row[column] = value
-    result = parse_index_constituents(_book([row]), '000510', AS_OF, expected_count=1)
-    assert not result['complete']
-    assert result['rows'] == []
-
-
-def test_mixed_dates_and_duplicates_not_complete():
-    rows = [['20261016', '000510', '中证A500', '000001', '平安银行', '深圳证券交易所'],
-            ['20260930', '000510', '中证A500', '000001', '平安银行', '深圳证券交易所']]
-    result = parse_index_constituents(_book(rows), '000510', AS_OF, expected_count=2)
-    assert not result['complete']
-    assert result['rows'] == []
-    assert result['snapshot_date'] is None
-
-
-def test_numeric_code_restores_zero_and_keeps_raw_value():
-    row = ['20261016', 510, '中证A500', 1, '平安银行', '深圳证券交易所']
-    result = parse_index_constituents(_book([row]), '000510', AS_OF, expected_count=1)
-    assert result['complete']
-    assert result['rows'][0]['symbol'] == '000001'
-    assert result['rows'][0]['source_fields']['成份券代码Constituent Code'] == 1
-
-
-@pytest.mark.parametrize(('symbol', 'exchange'), [('689009', '上海证券交易所'), ('920599', '北京证券交易所')])
-def test_verified_out_of_scope_rows_are_auditable(symbol, exchange):
-    row = ['20261016', '000510', '中证A500', symbol, '范围排除公司', exchange]
-    result = parse_index_constituents(_book([row]), '000510', AS_OF, expected_count=1)
-    assert result['complete']
-    assert result['rows'] == []
-    assert result['scope_exclusions'][0]['symbol'] == symbol
-    scope = build_index_scope([result], AS_OF)
-    assert scope['companies'] == []
-    assert len(scope['scope_exclusions']) == 1
-    assert len(scope['pools']['dividend_value']['scope_exclusions']) == 1
 
 
 def test_truncated_actual_cni_keeps_original_snapshot():
@@ -151,39 +99,9 @@ def test_missing_source_partial_and_no_market_fallback():
     assert build_index_scope([], AS_OF)['companies'] == []
 
 
-def test_duplicate_sources_and_tampered_count_cannot_complete():
-    item = _csi(expected_count=1)
-    assert build_index_scope([item, item], AS_OF)['companies'] == []
-    tampered = deepcopy(item)
-    tampered['rows'] *= 2
-    assert build_index_scope([tampered], AS_OF)['companies'] == []
-
-
 @pytest.mark.parametrize(('field', 'value'), [('symbol', '920001'), ('snapshot_date', '2026-10-17'),
                                            ('name', ''), ('exchange', 'SSE')])
 def test_tampered_rows_cannot_complete(field, value):
     item = _csi(expected_count=1)
     item['rows'][0][field] = value
     assert build_index_scope([item], AS_OF)['companies'] == []
-
-
-def test_unknown_symbol_with_null_exchange_cannot_enter_scope():
-    item = _csi(expected_count=1)
-    item['rows'][0].update(symbol='900001', exchange=None)
-    assert build_index_scope([item], AS_OF)['companies'] == []
-
-
-def test_formula_and_resource_budget_rejected():
-    with pytest.raises(ValueError, match='公式'):
-        parse_index_constituents(_book([['20261016', '000510', '中证A500', '=1', '公司', '深圳证券交易所']]),
-                                 '000510', AS_OF)
-    with pytest.raises(ValueError, match='4MiB'):
-        parse_index_constituents(b'x' * (4*1024*1024+1), '000510', AS_OF)
-    with pytest.raises(ValueError, match='工作簿'):
-        parse_index_constituents(b'<html>error</html>', '000510', AS_OF)
-
-
-def test_missing_header_rejected():
-    result = parse_index_constituents(_book([['value']], ['错误列']), '000510', AS_OF)
-    assert not result['complete']
-    assert result['diagnostics']

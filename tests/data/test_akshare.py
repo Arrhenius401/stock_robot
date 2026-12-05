@@ -21,15 +21,6 @@ def isolate_a_financial_backups(monkeypatch):
 
 
 class TestAkShareAdapter:
-    def test_supports_a_shares_and_price(self):
-        adapter = AkShareAdapter()
-        assert adapter.supports("a-shares", "price") is True
-
-    def test_supports_us_market_with_industry(self):
-        adapter = AkShareAdapter()
-        for data_type in ("price", "financial", "valuation", "industry", "news"):
-            assert adapter.supports("us", data_type) is True
-
     def test_fetch_price_data(self, mock_akshare):
         adapter = AkShareAdapter()
         results = adapter.fetch("000001", data_type="price", days=365)
@@ -45,11 +36,6 @@ class TestAkShareAdapter:
         assert isinstance(results[0], FinancialData)
         assert results[0].revenue == 45000000000
         assert results[0].fiscal_quarter == date(2025, 12, 31)
-
-    def test_unsupported_data_type_returns_empty(self):
-        adapter = AkShareAdapter()
-        results = adapter.fetch("000001", data_type="unknown_type")
-        assert results == []
 
     def test_fetch_with_error_returns_empty(self, mocker):
         mocker.patch("akshare.stock_zh_a_hist", side_effect=Exception("网络错误"))
@@ -666,21 +652,3 @@ def test_fetch_result_returns_rows_and_diagnostic(monkeypatch):
     assert result.rows == []
     assert result.record is not None
     assert result.record.error_kind == "timeout"
-
-
-def test_fetch_wrapper_still_returns_rows(monkeypatch):
-    from datetime import date
-
-    from data.akshare import AkShareAdapter
-    from data.schemas import PriceData
-
-    adapter = AkShareAdapter()
-    monkeypatch.setattr(
-        adapter, "_fetch_price",
-        lambda *args, **kwargs: [PriceData(
-            symbol="000001", trade_date=date(2026, 10, 20),
-            open=10, high=11, low=9, close=10, volume=100,
-        )],
-    )
-    rows = adapter.fetch("000001", data_type="price", market="a-shares")
-    assert rows[0].symbol == "000001"

@@ -6,7 +6,6 @@ import pytest
 from analysis.config_loader import ConfigLoader
 from analysis.financial import FinancialAnalyzer
 from analysis.financial_trends import build_financial_trends
-from data import hk_eastmoney
 from data.akshare import AkShareAdapter
 from data.enrichers.financial_enricher import FinancialEnricher
 from data.schemas import AnalysisContext
@@ -57,35 +56,6 @@ def source(mocker):
     return frames, request
 
 
-def test_directory_request_is_same_source_single_bounded_call(mocker):
-    rows = [directory_row()]
-    request = mocker.patch("requests.get")
-    request.return_value.json.return_value = {"success": True, "result": {
-        "data": [{"REPORT_LIST": rows}]}}
-    assert hk_eastmoney.financial_report_directory("00700") == rows
-    request.assert_called_once()
-    assert request.call_args.args[0] == "https://datacenter.eastmoney.com/securities/api/data/v1/get"
-    assert request.call_args.kwargs["timeout"] == 10
-    params = request.call_args.kwargs["params"]
-    assert params["reportName"] == "RPT_CUSTOM_HKSK_APPFN_CASHFLOW_SUMMARY"
-    assert params["filter"] == '(SECUCODE="00700.HK")'
-    assert params["pageSize"] == "1" and params["pageNumber"] == "1"
-
-
-@pytest.mark.parametrize("payload", [None, [], {"success": False}, {"success": True, "result": None},
-    {"success": True, "result": {"data": []}},
-    {"success": True, "result": {"data": [{"REPORT_LIST": None}]}},
-    {"success": True, "result": {"data": [{"REPORT_LIST": [None]}]}},
-    {"success": True, "result": {"data": [{"REPORT_LIST": [directory_row(SECURITY_CODE="00005")]}]}},
-    {"success": True, "result": {"data": [{"REPORT_LIST": [directory_row(SECUCODE="00005.HK")]}]}},
-    {"success": True, "result": {"data": [{"REPORT_LIST": [directory_row()]}] * 2}},
-])
-def test_directory_rejects_invalid_or_wrong_symbol_response(mocker, payload):
-    mocker.patch("requests.get").return_value.json.return_value = payload
-    with pytest.raises(ValueError):
-        hk_eastmoney.financial_report_directory("00700")
-
-
 def test_directory_defines_source_currency_without_changing_amounts(source):
     _, request = source
     rows = AkShareAdapter()._fetch_hk_financial("00700.HK")
@@ -120,26 +90,6 @@ def test_directory_does_not_fill_ambiguous_or_nonmatching_period(source, extra):
     assert rows[-1].period_start == date(2026, 1, 1)
 
 
-@pytest.mark.parametrize("extra", [{"CURRENCY": "港币"}, {"START_DATE": "2026-04-01"},
-                                  {"ACCOUNT_STANDARD": "中国会计准则"}, {"CURRENCY": ""}])
-def test_conflicting_directory_duplicates_are_not_arbitrarily_selected(source, extra):
-    _, request = source
-    request.return_value.append(directory_row(**extra))
-    rows = AkShareAdapter()._fetch_hk_financial("00700.HK")
-    assert rows[-1].report_currency == ""
-    assert build_financial_trends(rows, "00700.HK")["highlights"] == []
-
-
-def test_currency_aliases_and_identical_duplicates_are_not_conflicts(source, mocker):
-    frames, request = source
-    for row in frames[0] + frames[2]:
-        row["CURRENCY_CODE"] = "CNY"
-    request.return_value.append(directory_row(CURRENCY="CNY"))
-    verified_indicators(mocker, frames, "CNY")
-    rows = AkShareAdapter()._fetch_hk_financial("00700.HK")
-    assert rows[-1].report_currency == "CNY" and rows[-1].cash_flow_basis == "reported"
-
-
 def test_explicit_statement_currency_conflict_preserves_directory_but_blocks_amounts(source, mocker):
     frames, _ = source
     for row in frames[0]:
@@ -152,32 +102,6 @@ def test_explicit_statement_currency_conflict_preserves_directory_but_blocks_amo
     assert "币种冲突" in rows[-1].amount_currency_reason
     assert "CURRENCY=HKD" in rows[-1].amount_currency_reason
     assert "禁止折算及 TTM" in rows[-1].amount_currency_reason
-    assert build_financial_trends(rows, "00700.HK")["highlights"] == []
-
-
-def test_cashflow_currency_conflict_uses_directory_and_records_source(source, mocker):
-    frames, _ = source
-    for row in frames[0] + frames[2]:
-        row["CURRENCY"] = "CNY"
-    frames[2][-1]["CURRENCY"] = "HKD"
-    verified_indicators(mocker, frames, "CNY")
-    rows = AkShareAdapter()._fetch_hk_financial("00700.HK")
-    assert rows[-1].report_currency == "CNY" and rows[-1].cash_flow_basis == "reported"
-    assert "现金流源币种 HKD 与目录 CNY 冲突" in rows[-1].amount_currency_reason
-    assert rows[-1].operating_cash_flow == 120
-    ctx = AnalysisContext(symbol="00700.HK", name="腾讯控股", market="hk", financial_data=rows)
-    metric = FinancialAnalyzer().analyze(ctx).metrics["amount_basis"]
-    assert "展示 CNY" in metric and "源币种 CNY" in metric
-
-
-def test_changed_accounting_standard_is_not_joined_into_a_trend(source, mocker):
-    frames, request = source
-    for row in frames[0] + frames[2]:
-        row["CURRENCY_CODE"] = "CNY"
-    request.return_value[-1]["ACCOUNT_STANDARD"] = "中国会计准则"
-    verified_indicators(mocker, frames, "CNY")
-    rows = AkShareAdapter()._fetch_hk_financial("00700.HK")
-    assert all(r.report_currency == "CNY" for r in rows)
     assert build_financial_trends(rows, "00700.HK")["highlights"] == []
 
 

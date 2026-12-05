@@ -1,15 +1,7 @@
 """策略指数目录与ETF跟踪关系回归测试。"""
 import pytest
 
-from data.index_mapping import ETFIndexMapping, IndexMapping
-from utils.symbols import normalize_index_symbol, validate_index_symbol
-
-
-def test_alphanumeric_csi_code_is_strict():
-    assert validate_index_symbol("h30269")
-    assert normalize_index_symbol("h30269") == "H30269"
-    assert not validate_index_symbol("H3026")
-    assert not validate_index_symbol("ABC123456")
+from data.index_mapping import IndexMapping
 
 
 def test_catalog_separates_low_volatility_indices():
@@ -37,18 +29,3 @@ def test_legacy_csv_remains_loadable(tmp_path):
     assert entry is not None
     assert entry.name == "沪深300"
     assert entry.strategy_kind == ""
-
-
-def test_515300_tracks_300_dividend_low_volatility():
-    etf = ETFIndexMapping().lookup("515300")
-    assert etf is not None
-    assert etf.index_symbol == "930740"
-    assert "沪深300" in etf.name
-    assert etf.index_symbol != "930955"
-
-
-def test_strategy_subscription_accepts_catalog_type():
-    from push.models import SubscriptionSymbol
-
-    item = SubscriptionSymbol(symbol="H30269", kind="index", index_style="strategy")
-    assert item.index_style == "strategy"

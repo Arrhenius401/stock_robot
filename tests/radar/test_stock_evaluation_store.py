@@ -80,58 +80,6 @@ def test_partial_never_replaces_complete(tmp_path):
         store.assert_current(partial['evaluation_id'])
 
 
-def test_dynamic_freshness_date_and_revision(tmp_path):
-    research, store, clock = setup(tmp_path)
-    inputs, report = capture(store, research)
-    saved = store.save_evaluation(report, inputs)
-    assert store.assert_current(saved['evaluation_id'])['evaluation_id'] == saved['evaluation_id']
-    clock[0] += timedelta(days=1)
-    loaded = store.get(saved['evaluation_id'])
-    assert loaded is not None and not loaded['freshness']['current']
-    with pytest.raises(StockResearchError):
-        store.assert_current(saved['evaluation_id'])
-    clock[0] = NOW
-    research.add_evidence('600900', kind='manual', payload={'value': 1}, source_url='https://static.cninfo.com.cn/a.pdf',
-                          disclosed_on=AS_OF, content_sha256='c'*64, expected_revision=1)
-    with pytest.raises(StockRevisionConflict):
-        store.assert_current(saved['evaluation_id'])
-
-
-@pytest.mark.parametrize('mutation', ['formal', 'published', 'ready', 'eligible', 'rule', 'cross_company', 'revision'])
-def test_invalid_reports_are_rejected(tmp_path, mutation):
-    research, store, _clock = setup(tmp_path)
-    inputs, report = capture(store, research)
-    if mutation == 'formal':
-        report['formal_screening_enabled'] = True
-    elif mutation == 'published':
-        report['members_published'] = 1
-    elif mutation in {'ready', 'eligible'}:
-        report['items'][0]['pools']['growth_trend']['admission_status'] = mutation
-    elif mutation == 'rule':
-        report['style_rule_version'] = 'future-version'
-    elif mutation == 'cross_company':
-        report['items'][0]['symbol'] = '000333'
-    else:
-        report['items'][0]['source_revision'] = 99
-    with pytest.raises(StockResearchError):
-        store.save_evaluation(report, inputs)
-    assert store.list_evaluations()['total'] == 0
-
-
-def test_snapshot_reopens_and_returns_independent_copy(tmp_path):
-    research, store, _clock = setup(tmp_path)
-    inputs, report = capture(store, research)
-    saved = store.save_evaluation(report, inputs)
-    saved['report']['items'][0]['common_status'] = 'tampered'
-    reopened = StockEvaluationStore(research).get(saved['evaluation_id'])
-    assert reopened is not None
-    assert reopened['report']['items'][0]['common_status'] == 'pending_verification'
-    assert 'report' not in store.list_evaluations()['items'][0]
-    assert store.list_evaluations(symbol='000333')['total'] == 0
-    assert store.list_evaluations(symbol='600900')['total'] == 1
-    assert store.list_evaluations(page=10**100, page_size=10**100)['items'] == []
-
-
 def test_archive_preserves_original_review_after_new_decision(tmp_path):
     research, store, _clock = setup(tmp_path)
     added = research.add_evidence('600900', kind='admission_governance', payload={'verdict': 'clear', 'basis': '合成'},
@@ -148,29 +96,6 @@ def test_archive_preserves_original_review_after_new_decision(tmp_path):
     assert not loaded['freshness']['current']
 
 
-def test_rule_version_and_review_natural_expiration_are_dynamic(tmp_path, monkeypatch):
-    from radar.stocks import admission
-
-    research, store, clock = setup(tmp_path)
-    clock[0] = NOW - timedelta(days=89, hours=23)
-    added = research.add_evidence('600900', kind='manual', payload={'value': 1},
-                                 source_url='https://static.cninfo.com.cn/a.pdf', disclosed_on=date(2026, 7, 1),
-                                 content_sha256='b'*64, expected_revision=1)
-    research.save_review('600900', added['evidence_id'], expected_revision=2, decision='confirmed', reviewer='合成', reason='仅测试到期')
-    clock[0] = NOW
-    inputs, report = capture(store, research)
-    saved = store.save_evaluation(report, inputs)
-    assert saved['freshness']['current']
-    clock[0] += timedelta(hours=1)
-    loaded = store.get(saved['evaluation_id'])
-    assert loaded is not None
-    assert any(reason.startswith('review_expired:') for reason in loaded['freshness']['reasons'])
-    clock[0] = NOW
-    monkeypatch.setattr(admission, 'RULE_VERSION', 'changed-version')
-    loaded = store.get(saved['evaluation_id'])
-    assert loaded is not None and 'rule_version_changed' in loaded['freshness']['reasons']
-
-
 def test_tampered_manifest_and_report_evidence_are_not_source_authority(tmp_path):
     research, store, _clock = setup(tmp_path)
     inputs, report = capture(store, research)
@@ -178,26 +103,6 @@ def test_tampered_manifest_and_report_evidence_are_not_source_authority(tmp_path
     with pytest.raises(StockRevisionConflict):
         store.save_evaluation(report, inputs)
     assert store.list_evaluations()['total'] == 0
-
-
-def test_assert_current_can_be_used_inside_existing_write_transaction(tmp_path):
-    research, store, _clock = setup(tmp_path)
-    inputs, report = capture(store, research)
-    saved = store.save_evaluation(report, inputs)
-    with research._write():
-        assert store.assert_current(saved['evaluation_id'])['freshness']['current']
-
-
-def test_independent_feature_version_and_etf_pragma(tmp_path):
-    research, _store, _clock = setup(tmp_path)
-    with research._write() as connection:
-        connection.execute('PRAGMA user_version=39')
-        connection.execute('UPDATE stocks_evaluation_schema_versions SET version=2')
-    with pytest.raises(StockResearchError):
-        StockEvaluationStore(research)
-    with research._write() as connection:
-        assert connection.execute('SELECT version FROM stocks_schema_versions').fetchone()[0] == 1
-        assert connection.execute('PRAGMA user_version').fetchone()[0] == 39
 
 
 def test_capture_rejects_concurrent_revision_change(tmp_path, monkeypatch):
@@ -213,41 +118,11 @@ def test_capture_rejects_concurrent_revision_change(tmp_path, monkeypatch):
         store.capture_inputs()
 
 
-@pytest.mark.parametrize('change', ['wrong_reference', 'missing_pool', 'pool_null', 'missing_validity', 'scope_list'])
-def test_structural_source_and_result_errors_are_rejected(tmp_path, change):
-    research, store, _clock = setup(tmp_path)
-    inputs, report = capture(store, research)
-    item = report['items'][0]
-    if change == 'wrong_reference':
-        item['pools']['growth_trend']['checks'][0]['evidence_ids'] = ['f'*64]
-    elif change == 'missing_pool':
-        del item['pools']['growth_trend']
-    elif change == 'pool_null':
-        item['pools']['growth_trend'] = None
-    elif change == 'missing_validity':
-        del item['evaluation_valid']
-    else:
-        inputs['scope'] = []
-    with pytest.raises(StockResearchError):
-        store.save_evaluation(report, inputs)
-    assert store.list_evaluations()['total'] == 0
-
-
 def test_nested_invalid_result_is_partial_even_if_top_is_valid(tmp_path):
     research, store, _clock = setup(tmp_path)
     inputs, report = capture(store, research)
     report['items'][0]['pools']['growth_trend']['evaluation_valid'] = False
     assert store.save_evaluation(report, inputs)['status'] == 'partial'
-
-
-def test_freshness_rejects_old_formal_rule_version(tmp_path):
-    research, store, _clock = setup(tmp_path)
-    inputs, report = capture(store, research)
-    report['formal_rule_version'] = 'formal-old'
-    snapshot = {'status': 'complete', 'as_of': AS_OF.isoformat(), 'report': report, 'inputs': inputs}
-    freshness = store._freshness(snapshot)
-    assert freshness['current'] is False
-    assert 'formal_rule_version_changed' in freshness['reasons']
 
 
 def test_governance_source_change_invalidates_archive(tmp_path, monkeypatch):

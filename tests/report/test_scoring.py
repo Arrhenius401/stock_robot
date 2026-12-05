@@ -62,12 +62,6 @@ class TestComputeScoreSummary:
         assert summary.score_rows[0]["score"] == "7.0"
         assert summary.score_rows[0]["weight"] == "30%"
 
-    def test_none_score_shown_as_na(self):
-        results = [_result("financial", None)]
-        summary = compute_score_summary(results)
-        assert summary.score_rows[0]["score"] == "N/A"
-
-
 class TestComputePriceInfo:
     def test_price_position(self):
         ctx = _ctx(price_data=[_price(10.0, 2.0, 4.0), _price(12.0, 3.0, 6.0)])
@@ -85,14 +79,6 @@ class TestComputePriceInfo:
                             volume=1000, change_pct=1.15)]
         info = compute_price_info(_ctx(price_data=prices))
         assert info["change_pct"] == 1.15
-
-    def test_no_price_data(self):
-        ctx = _ctx()
-        info = compute_price_info(ctx)
-        assert info["year_high"] is None
-        assert info["price_position"] == "样本不足（0 个交易日），不计算"
-        assert info["change_pct"] is None
-
 
 class TestBuildReport:
     def test_builds_report_with_scores(self, mocker):

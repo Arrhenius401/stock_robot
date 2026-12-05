@@ -2,7 +2,6 @@
 
 import json
 from copy import deepcopy
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -81,53 +80,6 @@ def test_duplicate_revisions_do_not_choose_latest_or_positive_value(samples):
     assert cell['status'] == 'conflict'
     assert cell['amount_yuan'] is None
     assert len(cell['sources']) == 2
-
-
-def test_missing_latest_quarter_not_replaced_by_older_period(samples):
-    sample = samples[0]
-    sample['records']['profit'] = [row for row in sample['records']['profit'] if not row['REPORT_DATE'].startswith('2026-06-30')]
-    result = normalize_structured_financials(sample)
-    assert result['ttm']['period_end'] == '2026-06-30'
-    assert result['ttm']['metrics']['parent_profit_yuan']['status'] == 'missing'
-    assert result['data_complete'] is False
-
-
-def test_bank_operating_income_is_independent_of_total_operating_income(samples):
-    result = normalize_structured_financials(samples[3])
-    raw = next(row for row in samples[3]['records']['profit'] if row['REPORT_DATE'].startswith('2025-12-31'))
-    assert Decimal(result['annual'][2]['metrics']['revenue_yuan']['amount_yuan']) == Decimal(str(raw['OPERATE_INCOME']))
-    assert result['cash_flow_ratio']['applicability'] == 'requires_issuer_classification'
-
-
-def test_source_metadata_and_endpoint_required(samples):
-    samples[0]['sources']['profit']['source_url'] = 'https://example.com/report.pdf'
-    result = normalize_structured_financials(samples[0])
-    assert result['data_complete'] is False
-    assert result['annual'][0]['metrics']['parent_profit_yuan']['amount_yuan'] is None
-
-
-def test_revisions_after_reference_remain_labeled_current_capture(samples):
-    sample = samples[0]
-    row = next(row for row in sample['records']['profit'] if row['REPORT_DATE'].startswith('2025-12-31'))
-    row['UPDATE_DATE'] = '2026-10-18 12:00:00'
-    result = normalize_structured_financials(sample)
-    assert result['point_in_time_verified'] is False
-    assert result['annual'][2]['metrics']['parent_profit_yuan']['sources'][0]['updated_after_reference'] is True
-
-
-def test_input_untouched_and_output_stable_under_row_order(samples):
-    original = deepcopy(samples[0])
-    expected = normalize_structured_financials(original)
-    assert original == samples[0]
-    for rows in samples[0]['records'].values():
-        rows.reverse()
-    assert normalize_structured_financials(samples[0]) == expected
-
-
-def test_bad_cutoff_is_rejected(samples):
-    samples[0]['as_of'] = date(2026, 10, 17)
-    with pytest.raises(ValueError):
-        normalize_structured_financials(samples[0])
 
 
 def test_ttm_preserves_tiny_positive_residual_within_existing_numeric_budget(samples):

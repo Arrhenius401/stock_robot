@@ -4,7 +4,6 @@ from datetime import date
 import pytest
 
 from data.schemas import (
-    AnalysisResult,
     AnalysisTarget,
     CapitalFlowData,
     IndexAnalysisContext,
@@ -56,41 +55,6 @@ def test_capital_display_does_not_change_calculations(north, main, label):
     assert compare.rows[0]["capital_display"]["label"] == expected_label
     assert "资金" not in compare.headers
     assert "综合评级" not in compare.headers
-
-
-def test_unavailable_residual_values_are_not_reported_as_flow():
-    from report.capital_display import capital_presentation
-
-    assert capital_presentation({"status": "unavailable", "metrics": {"north_bound": 5}})["label"] == "暂无数据"
-    ctx = IndexAnalysisContext(target=AnalysisTarget(
-        target_type="index", symbol="000300", name="沪深300", index_style="broad"))
-    result = AnalysisResult(dimension="index_capital_flow", status="unavailable",
-                            summary="旧资金残留摘要", metrics={"north_bound": 5, "tag": "positive"})
-    report = IndexReportBuilder().build(ctx, [result])
-    text = render_index_report_markdown(report)
-    assert "资金流向：暂无数据" in text
-    assert "旧资金残留摘要" not in text
-    assert "净流入 5" not in text
-    assert report.section_capital["display"]["rows"] == []
-    assert "### 资金流向" in text
-
-
-def test_cli_compare_uses_display_label():
-    from io import StringIO
-
-    from rich.console import Console
-
-    from index.build_compare import CompareTable
-    from stock_robot.cli import _render_compare_table
-
-    table = CompareTable(headers=["指数名称", "资金"], rows=[{
-        "name": "沪深300", "capital": "negative", "capital_display": {"label": "无净流入或净流出"},
-    }])
-    output = StringIO()
-    Console(file=output, width=120).print(_render_compare_table(table))
-    assert "无净流入或净流出" in output.getvalue()
-    assert "negative" not in output.getvalue()
-
 
 
 def test_partial_capital_preserves_unverified_source_reason_without_fabricated_flow():

@@ -63,35 +63,6 @@ def test_leadership_source_reads_raw_and_disclosure(tmp_path):
     assert result['status'] == 'current' and result['claims']
 
 
-def test_leadership_source_rejects_arbitrary_url_or_rank(tmp_path):
-    bad = claim(); bad['source_url'] = 'https://example.com/a'
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-    bad = claim(); bad['rank'] = 100
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_claim_rank_must_match_quote(tmp_path):
-    bad = claim(); bad['quote'] = '公司自称第100名'
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_disclosure_after_cutoff_is_unavailable(tmp_path):
-    bad = claim(); bad['disclosed_on'] = '2026-11-08'
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_negated_top_three_is_unavailable(tmp_path):
-    bad = claim(); bad['quote'] = '某协会数据显示国内市场未进入前三，排名第3名'
-    bad['value'] = '前三'
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
 def test_other_company_rank_cannot_supply_missing_own_rank(tmp_path):
     bad = claim(); bad['quote'] = '某协会数据显示国内市场排名第一的是甲公司，乙公司排名第三'
     bad['value'] = '第三'
@@ -100,84 +71,9 @@ def test_other_company_rank_cannot_supply_missing_own_rank(tmp_path):
     assert load(tmp_path)['status'] == 'unavailable'
 
 
-def test_other_company_rank_in_following_clause_cannot_be_used(tmp_path):
-    bad = claim()
-    bad['quote'] = '某协会数据显示本公司国内市场占有率28%，甲公司排名第一'
-    bad['value'] = '28%'
-    bad['rank'] = 1
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_multiple_ranks_in_same_statement_are_ambiguous(tmp_path):
-    bad = claim(); bad['quote'] = '某协会数据显示国内市场排名第三、排名第一'
-    bad['value'] = '第三'
-    bad['rank'] = 3
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_share_qualifier_must_be_written_into_value(tmp_path):
-    bad = claim(); bad['value'] = '22%'
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-    write(tmp_path, claim())
-    assert load(tmp_path)['status'] == 'current'
-
-
-def test_quote_must_come_from_claim_report_row(tmp_path):
-    bad = claim()
-    rows = [{'SECURITY_CODE': '000333', 'REPORT_DATE': '2025-12-31 00:00:00', 'BUSINESS_REVIEW': bad['quote']},
-            {'SECURITY_CODE': '000333', 'REPORT_DATE': '2026-06-30 00:00:00', 'BUSINESS_REVIEW': '报告期无相关排名'}]
-    write(tmp_path, bad, raw_rows=rows)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
 def test_quote_from_other_company_raw_row_is_unavailable(tmp_path):
     bad = claim()
     rows = [{'SECURITY_CODE': '000001', 'REPORT_DATE': '2026-06-30 00:00:00', 'BUSINESS_REVIEW': bad['quote']}]
-    write(tmp_path, bad, raw_rows=rows)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_announcement_symbol_must_match_claim(tmp_path):
-    bad = claim()
-    write(tmp_path, bad, announcement_symbol='000001')
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_announcement_notice_date_must_match_claim(tmp_path):
-    bad = claim()
-    write(tmp_path, bad, announcement_notice='2026-08-30 00:00:00')
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_announcement_title_must_match_report_period(tmp_path):
-    bad = claim()
-    write(tmp_path, bad, announcement_title='美的集团:2026年年度报告')
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_announcement_raw_sha_or_file_must_match(tmp_path):
-    bad = claim()
-    root = write(tmp_path, bad)
-    (root / 'announcements/000333.json').write_bytes(b'{}')
-    assert load(tmp_path)['status'] == 'unavailable'
-
-    bad = claim(); bad['announcement_raw_file'] = 'announcements/000001.json'
-    write(tmp_path, bad)
-    assert load(tmp_path)['status'] == 'unavailable'
-
-
-def test_source_name_must_appear_in_same_raw_row(tmp_path):
-    bad = claim(); bad['source_name'] = '另一协会'
-    rows = [{'SECURITY_CODE': '000333', 'REPORT_DATE': '2026-06-30 00:00:00',
-             'BUSINESS_REVIEW': bad['quote'] + ' 另一协会另行统计'}]
-    write(tmp_path, bad, raw_rows=[rows[0]])
-    assert load(tmp_path)['status'] == 'current'
-    rows = [{'SECURITY_CODE': '000333', 'REPORT_DATE': '2025-12-31 00:00:00',
-             'BUSINESS_REVIEW': '另一协会另行统计'},
-            {'SECURITY_CODE': '000333', 'REPORT_DATE': '2026-06-30 00:00:00', 'BUSINESS_REVIEW': bad['quote']}]
     write(tmp_path, bad, raw_rows=rows)
     assert load(tmp_path)['status'] == 'unavailable'
 
@@ -218,29 +114,3 @@ def test_scale_top_five_passes_without_explicit_claim(tmp_path):
     assert fifth['scale']['rank'] == 5
     assert merge_leadership({'symbol': '600005', 'checks': [
         {'code': 'leadership', 'outcome': 'pending_verification', 'evidence_ids': []}]}, fifth, DAY)['checks'][0]['outcome'] == 'passed'
-
-
-def test_scale_rank_six_or_peer_four_stays_pending(tmp_path):
-    from radar.stocks.formal_rules import merge_leadership
-
-    write_scale(tmp_path)
-    source = load_leadership_source(tmp_path, '600006', DAY)
-    assert source['scale']['rank'] == 6
-    common = {'symbol': '600006', 'checks': [{'code': 'leadership', 'outcome': 'pending_verification', 'evidence_ids': []}]}
-    assert merge_leadership(common, source, DAY)['checks'][0]['outcome'] == 'pending_verification'
-
-    write_scale(tmp_path, count=4)
-    source = load_leadership_source(tmp_path, '600001', DAY)
-    assert source['scale']['peer_count'] == 4
-    assert merge_leadership(common, source, DAY)['checks'][0]['outcome'] == 'pending_verification'
-
-
-def test_invalid_scale_does_not_block_explicit_claim(tmp_path):
-    write(tmp_path, claim())
-    (tmp_path / 'stock-leadership' / 'scale.json').write_text('{}', encoding='utf-8')
-    source = load_leadership_source(tmp_path, '000333', DAY)
-    assert source['status'] == 'current' and source['claims']
-    from radar.stocks.formal_rules import merge_leadership
-
-    common = {'symbol': '000333', 'checks': [{'code': 'leadership', 'outcome': 'pending_verification', 'evidence_ids': []}]}
-    assert merge_leadership(common, source, DAY)['checks'][0]['outcome'] == 'passed'

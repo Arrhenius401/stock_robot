@@ -6,7 +6,6 @@ import pytest
 
 from analysis.financial_trends import build_financial_trends
 from data.akshare import AkShareAdapter
-from data.schemas import FinancialData
 
 
 @pytest.fixture(autouse=True)
@@ -46,15 +45,6 @@ def test_ths_domestic_report_has_cny_contract_without_extra_request(mocker):
     network.assert_not_called()
 
 
-@pytest.mark.parametrize("currency", ["CNY", "人民币", "人民币元", "RMB", " cny ", None, "", " "])
-def test_ths_domestic_report_accepts_rmb_aliases_or_missing_currency(mocker, currency):
-    mocker.patch("akshare.stock_financial_abstract_ths", return_value=pd.DataFrame({
-        "报告期": ["2026-06-30"], "营业总收入": [100], "净利润": [10], "币种": [currency],
-    }))
-    mocker.patch("akshare.stock_financial_debt_new_ths", return_value=pd.DataFrame())
-    assert AkShareAdapter()._fetch_ths_financial("688326", market="a-shares")[0].report_currency == "CNY"
-
-
 @pytest.mark.parametrize(("column", "attribute"), [("USD", None), ("HKD", None), ("未知", None),
     (float("nan"), None), ("CNY", "USD"), (None, "USD")])
 def test_ths_currency_contradiction_preserves_values_but_blocks_amount_trends(mocker, caplog, column, attribute):
@@ -70,17 +60,6 @@ def test_ths_currency_contradiction_preserves_values_but_blocks_amount_trends(mo
     assert all(r.report_currency == "" for r in rows)
     assert build_financial_trends(rows, "688326")["highlights"] == []
     assert "币种" in caplog.text and "人民币" in caplog.text
-
-
-def test_cny_contract_does_not_apply_to_model_defaults_or_other_markets(mocker):
-    mocker.patch("akshare.stock_financial_abstract_ths", return_value=pd.DataFrame({
-        "报告期": ["2026-06-30"], "营业总收入": [100], "净利润": [10],
-    }))
-    mocker.patch("akshare.stock_financial_debt_new_ths", return_value=pd.DataFrame())
-    assert AkShareAdapter()._fetch_ths_financial("688326", market="us")[0].report_currency == ""
-    for symbol in ("688326", "00700.HK"):
-        row = FinancialData(symbol=symbol, fiscal_quarter=date(2026, 6, 30))
-        assert row.report_currency == ""
 
 
 def test_hk_uses_source_period_start_and_cashflow_metadata(mocker):

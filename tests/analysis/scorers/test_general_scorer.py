@@ -11,9 +11,7 @@ from analysis.config_loader import ConfigLoader
 from analysis.scorers.general import GeneralScorer, calculate_macd
 from data.schemas import (
     AnalysisContext,
-    EnrichedIndustry,
     EnrichedSentiment,
-    EnrichedValuation,
     FinancialData,
     PriceData,
     SentimentItem,
@@ -46,19 +44,6 @@ class TestGeneralScorerFinancial:
             ],
             valuation_data=ValuationData(symbol="000333", date=date(2025,12,31), pe_ttm=18.5, pb=3.2),
         )
-
-    def test_score_returns_tuple(self, config, ctx):
-        scorer = GeneralScorer(config, {})
-        score, detail, risks = scorer.score_financial(ctx)
-        assert isinstance(score, float)
-        assert isinstance(detail, str)
-        assert isinstance(risks, list)
-
-    def test_roe_15pct_gets_full_score(self, config, ctx):
-        scorer = GeneralScorer(config, {})
-        score, detail, _ = scorer.score_financial(ctx)
-        assert score is not None and score > 0
-        assert "ROE" in detail
 
     def test_disclosed_annual_roe_not_applicable_counts_as_zero_with_full_weight(self, config, ctx):
         for field in ("debt_ratio", "cashflow_match", "gross_margin_stability"):
@@ -121,26 +106,6 @@ class TestGeneralScorerFinancial:
             negative.fiscal_quarter = date(2099, 12, 31)
         ctx.financial_data.append(negative)
         assert "negative_equity" not in GeneralScorer(config, {}).score_financial(ctx)[2]
-
-
-class TestGeneralScorerValuation:
-    @pytest.fixture
-    def config(self):
-        return ConfigLoader(CONFIG_DIR).load("家用电器")
-
-    @pytest.fixture
-    def ctx(self):
-        return AnalysisContext(
-            symbol="000333", name="美的集团",
-            valuation_data=ValuationData(symbol="000333", date=date(2025,12,31), pe_ttm=18.5, pb=3.2),
-            enriched_valuation=EnrichedValuation(pe_percentile=25.0, pb_percentile=40.0),
-            enriched_industry=EnrichedIndustry(target_pe_premium=-10.0, industry_median_pe=20.56),
-        )
-
-    def test_score_valuation_returns_tuple(self, config, ctx):
-        scorer = GeneralScorer(config, {})
-        score, _, _ = scorer.score_valuation(ctx)
-        assert isinstance(score, float)
 
 
 class TestGeneralScorerIndustry:

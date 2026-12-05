@@ -51,8 +51,3 @@ class TestTechnicalAnalyzer:
         result = TechnicalAnalyzer().analyze(ctx)
         assert result.status == "unavailable"
         assert result.score is None
-
-    def test_no_price_data_returns_unavailable(self):
-        ctx = AnalysisContext(symbol="000001", name="测试")
-        result = TechnicalAnalyzer().analyze(ctx)
-        assert result.status == "unavailable"

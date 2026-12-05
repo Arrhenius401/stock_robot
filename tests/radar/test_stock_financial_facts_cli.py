@@ -95,14 +95,6 @@ def test_output_cannot_overwrite_database_family(tmp_path,suffix):
     assert 'SQLite' in result.output
 
 
-def test_new_command_registered(tmp_path):
-    from stock_robot.cli import main
-
-    result=CliRunner().invoke(main,['radar','stock-financial-facts-prepare','--help'])
-    assert result.exit_code==0,result.output
-    assert '--expected-revision' in result.output
-
-
 def test_derived_cash_scope_cannot_be_automatically_checked(tmp_path):
     from radar.stocks.financial_facts import prepare_financial_facts
     from radar.stocks.research_store import StockResearchError

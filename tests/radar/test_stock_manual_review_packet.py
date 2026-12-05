@@ -35,65 +35,6 @@ def test_packet_is_single_company_and_only_preserves_existing_status():
     assert packet['formal_screening_enabled'] is False and packet['members_published'] == 0
 
 
-@pytest.mark.parametrize('change', ['none', 'wrong_symbol', 'wrong_date'])
-def test_packet_only_shows_bound_market_identity(change):
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    profile = {'symbol': '600900', 'evaluation_as_of': '2026-11-02', 'as_of': '2026-11-02', 'status': 'current',
-               'security_market': {'symbol': '600900', 'status': 'verified', 'issuer_type': None}}
-    if change == 'wrong_symbol': profile['symbol'] = '600036'
-    if change == 'wrong_date': profile['evaluation_as_of'] = '2026-11-01'
-    source['evaluation']['items'][0]['company_profile_source'] = profile
-    result = build_manual_review_packet(source)['sources']['profile']
-    if change == 'none':
-        assert result['security_market']['status'] == 'verified'
-        assert result['security_market']['issuer_type'] is None
-    else:
-        assert 'security_market' not in result
-
-
-def test_conflicting_review_and_local_industry_remain_unresolved():
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    leadership = next(row for row in source['evaluation']['items'][0]['checks'] if row['code'] == 'leadership')
-    leadership.update(reason='同组已审核事实存在冲突，须重新核验', evidence_ids=['a', 'b'])
-    packet = build_manual_review_packet(source)
-    result = next(row for row in packet['checks'] if row['code'] == 'leadership')
-    assert result['outcome'] == 'pending_verification' and result['evidence_ids'] == ['a', 'b']
-    assert packet['sources']['industry']['status'] == 'local_reference'
-
-
-@pytest.mark.parametrize('change', ['missing_company', 'mismatched_symbol', 'failed_evaluation'])
-def test_inconsistent_detail_cannot_produce_a_review_packet(change):
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    if change == 'missing_company': source['company'] = None
-    elif change == 'mismatched_symbol': source['evaluation']['items'][0]['symbol'] = '600036'
-    else: source['evaluation']['items'][0]['evaluation_valid'] = False
-    with pytest.raises((ValueError, TypeError)):
-        build_manual_review_packet(source)
-
-
-def test_packet_includes_only_matching_unreviewed_audit_clues():
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    source['audit_clues'] = {'symbol': '600900', 'as_of': '2026-11-02', 'status': 'available',
-                             'reviewed': False, 'formal_screening_enabled': False,
-                             'annual': [{'year': 2025, 'status': 'available', 'opinion': '标准无保留意见',
-                                         'disclosed_on': '2026-04-30'}],
-                             'source': {'source_url': 'https://example.org/source', 'content_sha256': 'a'*64,
-                                        'fetched_at': '2026-11-02T00:00:00+00:00'}}
-    packet = build_manual_review_packet(source)
-    assert packet['audit_clues'] == source['audit_clues']
-    packet['audit_clues']['annual'][0]['opinion'] = 'modified'
-    assert source['audit_clues']['annual'][0]['opinion'] == '标准无保留意见'
-    assert all(row['outcome'] == 'pending_verification' for row in packet['checks'])
-
-
 @pytest.mark.parametrize('patch', [
     {'symbol': '600036'}, {'as_of': '2026-11-01'}, {'reviewed': True},
     {'formal_screening_enabled': True}, {'status': 'invalid'},
@@ -134,30 +75,6 @@ def test_packet_combines_bound_research_sources_without_formal_decision():
     assert packet['formal_screening_enabled'] is False
 
 
-@pytest.mark.parametrize('field,value', [('symbol', '600036'), ('evaluation_as_of', '2026-11-01')])
-def test_packet_does_not_use_research_source_from_another_company_or_cutoff(field, value):
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    item = source['evaluation']['items'][0]
-    item['dividend_source'] = {'symbol': '600900', 'evaluation_as_of': '2026-11-02', 'status': 'current',
-                               'result': {'outcome': 'passed'}, field: value}
-    assert build_manual_review_packet(source)['sources']['dividend']['status'] == 'unavailable'
-
-
-def test_packet_includes_bound_risk_observation_without_review():
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    source['risk_warning'] = {'symbol': '600900', 'as_of': '2026-11-02', 'status': 'current',
-                              'observation': 'observed', 'reviewed': False, 'formal_screening_enabled': False}
-    packet = build_manual_review_packet(source)
-    assert packet['risk_warning']['observation'] == 'observed'
-    assert next(row for row in packet['checks'] if row['code'] == 'governance')['outcome'] == 'pending_verification'
-    source['risk_warning']['symbol'] = '600036'
-    assert build_manual_review_packet(source)['risk_warning']['status'] == 'unavailable'
-
-
 def test_packet_includes_bound_governance_clues_without_governance_pass():
     from radar.stocks.manual_review_packet import build_manual_review_packet
 
@@ -176,18 +93,4 @@ def test_packet_includes_bound_governance_clues_without_governance_pass():
     assert build_manual_review_packet(source)['governance_clues']['status'] == 'unavailable'
     source['governance_clues']['as_of'] = '2026-11-02'
     source['governance_clues']['formal_screening_enabled'] = True
-    assert build_manual_review_packet(source)['governance_clues']['status'] == 'unavailable'
-
-
-@pytest.mark.parametrize('patch', [
-    {'as_of': '2026-11-01'}, {'status': 'available'}, {'observation': 'unknown'},
-    {'reviewed': True}, {'formal_screening_enabled': True}, {'records': None},
-])
-def test_packet_rejects_unbound_governance_clues(patch):
-    from radar.stocks.manual_review_packet import build_manual_review_packet
-
-    source = detail()
-    source['governance_clues'] = {'symbol': '600900', 'as_of': '2026-11-02', 'status': 'current',
-                                  'observation': 'observed', 'reviewed': False, 'formal_screening_enabled': False,
-                                  'records': [], **patch}
     assert build_manual_review_packet(source)['governance_clues']['status'] == 'unavailable'

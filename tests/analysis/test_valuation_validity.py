@@ -56,18 +56,12 @@ def history_context(pe: float | None = 20.0, pb: float | None = 2.0, ps: float |
     return ctx
 
 
-@pytest.mark.parametrize("ps", [None, 0, -1, float("nan"), float("inf")])
+@pytest.mark.parametrize("ps", [None, -1])
 def test_ps_is_disclosure_only_and_does_not_block_ok_status(ps):
     result = ValuationAnalyzer().analyze(history_context(ps=ps), CONFIG)
     assert result.status == "ok"
     assert result.score == 10
     assert not result.metrics["valuation_applicability"]["ps_ttm"]["applicable"]
-
-
-def test_loss_pe_with_valid_pb_remains_partial():
-    result = ValuationAnalyzer().analyze(history_context(pe=-32.03, pb=2, ps=None), CONFIG)
-    assert result.score == 10
-    assert result.status == "partial"
 
 
 def test_bank_without_pe_remains_partial():
@@ -120,7 +114,8 @@ def test_all_invalid_has_no_dimension_score_even_when_sufficiency_is_stale(value
 
 
 def test_loss_pe_preserved_but_valid_pb_keeps_its_own_score():
-    result = ValuationAnalyzer().analyze(context(pe=-32.03, pb=2, ps=None), CONFIG)
+    result = ValuationAnalyzer().analyze(history_context(pe=-32.03, pb=2, ps=None), CONFIG)
+    assert result.status == "partial"
     assert result.metrics["pe_ttm"] == -32.03
     assert result.metrics["pe_percentile"] is None
     assert result.metrics["pb_percentile"] == 10

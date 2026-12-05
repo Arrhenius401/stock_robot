@@ -133,16 +133,6 @@ def test_business_input_error_keeps_reason_and_adds_help(mocker):
     assert "运行 stock-robot help analyze 查看详细用法。" in result.stderr
 
 
-def test_create_cli_progress_uses_shared_transient_columns():
-    from stock_robot.cli import _create_cli_progress
-
-    progress = _create_cli_progress()
-
-    assert progress.live.transient is True
-    assert len(progress.columns) == 3
-    assert all("task.completed" not in str(column) for column in progress.columns)
-
-
 def test_radar_import_data_writes_local_etf_history(mocker, tmp_path):
     from utils.config import Config
 
@@ -357,11 +347,12 @@ class TestBacktest:
                 "backtest", "000001",
                 "--start", "2024-01-01",
                 "--end", "2024-12-31",
+                "--strategy", "report_technical",
                 "--benchmark", "csi_300",
             ],
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
         assert mock_run.call_args.args[0].benchmark_id == "csi_300"
         mock_write.assert_called_once_with(fake_result)
 

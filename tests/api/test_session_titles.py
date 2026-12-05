@@ -25,11 +25,6 @@ def test_generated_title_rejects_multiline_or_overlong_value():
     assert normalize_generated_title("过" * 21) is None
 
 
-def test_generated_title_normalizes_whitespace_and_paired_quotes():
-    """模型标题应去引号、压缩空白。"""
-    assert normalize_generated_title('  "  贵州茅台   估值分析  "  ') == "贵州茅台 估值分析"
-
-
 def test_derive_title_uses_safe_fallback_for_unknown_request():
     """未知请求应去口语前缀并安全截断。"""
     assert derive_session_title("请帮我分析一下这个公司的护城河和管理层") == "这个公司的护城河和管理层"
@@ -65,13 +60,6 @@ async def test_refiner_returns_normalized_model_title():
     """模型有效输出应覆盖本地回退标题。"""
     title = await SessionTitleRefiner(_SuccessfulModel()).refine("分析宁德时代", "宁德时代分析")
     assert title == "宁德时代成长展望"
-
-
-@pytest.mark.asyncio
-async def test_refiner_returns_fallback_without_model():
-    """未配置模型时应直接使用本地标题。"""
-    title = await SessionTitleRefiner().refine("分析宁德时代", "宁德时代分析")
-    assert title == "宁德时代分析"
 
 
 @pytest.mark.asyncio

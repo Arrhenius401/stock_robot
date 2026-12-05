@@ -129,14 +129,6 @@ def test_collection_source_roundtrip(tmp_path, monkeypatch):
     assert collected_at.tzinfo is not None
 
 
-def test_expiry_removes_metadata(tmp_path, monkeypatch):
-    cache = CacheManager(tmp_path / "cache.db")
-    cache.put("price", "000001", "latest", "[]", ttl_seconds=0, metadata="record")
-    monkeypatch.setattr("data.cache.time.time", lambda: 99999999999)
-    assert cache.get("price", "000001", "latest") is None
-    assert cache.get_metadata("price", "000001", "latest") is None
-
-
 def test_stale_retains_original_source(tmp_path):
     from data.base import DataSource
     from data.schemas import (

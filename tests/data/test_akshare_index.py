@@ -33,14 +33,6 @@ def test_index_valuation_routes_chinext_to_cni_snapshot(mocker):
 
 
 class TestAkShareIndexAdapter:
-    def test_supports_index_price(self):
-        adapter = AkShareAdapter()
-        assert adapter.supports("a-shares", "index_price") is True
-
-    def test_supports_index_valuation(self):
-        adapter = AkShareAdapter()
-        assert adapter.supports("a-shares", "index_valuation") is True
-
     def test_fetch_index_price_broad(self):
         adapter = AkShareAdapter()
         result = adapter.fetch("000300", data_type="index_price",

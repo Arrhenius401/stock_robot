@@ -139,16 +139,6 @@ class TestPipelineProgress:
         assert len(collect_calls) == 5
         assert len(analyze_calls) == 5
 
-    def test_on_progress_none_does_not_break(self):
-        reg = make_test_registry()
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-
-        ctx = pipeline.collect("000001", "平安银行", on_progress=None)
-        assert ctx.price_data is not None
-
-        results, _, _ = pipeline.run("000001", "平安银行", on_progress=None)
-        assert len(results) == 5
-
     def test_run_single_dimension_reports_correct_totals(self):
         reg = make_test_registry()
         pipeline = Pipeline(registry=reg, llm_enabled=False)

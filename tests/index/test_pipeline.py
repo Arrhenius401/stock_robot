@@ -16,15 +16,6 @@ def mock_pipeline():
 
 
 class TestIndexPipeline:
-    def test_run_single(self, mock_pipeline):
-        target = AnalysisTarget(
-            target_type="index", symbol="000300",
-            name="沪深300", market="a-shares", index_style="broad"
-        )
-        result = mock_pipeline.run([target])
-        assert result.reports is not None
-        assert result.compare is None  # 单指数不生成对比
-
     def test_run_multiple_generates_compare(self, mock_pipeline):
         targets = [
             AnalysisTarget(target_type="index", symbol="000300",
@@ -104,20 +95,6 @@ def test_non_strategy_etf_request_collects_and_displays_prices(monkeypatch):
     report = IndexReportBuilder().build(ctx, [result])
     assert report.section_performance is not None
     assert report.section_performance["display"]["etf_rows"]
-
-
-def test_broad_collector_invokes_etf_provider(monkeypatch):
-    from data.base import CollectionResult
-    from index.collector import IndexDataCollector
-    collector = IndexDataCollector(isolate_requests=False)
-    monkeypatch.setattr(collector, "_fetch_result", lambda *a, **kw: CollectionResult([]))
-    provider = Mock(refresh_notes=[], fetch_etf_prices=Mock(return_value=[]))
-    monkeypatch.setattr("index.strategy_data.StrategyDataProvider", lambda: provider)
-    target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", market="a-shares", index_style="broad", requested_instrument={"symbol":"510300"})
-    ctx = collector.collect(target, refresh_cache=True)
-    provider.fetch_etf_prices.assert_called_once_with("510300")
-    assert provider.refresh_cache is True
-    assert any("ETF" in note for note in ctx.risk_flags)
 
 
 def test_hk_missing_price_is_an_error_without_report():

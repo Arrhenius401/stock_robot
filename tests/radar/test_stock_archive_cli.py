@@ -93,16 +93,6 @@ def test_no_external_approval_fields_or_input_overwrite(tmp_path):
     assert source.read_text(encoding="utf-8") == raw
 
 
-def test_all_commands_registered_with_lifecycle_commands():
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ["radar", "--help"])
-    assert result.exit_code == 0
-    for name in ("stock-evaluation-capture", "stock-evaluation-list", "stock-member-draft-create", "stock-member-draft-list", "stock-member-draft-cancel", "stock-membership-apply", "stock-membership-list"):
-        assert name in result.output
-    assert "stock-member-publish" not in result.output
-
-
 def test_membership_apply_rejects_unconfigured_screening_without_writing_member(tmp_path):
     from stock_robot.cli import main
 

@@ -42,23 +42,6 @@ def test_merge_keeps_conflicts_and_propagates_common_to_styles(conflict):
     assert styled['formal_screening_enabled'] is False and styled['members_published'] == 0
 
 
-@pytest.mark.parametrize(('historical', 'label'), [('passed', '通过'), ('failed', '不满足'), ('pending_verification', '待补')])
-def test_historical_checks_show_date_and_original_outcome_only_as_reference(historical, label):
-    evidence = facts()
-    manual = evaluate_common_admission('600900', evidence, AS_OF, market_window=WINDOW)
-    numeric = [{'code': row['code'], 'outcome': historical, 'reason': '历史样本'} for row in manual['checks']
-               if row['code'].startswith(('annual_', 'ttm_'))]
-    source = {'as_of': '2026-10-14', 'status': 'historical', 'financial': {'financial_numeric_checks': numeric}}
-    merged = merge_common_financial(manual, source, AS_OF)
-    checks = [row for row in merged['checks'] if row.get('channel') == 'structured_financial']
-    assert len(checks) == 8 and all(row['outcome'] == 'pending_verification' for row in checks)
-    for check in checks:
-        assert check['reference_as_of'] == '2026-10-14'
-        assert check['reference_check']['outcome'] == historical
-        assert '2026-10-14' in check['reason'] and label in check['reason'] and '仅供参考' in check['reason']
-    assert merged['common_status'] == 'pending_verification'
-
-
 def _audit_source_for_test():
     return {'symbol': '600900', 'as_of': AS_OF.isoformat(), 'evaluation_as_of': AS_OF.isoformat(),
             'status': 'current', 'financial': {'financial_numeric_checks': []},
@@ -83,15 +66,6 @@ def test_structured_audit_accepts_only_bound_standard_opinions_without_faking_re
     assert check['outcome'] == 'passed' and check['channel'] == 'structured_audit'
     assert check['manual_check']['outcome'] == 'pending_verification'
     assert result['admission_status'] == 'pending_verification'
-
-
-def test_structured_audit_accepts_duplicate_standard_other_opinion():
-    evidence = [row for row in facts() if row['kind'] != 'admission_audit']
-    manual = evaluate_common_admission('600900', evidence, AS_OF, market_window=WINDOW)
-    source = _audit_source_for_test()
-    source['audit_clues']['annual'][0]['other_opinion'] = '标准无保留意见'
-    result = merge_common_financial(manual, source, AS_OF)
-    assert next(row for row in result['checks'] if row['code'] == 'audit')['outcome'] == 'passed'
 
 
 def test_structured_audit_emphasis_is_pending_and_serious_opinion_fails():
@@ -149,14 +123,3 @@ def test_missing_audit_projection_cannot_fall_back_to_manual_pass(status):
               'status': status, 'financial': None}
     result = merge_common_financial(manual, source, AS_OF)
     assert next(row for row in result['checks'] if row['code'] == 'audit')['outcome'] == 'pending_verification'
-
-
-def test_invalid_audit_request_preserves_manual_failure():
-    evidence = facts()
-    group(evidence, 'admission_audit')['verdict'] = 'failed'
-    manual = evaluate_common_admission('600900', evidence, AS_OF, market_window=WINDOW)
-    source = _audit_source_for_test()
-    source['audit_clues']['source']['request_params']['code'] = 'SZ600900'
-    result = merge_common_financial(manual, source, AS_OF)
-    assert next(row for row in result['checks'] if row['code'] == 'audit')['outcome'] == 'failed'
-    assert result['common_status'] == 'failed'

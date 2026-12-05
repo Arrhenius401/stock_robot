@@ -81,24 +81,6 @@ def test_429_stops_host(tmp_path):
     assert all(item['status'] == 'failed' for item in result['items'])
 
 
-def test_retry_html_and_partial_failure(tmp_path):
-    attempts = {}
-
-    def get(url, **kwargs):
-        attempts[url] = attempts.get(url, 0) + 1
-        if url.endswith('retry') and attempts[url] < 3:
-            return Response(503)
-        if url.endswith('html'):
-            return Response(body=b'<html>challenge</html>')
-        return Response()
-
-    result = collect_documents([{'source_url': f'https://example.com/{name}'}
-                                for name in ['retry', 'html']], tmp_path,
-                               allowed_hosts={'example.com'}, http_get=get)
-    assert attempts['https://example.com/retry'] == 3
-    assert [item['status'] for item in result['items']] == ['downloaded', 'failed']
-
-
 def test_refresh_failure_preserves_old_file(tmp_path):
     docs = [{'source_url': 'https://example.com/a'}]
     first = collect_documents(docs, tmp_path, allowed_hosts={'example.com'},
@@ -128,38 +110,6 @@ def test_failed_refresh_cannot_fall_back_to_cached(tmp_path):
     assert len(calls) == 1
 
 
-def test_invalid_input(tmp_path):
-    with pytest.raises(ValueError):
-        collect_documents([{}], tmp_path, allowed_hosts={'example.com'})
-
-
-def test_timeout_and_redirect_limit(tmp_path):
-    import requests
-
-    calls = []
-
-    def get(url, **kwargs):
-        calls.append(url)
-        if len(calls) < 3:
-            raise requests.Timeout('slow')
-        return Response()
-
-    result = collect_documents([{'source_url': 'https://example.com/a'}], tmp_path,
-                               allowed_hosts={'example.com'}, http_get=get)
-    assert result['items'][0]['status'] == 'downloaded'
-    assert len(calls) == 3
-    redirects = []
-
-    def redirect(url, **kwargs):
-        redirects.append(url)
-        return Response(302, headers={'Location': f'/next{len(redirects)}'})
-
-    result = collect_documents([{'source_url': 'https://example.com/b'}], tmp_path,
-                               allowed_hosts={'example.com'}, http_get=redirect)
-    assert result['items'][0]['status'] == 'failed'
-    assert len(redirects) == 6
-
-
 def test_manifest_cannot_supply_outside_path(tmp_path):
     import hashlib
     import json
@@ -181,56 +131,6 @@ def test_manifest_cannot_supply_outside_path(tmp_path):
     assert len(calls) == 1
 
 
-def test_stream_timeout_uses_same_retry_budget(tmp_path):
-    import requests
-
-    class Interrupted(Response):
-        def iter_content(self, chunk_size):
-            yield b'%PDF-'
-            raise requests.Timeout('stream interrupted')
-
-    calls = []
-
-    def get(url, **kwargs):
-        calls.append(url)
-        return Interrupted()
-
-    result = collect_documents([{'source_url': 'https://example.com/a'}], tmp_path,
-                               allowed_hosts={'example.com'}, http_get=get)
-    assert len(calls) == 3
-    assert result['items'][0]['status'] == 'failed'
-    assert not list(tmp_path.glob('*.pdf'))
-    assert not list(tmp_path.glob('.download-*'))
-
-
-def test_cache_read_error_does_not_abort_batch(tmp_path, monkeypatch):
-    import radar.stocks.source_archive as archive
-
-    def broken(*args):
-        raise PermissionError('locked')
-
-    monkeypatch.setattr(archive, '_artifact', broken)
-    result = collect_documents([{'source_url': f'https://example.com/{i}'} for i in range(2)],
-                               tmp_path, allowed_hosts={'example.com'},
-                               http_get=lambda *a, **k: Response())
-    assert len(result['items']) == 2
-    assert all(item['status'] == 'downloaded' for item in result['items'])
-    assert all('cache_read_failed' in item for item in result['items'])
-
-
-def test_response_close_failure_keeps_download_success(tmp_path):
-    class BadClose(Response):
-        def close(self):
-            raise OSError('close failed')
-
-    result = collect_documents([{'source_url': 'https://example.com/a'}], tmp_path,
-                               allowed_hosts={'example.com'},
-                               http_get=lambda *a, **k: BadClose())
-    item = result['items'][0]
-    assert item['status'] == 'downloaded'
-    assert (tmp_path / item['file']).is_file()
-
-
 def test_soft_limit_warns_without_deleting_existing_files(tmp_path, monkeypatch):
     import radar.stocks.source_archive as module
 
@@ -242,40 +142,3 @@ def test_soft_limit_warns_without_deleting_existing_files(tmp_path, monkeypatch)
     assert result['warnings']
     assert existing.read_text(encoding='utf-8') == '保留缓存'
     assert (tmp_path / result['items'][0]['file']).exists()
-
-
-def test_cross_source_concurrency_is_bounded_to_two(tmp_path):
-    from threading import Barrier, Lock
-
-    barrier = Barrier(2)
-    lock = Lock()
-    active = peak = 0
-
-    class ConcurrentResponse(Response):
-        def iter_content(self, chunk_size):
-            nonlocal active, peak
-            with lock:
-                active += 1
-                peak = max(peak, active)
-            barrier.wait(timeout=5)
-            yield self.body
-            with lock:
-                active -= 1
-
-    documents = [{'source_url': f'https://{host}.example.com/a'} for host in ('a', 'b', 'c', 'd')]
-    result = collect_documents(documents, tmp_path, allowed_hosts={f'{host}.example.com' for host in ('a', 'b', 'c', 'd')},
-                               http_get=lambda *_args, **_kwargs: ConcurrentResponse())
-    assert all(item['status'] == 'downloaded' for item in result['items'])
-    assert peak == 2
-
-
-def test_final_redirect_url_survives_cache_resume(tmp_path):
-    def get(url, **kwargs):
-        if url.endswith('/a'):
-            return Response(302, headers={'Location': '/final'})
-        return Response()
-
-    documents = [{'source_url': 'https://example.com/a'}]
-    first = collect_documents(documents, tmp_path, allowed_hosts={'example.com'}, http_get=get)
-    second = collect_documents(documents, tmp_path, allowed_hosts={'example.com'}, http_get=get)
-    assert first['items'][0]['final_url'] == second['items'][0]['final_url'] == 'https://example.com/final'

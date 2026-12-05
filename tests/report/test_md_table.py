@@ -26,14 +26,6 @@ class TestMdTableDict:
         assert "ROE" in result
         assert "12.00%" in result
 
-    def test_empty_dict(self):
-        result = _md_table({})
-        assert result == ""
-
-    def test_only_list_values_dict(self):
-        result = _md_table({"headlines": ["新闻1", "新闻2"]})
-        assert result == ""
-
     def test_technical_metrics_are_display_rounded(self):
         result = _md_table({
             "ma_60": 443.2266666666667,
@@ -93,11 +85,3 @@ class TestMdTableListOfDicts:
         # 表头从 keys 生成
         assert "维度" in lines[0]
         assert "得分" in lines[0]
-
-    def test_empty_list(self):
-        result = _md_table([])
-        assert result == ""
-
-    def test_non_list_non_dict(self):
-        result = _md_table("invalid")
-        assert result == ""

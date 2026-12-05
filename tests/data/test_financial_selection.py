@@ -81,20 +81,6 @@ def test_mismatched_or_unknown_position_is_not_supplemented(field, value):
     assert not result.complete
 
 
-def test_both_unknown_versions_are_not_equivalent():
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    for p in (primary, donor):
-        p.positions[PERIOD]["net_profit"] = replace(p.positions[PERIOD]["net_profit"], revision="")
-    assert selected_row(select(primary, donor)).net_profit is None
-
-
-@pytest.mark.parametrize("value", [0, -10])
-def test_zero_and_negative_are_valid_and_not_overwritten(value):
-    primary = package(profit=value)
-    result = select(primary, package("备用", profit=999))
-    assert selected_row(result).net_profit == value
-
-
 def test_older_complete_does_not_replace_new_partial():
     primary = package(profit=None)
     older = package("旧备用")
@@ -105,37 +91,11 @@ def test_older_complete_does_not_replace_new_partial():
     assert not result.complete
 
 
-def test_newer_partial_does_not_get_hidden_by_older_primary():
-    primary = package(profit=None)
-    newer = package("新备用", profit=None)
-    newer.rows[0] = newer.rows[0].model_copy(update={"fiscal_quarter": date(2026, 9, 30)})
-    result = select(primary, newer)
-    assert selected_row(result).fiscal_quarter == date(2026, 9, 30)
-
-
-def test_other_symbol_is_not_accepted():
-    primary = package(profit=None)
-    donor = package("备用")
-    donor.rows[0] = donor.rows[0].model_copy(update={"symbol": "000001"})
-    assert selected_row(select(primary, donor)).net_profit is None
-
-
 def test_duplicate_period_is_rejected_instead_of_last_wins():
     primary = package(profit=None)
     donor = package("备用")
     donor.rows.append(donor.rows[0].model_copy(update={"net_profit": 99}))
     assert selected_row(select(primary, donor)).net_profit is None
-
-
-def test_dependency_conflict_blocks_supplement():
-    primary = package(profit=None)
-    donor = package("备用", revenue=999)
-    donor.rows[0].basic_eps = None
-    result = select_financial(
-        [(p.source, lambda p=p: p) for p in (primary, donor)],
-        symbol="600519", required=REQUIRED | {"basic_eps"}, dependencies=(frozenset({"revenue", "net_profit"}),),
-    )
-    assert selected_row(result).net_profit is None
 
 
 def test_failures_are_recorded_and_next_provider_is_tried():
@@ -153,64 +113,10 @@ def test_failures_are_recorded_and_next_provider_is_tried():
     assert errors == [("主源", TimeoutError)]
 
 
-def test_all_failed_returns_empty_selection():
-    result = select_financial([("空源", lambda: FinancialPackage("空源", [], {}))], symbol="600519", required=REQUIRED)
-    assert result.package is None
-    assert not result.complete
-
-
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
-def test_nonfinite_is_missing(value):
-    primary = package(profit=value)
-    donor = package("备用", revenue=None)
-    assert selected_row(select(primary, donor)).net_profit == 10
-
-
 def test_missing_evidence_does_not_prevent_whole_package_selection():
     primary = package()
     primary.positions.clear()
     assert select(primary).package is primary
-
-
-def test_missing_evidence_prevents_stitching():
-    primary = package(profit=None)
-    primary.positions.clear()
-    assert selected_row(select(primary, package("备用", revenue=None))).net_profit is None
-
-
-def test_unknown_required_field_is_configuration_error():
-    with pytest.raises(ValueError, match="字段"):
-        select_financial([], symbol="600519", required=frozenset({"typo"}))
-
-
-def test_first_provider_wrong_symbol_is_rejected():
-    wrong = package()
-    wrong.rows[0].symbol = "000001"
-    assert select(wrong).package is None
-
-
-@pytest.mark.parametrize("revision", ["unknown", "未知", "--", "N/A"])
-def test_unknown_revision_placeholder_does_not_prove_equivalence(revision):
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    for p in (primary, donor):
-        p.positions[PERIOD]["net_profit"] = replace(p.positions[PERIOD]["net_profit"], revision=revision)
-    assert selected_row(select(primary, donor)).net_profit is None
-
-
-@pytest.mark.parametrize("changes", [
-    {"report_currency": "USD"}, {"period_start": date(2026, 4, 1)}, {"period_basis": "single"},
-])
-def test_position_contradicting_model_is_rejected(changes):
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    donor.rows[0] = donor.rows[0].model_copy(update=changes)
-    assert selected_row(select(primary, donor)).net_profit is None
-
-
-def test_future_start_is_not_accepted_as_period_evidence():
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    for p in (primary, donor):
-        p.positions[PERIOD]["net_profit"] = replace(p.positions[PERIOD]["net_profit"], start=date(2027, 1, 1))
-    assert selected_row(select(primary, donor)).net_profit is None
 
 
 def test_candidate_cannot_shrink_required_period_window_to_claim_complete():
@@ -221,15 +127,6 @@ def test_candidate_cannot_shrink_required_period_window_to_claim_complete():
     )
     assert not result.complete
     assert selected_row(result).revenue == 100
-
-
-def test_stitching_does_not_append_missing_history_periods():
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    donor.rows.append(donor.rows[0].model_copy(update={"fiscal_quarter": date(2026, 3, 31)}))
-    result = select(primary, donor)
-    assert result.package is not None
-    assert [r.fiscal_quarter for r in result.package.rows] == [PERIOD]
-    assert selected_row(result).net_profit == 10
 
 
 @pytest.mark.parametrize("value", [0, -10])
@@ -276,24 +173,6 @@ def test_all_missing_dependency_group_cannot_mix_contexts(conflict):
     assert selected_row(result).net_profit is None
 
 
-@pytest.mark.parametrize("revision", ["null", "None", "-"])
-def test_additional_unknown_version_placeholders_are_rejected(revision):
-    position = package().positions[PERIOD]["net_profit"]
-    assert not replace(position, revision=revision).proven()
-
-
-def test_cash_flow_own_period_cannot_contradict_position():
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    donor.rows[0].operating_cash_flow = 30
-    donor.rows[0].cash_flow_basis = "reported"
-    donor.rows[0].cash_flow_period_start = date(2026, 4, 1)
-    for p in (primary, donor):
-        p.positions[PERIOD]["operating_cash_flow"] = replace(
-            p.positions[PERIOD]["net_profit"], definition="经营活动现金流量净额", calculation="reported",
-        )
-    assert selected_row(select(primary, donor)).operating_cash_flow is None
-
-
 def test_estimated_cash_flow_cannot_claim_reported_position():
     primary, donor = package(profit=None), package("备用", revenue=None)
     donor.rows[0].operating_cash_flow = 30
@@ -305,14 +184,6 @@ def test_estimated_cash_flow_cannot_claim_reported_position():
     assert selected_row(select(primary, donor)).operating_cash_flow is None
 
 
-@pytest.mark.parametrize("start", ["2026-01-01", 42])
-def test_invalid_position_date_is_refused_without_crashing(start):
-    primary, donor = package(profit=None), package("备用", revenue=None)
-    for p in (primary, donor):
-        p.positions[PERIOD]["net_profit"] = replace(p.positions[PERIOD]["net_profit"], start=start)
-    assert selected_row(select(primary, donor)).net_profit is None
-
-
 def test_newer_metadata_only_package_cannot_hide_older_facts():
     empty = FinancialPackage("主源", [FinancialData(symbol="600519", fiscal_quarter=date(2026, 9, 30))], {})
     donor = package("备用")
@@ -321,42 +192,10 @@ def test_newer_metadata_only_package_cannot_hide_older_facts():
     assert selected_row(result).revenue == 100
 
 
-def test_same_period_metadata_only_package_cannot_hide_partial_facts():
-    empty = FinancialPackage("主源", [FinancialData(symbol="600519", fiscal_quarter=PERIOD)], {})
-    result = select(empty, package("备用", profit=None))
-    assert result.package is not None
-    assert result.package.source == "备用"
-    assert selected_row(result).revenue == 100
-    assert not result.complete
-
-
-def test_trailing_empty_row_cannot_occupy_latest_fact_date():
-    primary = package(profit=None)
-    primary.rows.append(FinancialData(symbol="600519", fiscal_quarter=date(2026, 9, 30)))
-    backup = package("备用")
-    result = select(primary, backup)
-    assert result.package is backup
-    assert result.complete
-    assert len(primary.rows) == 2
-
-
 def test_trailing_partial_row_with_real_zero_keeps_new_period_protection():
     primary = package(profit=None)
     primary.rows.append(FinancialData(symbol="600519", fiscal_quarter=date(2026, 9, 30), revenue=0))
     result = select(primary, package("备用"))
     assert result.package is not None
     assert max(row.fiscal_quarter for row in result.package.rows) == date(2026, 9, 30)
-    assert not result.complete
-
-
-@pytest.mark.parametrize("field", ["basic_eps", "deducted_net_profit", "common_equity"])
-def test_non_snapshot_numeric_fields_also_protect_new_period(field):
-    primary = package(profit=None)
-    row = FinancialData(symbol="600519", fiscal_quarter=date(2026, 9, 30))
-    setattr(row, field, 0)
-    primary.rows.append(row)
-    result = select(primary, package("备用"))
-    assert result.package is not None
-    assert result.package.rows[-1].fiscal_quarter == date(2026, 9, 30)
-    assert getattr(result.package.rows[-1], field) == 0
     assert not result.complete

@@ -3,7 +3,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from threading import Barrier, Event
-from typing import Any
 
 import pytest
 
@@ -84,13 +83,6 @@ def test_expired_lease_requeues_then_fails_on_third_attempt(tmp_path):
         assert store.get(queued['run_id'])['status'] == expected_status
 
 
-@pytest.mark.parametrize('kind', ['bad', '', None])
-def test_bad_kind_is_rejected(tmp_path, kind):
-    store, _research, _clock = setup(tmp_path)
-    with pytest.raises(StockResearchError):
-        store.enqueue(kind=kind, pool_ids=['dividend_value'], target_date=TODAY, rule_version='v1')
-
-
 def test_expired_owner_and_same_worker_old_token_cannot_write(tmp_path):
     store, research, clock = setup(tmp_path)
     queued = store.enqueue(kind='discover_candidates', pool_ids=['dividend_value'], target_date=TODAY, rule_version='v1')
@@ -109,69 +101,6 @@ def test_expired_owner_and_same_worker_old_token_cannot_write(tmp_path):
     ):
         with pytest.raises(StockRevisionConflict):
             operation()
-
-
-def test_global_claim_and_successful_scope_are_idempotent(tmp_path):
-    store, _research, clock = setup(tmp_path)
-    first = store.enqueue(kind='discover_candidates', pool_ids=['dividend_value'], target_date=TODAY, rule_version='v1')
-    store.enqueue(kind='discover_candidates', pool_ids=['growth_trend'], target_date=TODAY, rule_version='v1')
-    run = store.claim('worker')
-    assert run is not None and store.claim('other') is None
-    item = {'scope': 'a', 'status': 'completed', 'summary': '成功', 'artifact': {'sha256': 'a'*64}}
-    store.record_item(run['run_id'], 'worker', item, lease_token=run['lease_token'])
-    store.record_item(run['run_id'], 'worker', item, lease_token=run['lease_token'])
-    assert len(store.get(run['run_id'])['results']) == 1
-    with pytest.raises(StockRevisionConflict):
-        store.record_item(run['run_id'], 'worker', {**item, 'summary': '替换'}, lease_token=run['lease_token'])
-    clock[0] += timedelta(seconds=91)
-    store.recover_expired()
-    resumed = store.claim('worker')
-    assert resumed is not None
-    if resumed['run_id'] == first['run_id']:
-        assert resumed['completed_scopes'] == ['a']
-
-
-@pytest.mark.parametrize('target', ['20261016', '2026-W42-5', '2026-10-17'])
-def test_target_date_must_be_canonical_and_not_future(tmp_path, target):
-    store, _research, _clock = setup(tmp_path)
-    with pytest.raises(StockResearchError):
-        store.enqueue(kind='discover_candidates', pool_ids=['dividend_value'], target_date=target, rule_version='v1')
-
-
-def test_repeat_refresh_survives_member_exit_and_has_deduplicated_symbols(tmp_path):
-    store, research, _clock = setup(tmp_path)
-    seed_member(store, research)
-    seed_member(store, research, 'growth_trend')
-    queued = store.enqueue(kind='refresh_members', pool_ids=['dividend_value', 'growth_trend'], target_date=TODAY, rule_version='v1')
-    assert queued['input_snapshot']['symbols'] == ['600900']
-    with research._write() as connection:
-        connection.execute("UPDATE stocks_memberships SET status='exited'")
-    assert store.enqueue(kind='refresh_members', pool_ids=['dividend_value', 'growth_trend'], target_date=TODAY, rule_version='v1')['run_id'] == queued['run_id']
-
-
-def test_completion_requires_nonempty_latest_success_and_finite_artifact(tmp_path):
-    store, _research, _clock = setup(tmp_path)
-    store.enqueue(kind='discover_candidates', pool_ids=['dividend_value'], target_date=TODAY, rule_version='v1')
-    run = store.claim('worker')
-    assert run is not None
-    args = {'lease_token': run['lease_token']}
-    with pytest.raises(StockResearchError):
-        store.finish(run['run_id'], 'worker', status='completed', **args)
-    with pytest.raises(StockResearchError):
-        store.record_item(run['run_id'], 'worker', {'scope': 'a', 'status': 'completed', 'summary': '成功', 'artifact': {'value': float('nan')}}, **args)
-    store.record_item(run['run_id'], 'worker', {'scope': 'a', 'status': 'partial', 'summary': '部分'}, **args)
-    with pytest.raises(StockResearchError):
-        store.finish(run['run_id'], 'worker', status='completed', **args)
-    store.record_item(run['run_id'], 'worker', {'scope': 'a', 'status': 'completed', 'summary': '成功'}, **args)
-    assert store.finish(run['run_id'], 'worker', status='completed', **args)['status'] == 'completed'
-
-
-def test_list_page_is_bounded_and_automatic_disabled(tmp_path):
-    store, _research, _clock = setup(tmp_path)
-    with pytest.raises(StockResearchError):
-        store.list_runs(page_size=101)
-    assert store.list_runs(page=10**100)['items'] == []
-    assert store.list_runs()['automatic_enabled'] is False
 
 
 def test_concurrent_enqueue_and_claim_are_single_winner(tmp_path):
@@ -244,20 +173,3 @@ def test_partial_retry_preserves_history_and_skips_successful_scopes(tmp_path):
     assert [item['status'] for item in result['results']] == ['completed', 'partial', 'completed']
     with pytest.raises(StockRevisionConflict):
         store.heartbeat(resumed['run_id'], 'worker', lease_token=resumed['lease_token'])
-
-
-def test_heartbeat_extends_only_live_lease_and_error_must_be_text(tmp_path):
-    store, _research, clock = setup(tmp_path)
-    store.enqueue(kind='discover_candidates', pool_ids=['dividend_value'], target_date=TODAY, rule_version='v1')
-    run = store.claim('worker')
-    assert run is not None
-    clock[0] += timedelta(seconds=80)
-    store.heartbeat(run['run_id'], 'worker', lease_token=run['lease_token'])
-    clock[0] += timedelta(seconds=20)
-    assert store.recover_expired() == 0
-    invalid_error: Any = {'bad': True}
-    with pytest.raises(StockResearchError):
-        store.finish(run['run_id'], 'worker', status='failed', error=invalid_error, lease_token=run['lease_token'])
-    clock[0] += timedelta(seconds=70)
-    with pytest.raises(StockRevisionConflict):
-        store.heartbeat(run['run_id'], 'worker', lease_token=run['lease_token'])

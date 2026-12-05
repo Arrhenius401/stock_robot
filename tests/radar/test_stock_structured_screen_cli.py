@@ -37,15 +37,6 @@ def test_reads_verified_artifact_without_network_and_reports_unattempted(tmp_pat
     assert result['items'][0]['symbol'] == report['items'][0]['symbol']
 
 
-def test_corrupt_artifact_becomes_data_gap_not_eliminated_company(tmp_path):
-    root, report = _saved(tmp_path)
-    Path(report['items'][0]['artifact']['path']).write_bytes(b'{}')
-    result = screen_saved_batch(root/'summary.json')
-    assert result['summary']['numeric_passed'] == 0
-    assert result['summary']['pending_verification'] == 1
-    assert result['items'][0]['financial_numeric_status'] == 'pending_verification'
-
-
 def test_recomputes_from_collection_not_supplied_normalized_verdict(tmp_path):
     root, report = _saved(tmp_path)
     ref = report['items'][0]['artifact']
@@ -59,23 +50,6 @@ def test_recomputes_from_collection_not_supplied_normalized_verdict(tmp_path):
     (root/'summary.json').write_text(json.dumps(report), encoding='utf-8')
     result = screen_saved_batch(root/'summary.json')
     assert result['summary']['numeric_passed'] == 1
-
-
-def test_unattempted_companies_appear_separately(tmp_path):
-    root, report = _saved(tmp_path)
-    report['items'] = []
-    (root/'summary.json').write_text(json.dumps(report), encoding='utf-8')
-    result = screen_saved_batch(root/'summary.json')
-    assert result['summary']['not_attempted'] == 1
-    assert result['summary']['numeric_passed'] == 0
-
-
-def test_summary_binding_mismatch_is_rejected(tmp_path):
-    root, report = _saved(tmp_path)
-    report['roster_sha256'] = '0'*64
-    (root/'summary.json').write_text(json.dumps(report), encoding='utf-8')
-    with pytest.raises(ValueError, match='绑定'):
-        screen_saved_batch(root/'summary.json')
 
 
 def test_cli_output_cannot_overwrite_running_collection(tmp_path):

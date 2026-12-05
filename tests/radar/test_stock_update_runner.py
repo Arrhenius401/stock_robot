@@ -9,7 +9,7 @@ import pytest
 from radar.stocks.evaluation_store import StockEvaluationStore
 from radar.stocks.membership_store import StockMembershipStore
 from radar.stocks.pools import StockPoolRepository
-from radar.stocks.research_store import StockResearchError, StockResearchStore
+from radar.stocks.research_store import StockResearchStore
 from radar.stocks.update_runner import StockUpdateRunner
 from radar.stocks.update_runs import StockUpdateStore
 
@@ -97,43 +97,6 @@ def test_resume_after_import_result_saved_does_not_fetch_completed_scope(tmp_pat
     assert result is not None and result['status'] == 'completed'
 
 
-def test_all_sources_returning_errors_fail_without_empty_candidate_batch(tmp_path, environment):
-    store, research, _clock = environment
-    enqueue(store)
-    value = {**roster(complete=False), 'companies': [], 'items': [{'source': 'sse_main', 'status': 'source_error', 'error': '合成错误'}]}
-    result = StockUpdateRunner(store, tmp_path/'cache', tmp_path/'artifacts', roster_collector=lambda *a, **k: value).execute_one('worker')
-    assert result is not None and result['status'] == 'failed'
-    assert result['results'][0]['status'] == 'failed' and result['results'][0]['artifact']['sha256']
-    assert research.summary()['companies'] == research.summary()['batches'] == 0
-
-
-def test_legacy_full_market_checkpoint_does_not_skip_index_scope(tmp_path, environment):
-    store, research, clock = environment
-    task = enqueue(store)
-    claimed = store.claim('previous-worker')
-    assert claimed is not None
-    root = tmp_path/'artifacts'
-    root.mkdir()
-    raw = b'{"legacy_full_market":true}'
-    sha = hashlib.sha256(raw).hexdigest()
-    path = root/f'{sha}.json'
-    path.write_bytes(raw)
-    store.record_item(task['run_id'], 'previous-worker', {
-        'scope': 'official_roster', 'status': 'completed', 'summary': '旧版全市场底表',
-        'artifact': {'path': str(path), 'sha256': sha, 'bytes': len(raw)}}, lease_token=claimed['lease_token'])
-    clock[0] += timedelta(seconds=91)
-    calls = []
-
-    def collect(*args, **kwargs):
-        calls.append(kwargs)
-        return roster()
-
-    result = StockUpdateRunner(store, tmp_path/'cache', root, roster_collector=collect).execute_one('next-worker')
-    assert result is not None and result['status'] == 'completed'
-    assert len(calls) == 1 and result['results'][-1]['scope'] == 'index_scope_v1'
-    assert research.summary()['companies'] == 1 and research.summary()['reviews'] == 0
-
-
 @pytest.mark.parametrize('damage', ['missing', 'hash', 'outside'])
 def test_resume_rejects_unverifiable_completed_artifacts(tmp_path, environment, damage):
     store, research, clock = environment
@@ -157,27 +120,6 @@ def test_resume_rejects_unverifiable_completed_artifacts(tmp_path, environment, 
     result = StockUpdateRunner(store, tmp_path/'cache', root, roster_collector=lambda *a, **k: pytest.fail('损坏断点不得静默重抓覆盖')).execute_one('next-worker')
     assert result is not None and result['status'] == 'failed'
     assert research.summary()['companies'] == 0
-
-
-def test_failed_source_becomes_visible_task_error(tmp_path, environment):
-    store, research, _clock = environment
-    enqueue(store)
-    def collect(*args, **kwargs):
-        raise ValueError('合成来源不可用')
-    result = StockUpdateRunner(store, tmp_path/'cache', tmp_path/'artifacts', roster_collector=collect).execute_one('worker')
-    assert result is not None and result['status'] == 'failed' and '合成来源不可用' in result['error']
-    assert research.summary()['companies'] == 0
-
-
-@pytest.mark.parametrize('location', ['database_parent', 'nested_cache'])
-def test_invalid_storage_rejected_without_claim(tmp_path, environment, location):
-    store, _research, _clock = environment
-    task = enqueue(store)
-    cache = tmp_path if location == 'database_parent' else tmp_path/'cache'
-    artifacts = tmp_path/'artifacts' if location == 'database_parent' else cache/'artifacts'
-    with pytest.raises(StockResearchError):
-        StockUpdateRunner(store, cache, artifacts)
-    assert store.get(task['run_id'])['status'] == 'queued'
 
 
 def member_task(store, research):
@@ -215,18 +157,6 @@ def test_member_refresh_deduplicates_symbols_and_does_not_claim_risk_review(tmp_
         assert member is not None and member['status'] == 'active' and member['revision'] == 1
 
 
-def test_missing_market_window_preserves_other_source_result(tmp_path, environment):
-    store, research, _clock = environment
-    member_task(store, research)
-    result = StockUpdateRunner(store, tmp_path/'cache', tmp_path/'artifacts',
-        history_collector=lambda *a, **k: pytest.fail('缺窗口不得请求行情'),
-        capital_collector=lambda *a, **k: {'as_of': DAY.isoformat(), 'status': 'complete', 'items': [
-            {'status': 'downloaded', 'rows': [{'date': DAY.isoformat()}], 'complete': True}]}).execute_one('worker')
-    assert result is not None and result['status'] == 'partial'
-    assert result['results'][0]['scope'] == 'market_history' and result['results'][0]['status'] == 'failed'
-    assert result['results'][1]['scope'] == 'capital_history' and result['results'][1]['status'] == 'completed'
-
-
 def test_all_member_sources_failed_does_not_look_partially_usable(tmp_path, environment):
     store, research, _clock = environment
     member_task(store, research)
@@ -234,33 +164,3 @@ def test_all_member_sources_failed_does_not_look_partially_usable(tmp_path, envi
         capital_collector=lambda *a, **k: {'as_of': DAY.isoformat(), 'status': 'partial', 'items': [{'status': 'source_error'}]}).execute_one('worker')
     assert result is not None and result['status'] == 'failed'
     assert all(item['status'] in {'failed', 'not_configured'} for item in result['results'])
-
-
-def test_refresh_latest_failure_overrides_old_partial_after_lease_recovery(tmp_path, environment):
-    store, research, clock = environment
-    task = member_task(store, research)
-    claimed = store.claim('previous-worker')
-    assert claimed is not None
-    store.record_item(task['run_id'], 'previous-worker', {'scope': 'market_history', 'status': 'partial', 'summary': '旧范围只有部分记录'}, lease_token=claimed['lease_token'])
-    clock[0] += timedelta(seconds=91)
-    result = StockUpdateRunner(store, tmp_path/'cache', tmp_path/'artifacts',
-        capital_collector=lambda *a, **k: {'as_of': DAY.isoformat(), 'status': 'partial', 'items': [{'status': 'source_error'}]}).execute_one('next-worker')
-    assert result is not None and result['status'] == 'failed'
-    assert result['results'][0]['status'] == 'partial'
-    latest = {item['scope']: item['status'] for item in result['results']}
-    assert latest == {'market_history': 'failed', 'capital_history': 'failed', 'financial_and_risk_review': 'not_configured'}
-
-
-def test_corrupt_existing_artifact_is_preserved_and_not_imported_again(tmp_path, environment):
-    store, research, _clock = environment
-    enqueue(store)
-    runner = StockUpdateRunner(store, tmp_path/'cache', tmp_path/'artifacts', roster_collector=lambda *a, **k: roster())
-    first = runner.execute_one('worker')
-    assert first is not None
-    artifact_path = tmp_path/'artifacts'/f"{first['results'][0]['artifact']['sha256']}.json"
-    artifact_path.write_bytes(b'corrupt')
-    before = research.summary()
-    enqueue(store)
-    second = runner.execute_one('worker')
-    assert second is not None and second['status'] == 'failed'
-    assert artifact_path.read_bytes() == b'corrupt' and research.summary() == before

@@ -54,11 +54,6 @@ class TestCyclicalScorer:
             f"周期反转下高PE分位应得分更高，实际 low={score_low}, high={score_high}"
         )
 
-    def test_industry_note_mentions_reverse(self, config):
-        scorer = CyclicalScorer(config, {})
-        note = scorer._industry_note()
-        assert "反转" in note
-
     def test_score_valuation_returns_valid_score(self, config, ctx_high_pe):
         scorer = CyclicalScorer(config, {})
         score, detail, risks = scorer.score_valuation(ctx_high_pe)

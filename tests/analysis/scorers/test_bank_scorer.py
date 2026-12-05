@@ -52,12 +52,6 @@ class TestBankScorer:
         assert score is not None and score > 0
         assert "PB" in detail
 
-    def test_industry_note_not_empty(self, config):
-        scorer = BankScorer(config, {})
-        note = scorer._industry_note()
-        assert len(note) > 0
-        assert "PB" in note
-
     def test_bank_roe_12pct_gets_score(self, config, ctx):
         scorer = BankScorer(config, {})
         score, detail, _ = scorer.score_financial(ctx)

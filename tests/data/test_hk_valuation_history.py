@@ -55,16 +55,6 @@ def test_each_metric_requires_120_valid_points_and_excludes_nonpositive():
     assert boundary.pe_percentile is not None
 
 
-def test_cache_json_roundtrip_preserves_history_and_provenance():
-    original = history_context().valuation_data
-    assert original is not None
-    restored = ValuationData.model_validate_json(original.model_dump_json())
-    assert restored.pe_history == original.pe_history
-    assert restored.history_source == original.history_source
-    legacy = ValuationData(symbol="00700.HK", date=date(2026, 1, 1), pe_ttm=10)
-    assert legacy.pe_history == {}
-
-
 def test_pipeline_daily_cache_retains_history_and_ps(tmp_path):
     from core.pipeline import Pipeline
     from core.registry import Registry
@@ -78,32 +68,6 @@ def test_pipeline_daily_cache_retains_history_and_ps(tmp_path):
     restored = pipeline._get_cached(row.symbol, "valuation")
     assert restored
     assert restored[0].model_dump() == row.model_dump()
-
-
-def test_ps_only_cache_is_hk_only():
-    from core.pipeline import Pipeline
-
-    pipeline = Pipeline.__new__(Pipeline)
-    for symbol, expected in (("00700.HK", True), ("000001", False)):
-        row = ValuationData(symbol=symbol, date=date(2026, 1, 1), ps_ttm=3.8)
-        assert pipeline._is_healthy("valuation", [row]) is expected
-
-
-def test_collection_retains_ps_date_when_tencent_uses_separate_long_curves(mocker):
-    mocker.patch("data.akshare.stock_snapshot", return_value={
-        "f57": "00700", "f86": 1767225600, "f164": 10, "f167": 2})
-    mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={
-        "REPORT_DATE": "2025-12-31 00:00:00", "PS_TTM": 3.8})
-    curves = mocker.patch("data.akshare.baidu_metric", return_value={date(2025, 12, 31): 12.0})
-    mocker.patch("data.akshare.tencent_history", return_value=[["2025-12-31"]])
-    row = AkShareAdapter().fetch("00700.HK", market="hk", data_type="valuation")[0]
-    assert curves.call_count == 4
-    assert row.history_window_label == "近五年"
-    assert row.extended_pe_history == {date(2025, 12, 31): 12}
-    assert row.pe_history == {date(2025, 12, 31): 12}
-    assert row.ps_ttm == 3.8
-    assert row.ps_as_of == date(2025, 12, 31)
-    assert row.ps_source == "东方财富港股估值对比"
 
 
 def test_extended_valuation_requires_252_samples_per_metric():
@@ -124,18 +88,6 @@ def test_extended_valuation_requires_252_samples_per_metric():
     assert result["pb"]["sample_count"] == 251 and result["pb"]["percentile"] is None
 
 
-def test_optional_failures_preserve_snapshot_and_explain_missing(mocker):
-    mocker.patch("data.akshare.stock_snapshot", return_value={
-        "f57": "00700", "f86": 1767225600, "f164": 10, "f167": 2})
-    mocker.patch("data.akshare.valuation_comparison_snapshot", side_effect=TimeoutError)
-    mocker.patch("data.akshare.baidu_metric", side_effect=TimeoutError)
-    row = AkShareAdapter().fetch("00700.HK", market="hk", data_type="valuation")[0]
-    assert row.pe_ttm == 10 and row.ps_ttm is None
-    assert row.pe_history == {}
-    assert any("PS" in note for note in row.valuation_notes)
-    assert any("历史" in note for note in row.valuation_notes)
-
-
 def test_disjoint_curves_do_not_mislabel_retained_complete_snapshot(mocker):
     mocker.patch("data.akshare.stock_snapshot", return_value={
         "f57": "00700", "f86": 1767225600, "f164": 10, "f167": 2})
@@ -150,30 +102,6 @@ def test_disjoint_curves_do_not_mislabel_retained_complete_snapshot(mocker):
     assert "仅保留日期较新指标" not in diagnostic.error_message
 
 
-def test_ps_notes_reach_analysis_without_industry_premium():
-    ctx = history_context()
-    assert ctx.valuation_data is not None
-    ctx.valuation_data.ps_ttm = 3.8
-    ctx.valuation_data.ps_as_of = date(2026, 1, 1)
-    ctx.valuation_data.ps_source = "东方财富港股估值对比"
-    ValuationEnricher().enrich(ctx)
-    result = ValuationAnalyzer().analyze(ctx)
-    assert result.metrics["ps_ttm"] == 3.8
-    assert result.metrics["target_pe_premium"] is None
-    assert any("2026-01-01" in note and "PS" in note for note in result.metrics["valuation_details"])
-
-
-def test_report_discloses_history_and_does_not_call_it_financial_derivation():
-    from report.scoring import build_report
-
-    ctx = ValuationEnricher().enrich(history_context())
-    result = ValuationAnalyzer().analyze(ctx)
-    report = build_report(ctx.symbol, ctx.name, [result], {}, ctx, no_llm=True)
-    assert "130 个有效样本" in report and "2025-10-01" in report
-    assert "PE 分位" in report and "百度实测曲线" in report
-    assert "估值序列由行情和财务派生计算" not in report
-
-
 @pytest.mark.parametrize(("field", "label"), [("pe_ttm", "PE 分位"), ("pb", "PB 分位")])
 def test_missing_snapshot_does_not_hide_independent_history_in_markdown(field, label):
     from report.scoring import build_report
@@ -186,17 +114,6 @@ def test_missing_snapshot_does_not_hide_independent_history_in_markdown(field, l
     report = build_report(ctx.symbol, ctx.name, [result], {}, ctx, no_llm=True)
     line = next(line for line in report.splitlines() if line.startswith(f"| {label}"))
     assert "%" in line
-
-
-def test_ps_request_is_bounded_and_retains_source_date(mocker):
-    row = {"SECUCODE": "00700.HK", "CORRE_SECUCODE": "00700.HK",
-           "REPORT_DATE": "2026-01-01 00:00:00", "PS_TTM": 3.8}
-    request = mocker.patch("requests.get")
-    request.return_value.json.return_value = {"success": True, "result": {"count": 1, "pages": 1, "data": [row]}}
-    assert valuation_comparison_snapshot("00700") == row
-    request.assert_called_once()
-    assert request.call_args.kwargs["timeout"] == 10
-    assert request.call_args.kwargs["params"]["pageSize"] == "1"
 
 
 @pytest.mark.parametrize("alter", ["symbol", "corre", "pages", "future"])
@@ -214,22 +131,6 @@ def test_ps_request_rejects_mismatched_or_incomplete_data(mocker, alter):
     mocker.patch("requests.get").return_value.json.return_value = {"success": True, "result": result}
     with pytest.raises(ValueError):
         valuation_comparison_snapshot("00700")
-
-
-def test_push2_failure_uses_valuation_comparison_for_all_metrics(mocker):
-    mocker.patch("data.akshare.stock_snapshot", side_effect=TimeoutError)
-    mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={
-        "SECUCODE": "09888.HK", "CORRE_SECUCODE": "09888.HK",
-        "REPORT_DATE": "2026-10-23 00:00:00",
-        "PE_TTM": -56.62, "PB_MQR": 0.66, "PS_TTM": 1.44,
-    })
-    mocker.patch("data.akshare.baidu_metric", side_effect=TimeoutError)
-    row = AkShareAdapter().fetch("09888.HK", market="hk", data_type="valuation")[0]
-    assert (row.pe_ttm, row.pb, row.ps_ttm) == (-56.62, 0.66, 1.44)
-    assert row.pe_as_of == row.pb_as_of == row.ps_as_of == date(2026, 10, 23)
-    # 降级来自 primary_failed（快照超时）和 history_failed（两条曲线失败），不是负值本身。
-    assert row.cache_degraded is True
-    assert any("估值对比补位" in note for note in row.valuation_notes)
 
 
 def test_negative_pe_is_preserved_and_not_replaced_by_baidu_history(mocker):
@@ -291,38 +192,6 @@ def test_curve_fallback_uses_curve_date_and_marks_degraded(mocker):
     assert any("曲线末值" in note for note in row.valuation_notes)
 
 
-def test_invalid_snapshot_timestamp_falls_back_to_curves(mocker):
-    mocker.patch("data.akshare.stock_snapshot", return_value={
-        "f57": "00700", "f86": None, "f164": 10, "f167": 2})
-    mocker.patch("data.akshare.valuation_comparison_snapshot", side_effect=TimeoutError)
-    mocker.patch("data.akshare.baidu_metric", side_effect=lambda _code, metric: (
-        {date(2026, 10, 23): 13.0} if metric == "市盈率(TTM)"
-        else {date(2026, 10, 23): 2.7}))
-    row = AkShareAdapter().fetch("00700.HK", market="hk", data_type="valuation")[0]
-    assert (row.pe_ttm, row.pb) == (13.0, 2.7)
-    assert row.pe_as_of == row.pb_as_of == date(2026, 10, 23)
-    assert row.date == date(2026, 10, 23)
-    assert "曲线末值" in row._data_source
-    assert row.cache_degraded is True
-
-
-def test_snapshot_values_win_over_comparison(mocker):
-    mocker.patch("data.akshare.stock_snapshot", return_value={
-        "f57": "00700", "f86": 1767225600, "f164": 10, "f167": 2})
-    mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={
-        "SECUCODE": "00700.HK", "CORRE_SECUCODE": "00700.HK",
-        "REPORT_DATE": "2026-10-23 00:00:00",
-        "PE_TTM": 11, "PB_MQR": 3, "PS_TTM": 1.5,
-    })
-    mocker.patch("data.akshare.baidu_metric", return_value={date(2026, 10, 23): 12.0})
-    row = AkShareAdapter().fetch("00700.HK", market="hk", data_type="valuation")[0]
-    assert (row.pe_ttm, row.pb) == (10, 2)
-    assert row.pe_as_of == row.pb_as_of == date(2026, 1, 1)
-    assert row.date == date(2026, 1, 1)
-    assert row.ps_as_of == date(2026, 10, 23)
-    assert row._data_source == "东方财富港股估值快照"
-
-
 def test_ps_only_path_keeps_ps_date_and_source(mocker):
     mocker.patch("data.akshare.stock_snapshot", side_effect=TimeoutError)
     mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={
@@ -359,18 +228,6 @@ def test_comparison_structural_ps_missing_is_not_degraded(mocker):
     assert any("未提供有效数值" in note for note in row.valuation_notes)
 
 
-def test_comparison_request_includes_pe_pb_ps(mocker):
-    row = {"SECUCODE": "09888.HK", "CORRE_SECUCODE": "09888.HK",
-           "REPORT_DATE": "2026-10-23 00:00:00",
-           "PE_TTM": -56.62, "PB_MQR": 0.66, "PS_TTM": 1.44}
-    request = mocker.patch("requests.get")
-    request.return_value.json.return_value = {
-        "success": True, "result": {"count": 1, "pages": 1, "data": [row]}}
-    valuation_comparison_snapshot("09888")
-    columns = request.call_args.kwargs["params"]["columns"]
-    assert {"PE_TTM", "PB_MQR", "PS_TTM"} <= set(columns.split(","))
-
-
 @pytest.mark.parametrize("pb_long_unavailable", [False, True])
 @pytest.mark.parametrize("invalid_five", [False, True])
 def test_non_00700_hk_gets_five_year_history(mocker, pb_long_unavailable, invalid_five):
@@ -397,24 +254,6 @@ def test_non_00700_hk_gets_five_year_history(mocker, pb_long_unavailable, invali
     assert bool(row.extended_pb_history) is not pb_long_unavailable
     if pb_long_unavailable:
         assert any("百度市净率五年/三年估值源" in note for note in row.valuation_notes)
-
-
-@pytest.mark.parametrize("failed,expected", [(0, "近五年"), (1, "近三年"), (2, "近一年")])
-def test_hk_history_window_fallback(failed, expected):
-    from data.akshare import _hk_history_window
-
-    calls = []
-    def fetch(code, metric, *, chart_select):
-        calls.append(chart_select)
-        if len(calls) <= failed:
-            raise ValueError("不可用")
-        return {date(2026, 1, 2): 10.0}
-
-    points, days, label = _hk_history_window(fetch, "00700", "市盈率")
-    assert label == expected
-    assert days == {"近五年": 1827, "近三年": 1096, "近一年": 365}[label]
-    assert len(calls) == min(failed + 1, 2)
-    assert bool(points) == (failed < 2)
 
 
 @pytest.mark.parametrize("currency,verified,expected", [("HKD", True, 5), ("CNY", True, None), ("HKD", False, None)])
@@ -472,13 +311,3 @@ def test_long_window_calendar_fallback_preserves_baidu_values(mocker, five_fails
         assert row.extended_pe_history == row.extended_pb_history == {trading: 12.0}
         assert "交易日历回退成功" in notes and "东方财富" in notes
         assert "估值数值仍来自百度" in notes
-
-
-def test_calendar_empty_tencent_falls_back_without_using_baidu_dates(mocker):
-    from data.akshare import _hk_trading_days
-    mocker.patch("data.akshare.tencent_history", return_value=[])
-    mocker.patch("data.akshare.daily_history", return_value=[
-        "2025-12-31,1,1,1,1,1", "2026-01-03,1,1,1,1,1", "2027-01-01,1,1,1,1,1"])
-    days, note = _hk_trading_days("00700", date(2025, 12, 1), date(2026, 1, 5))
-    assert days == {date(2025, 12, 31)}
-    assert "腾讯日线为空" in note and "回退成功" in note

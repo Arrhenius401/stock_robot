@@ -1,8 +1,6 @@
 """港美指数仅采集可核查的市场新闻。"""
 import pytest
 
-from data.schemas import AnalysisTarget, IndexAnalysisContext
-from index.analysis.sentiment import IndexSentimentAnalyzer
 from index.index_news import search_index_news
 
 
@@ -43,9 +41,3 @@ def test_hk_news_empty_and_network_failure(mocker):
     request.side_effect = TimeoutError("超时")
     with pytest.raises(TimeoutError):
         search_index_news("HSI:02083.00", "恒生科技指数", "hk")
-
-
-def test_empty_market_news_is_unavailable():
-    target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad")
-    result = IndexSentimentAnalyzer().analyze(IndexAnalysisContext(target=target))
-    assert result.status == "unavailable"

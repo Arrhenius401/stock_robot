@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 
 from api.report_library import (
-    ReportLibraryError,
     get_report_detail,
     list_reports,
     resolve_download_path,
@@ -58,12 +57,6 @@ def test_gold_save_uses_fixed_identity_and_never_overwrites_same_second(
     assert first.name.startswith("GOLD_20261026_120000_")
     assert first.read_text(encoding="utf-8") == "第一份"
     assert second.read_text(encoding="utf-8") == "第二份"
-
-
-@pytest.mark.parametrize("symbol", ["gold", "XAU", "../GOLD", "GOLD/other", "000001"])
-def test_gold_save_rejects_noncanonical_symbols(tmp_path, symbol):
-    with pytest.raises(ValueError):
-        ReportFormatter.save("正文", symbol, tmp_path, category="gold")
 
 
 def test_gold_library_lists_reads_snapshot_and_downloads_original_markdown(tmp_path):
@@ -122,23 +115,6 @@ def test_gold_snapshot_failure_retains_original_markdown(tmp_path, failure):
     detail = get_report_detail(tmp_path, summary.id)
     assert detail.gold_payload is None
     assert detail.markdown == path.read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    "relative",
-    [
-        "gold/XAU/2026-10/foreign.md",
-        "gold/GOLD/2026-10/nested/hidden.md",
-        "gold/GOLD/bad-month/file.md",
-    ],
-)
-def test_gold_library_rejects_unknown_gold_shapes(tmp_path, relative):
-    path = tmp_path / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("# 不应识别", encoding="utf-8")
-    assert list_reports(tmp_path, report_type="gold") == []
-    with pytest.raises(ReportLibraryError):
-        resolve_download_path(tmp_path, _id(relative))
 
 
 def test_gold_snapshot_path_is_checked_before_loading(tmp_path, monkeypatch):

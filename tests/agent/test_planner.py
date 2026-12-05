@@ -4,7 +4,7 @@ import json
 import pytest
 
 from agent.memory import Memory
-from agent.planner import CHAT_PHRASES, SIMPLE_QUERY_PREFIXES, Planner
+from agent.planner import Planner
 from agent.tools import ToolRegistry
 
 
@@ -71,10 +71,6 @@ class TestPlanner:
     @pytest.fixture
     def memory(self):
         return Memory()
-
-    def test_simple_query_prefixes_list(self):
-        assert isinstance(SIMPLE_QUERY_PREFIXES, list)
-        assert len(SIMPLE_QUERY_PREFIXES) > 0
 
     def test_is_simple_query_matches_prefix(self):
         planner = Planner(llm=None, registry=None)
@@ -175,10 +171,6 @@ class TestChatDetection:
     def memory(self):
         return Memory()
 
-    def test_chat_phrases_defined(self):
-        assert isinstance(CHAT_PHRASES, set)
-        assert len(CHAT_PHRASES) > 0
-
     def test_pure_politeness_is_chat(self):
         planner = Planner(llm=None, registry=None)
         assert planner._is_chat_message("谢谢") is True
@@ -195,10 +187,6 @@ class TestChatDetection:
         planner = Planner(llm=None, registry=None)
         assert planner._is_chat_message("贵州茅台怎么样") is False
         assert planner._is_chat_message("沪深300走势如何") is False
-
-    def test_long_message_is_not_chat(self):
-        planner = Planner(llm=None, registry=None)
-        assert planner._is_chat_message("谢谢你的帮助，我接下来想了解新能源行业的整体情况") is False
 
     def test_plan_chat_message_returns_chat_plan(self, registry, memory):
         planner = Planner(llm=None, registry=registry, memory=memory)
