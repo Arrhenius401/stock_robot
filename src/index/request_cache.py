@@ -33,7 +33,9 @@ def _cached_rows(kind: str, raw: dict) -> list:
     ]
 
 
-def _extend_global_history(current: CollectionResult, saved: dict) -> tuple[CollectionResult, bool]:
+def _extend_global_history(
+    current: CollectionResult, saved: dict, *, preserve_newer: bool = False,
+) -> tuple[CollectionResult, bool]:
     previous = {r.trade_date: r for r in _cached_rows("index_price", saved)}
     fresh = {r.trade_date: r for r in current.rows}
     if not previous or not fresh:
@@ -47,6 +49,13 @@ def _extend_global_history(current: CollectionResult, saved: dict) -> tuple[Coll
         reference = old_record.model_copy(update={
             "result_state": "partial", "cache_status": "stale",
             "error_kind": "fetch_failed", "error_message": message,
+        })
+        return CollectionResult(list(previous.values()), reference, [message]), False
+    if preserve_newer and max(fresh) < max(previous):
+        message = "本次 Nasdaq 日线截止早于缓存，保留原日期成功快照"
+        reference = old_record.model_copy(update={
+            "result_state": "partial", "cache_state": "degraded", "cache_status": "stale",
+            "error_kind": "source_delayed", "error_message": message,
         })
         return CollectionResult(list(previous.values()), reference, [message]), False
     if min(previous) >= min(fresh):
@@ -75,8 +84,11 @@ class IndexRequestCache:
     def fetch_cached(self, adapter: Any, symbol: str, kind: str, *, refresh: bool = False, **kwargs: Any) -> CollectionResult:
         now = datetime.now().astimezone()
         key = f'{symbol}:{kwargs.get("index_style", "")}'
-        global_price = kind == "index_price" and kwargs.get("market") in GLOBAL_INDEX_MARKETS
-        if global_price:
+        nasdaq_price = kind == "index_price" and bool(kwargs.get("nasdaq_symbol"))
+        global_price = kind == "index_price" and (kwargs.get("market") in GLOBAL_INDEX_MARKETS or nasdaq_price)
+        if nasdaq_price:
+            key = f'{key}:nasdaq:{kwargs["nasdaq_symbol"]}'
+        elif global_price:
             key = f'{key}:{kwargs["market"]}'
         if kwargs.get("study_evidence"):
             key = f"{key}:study-evidence"
@@ -144,7 +156,9 @@ class IndexRequestCache:
         if global_price and successful:
             old = self.cache.get_entry(kind, key, 'last-success')
             if old:
-                result, save_history = _extend_global_history(result, json.loads(old.value))
+                result, save_history = _extend_global_history(
+                    result, json.loads(old.value), preserve_newer=nasdaq_price,
+                )
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         ttl = max(1, int((midnight - now).total_seconds())) if successful else 300
         if global_price:

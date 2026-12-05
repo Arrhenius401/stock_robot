@@ -13,7 +13,13 @@ from data.akshare import AkShareAdapter
 from data.base import CollectionResult
 from data.collection_policies import index_policy_for
 from data.collection_state import make_record
-from data.global_index import GLOBAL_INDEX_MARKETS, GLOBAL_STUDY_SYMBOLS, market_now
+from data.global_index import (
+    GLOBAL_INDEX_MARKETS,
+    GLOBAL_STUDY_SYMBOLS,
+    STUDY_CLOSE_MARKETS,
+    market_now,
+)
+from data.index_mapping import IndexMapping
 from data.schemas import (
     AnalysisTarget,
     CapitalFlowData,
@@ -167,8 +173,13 @@ class IndexDataCollector:
                     result = CollectionResult(fetch_hk_ohlc(provider_symbol, rows) or rows, official.record, official.errors)
                 else:
                     result = CollectionResult(rows, official.record, official.errors)
+            price_market = GLOBAL_INDEX_MARKETS.get(target.market)
             if target.market != "hk":
+                entry = IndexMapping().lookup(target.symbol) if target.market == "us" else None
                 scope = {"market": target.market} if target.market in GLOBAL_INDEX_MARKETS else {}
+                if entry and entry.provider == "nasdaq":
+                    scope.update(market="us", nasdaq_symbol=entry.price_symbol)
+                    price_market = STUDY_CLOSE_MARKETS["SPX"]
                 result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style, **scope)
             elif not result.rows and known in {"00001.00", "00014.00"} and official_code == known:
                 fallback = _fetch(target.symbol, data_type="index_price", index_style="overseas")
@@ -177,13 +188,13 @@ class IndexDataCollector:
             price_result = record(ctx, "index_price", result)
             if price_result:
                 ctx.price_data = price_result
-                if target.market in GLOBAL_INDEX_MARKETS:
-                    cutoff = GLOBAL_INDEX_MARKETS[target.market].latest_possible_close(market_now())
-                    if max(row.trade_date for row in price_result) < cutoff:
-                        previous = ctx.collection_records["index_price"]
+                if price_market is not None:
+                    cutoff = price_market.latest_possible_close(market_now())
+                    previous = ctx.collection_records["index_price"]
+                    if previous.cache_status != "stale" and max(row.trade_date for row in price_result) < cutoff:
                         note = "行情早于最近的常规工作日收盘，可能因当地休市或数据源延迟"
                         ctx.collection_records["index_price"] = previous.model_copy(update={
-                            "result_state": "partial",
+                            "result_state": "partial", "cache_state": "degraded",
                             "error_message": "；".join(filter(None, (previous.error_message, note))),
                         })
 

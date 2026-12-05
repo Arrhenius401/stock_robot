@@ -122,6 +122,7 @@ class IndexMapping:
                     source_url=row.get("source_url") or "",
                     price_symbol=row.get("price_symbol") or symbol,
                     base_index=row.get("base_index") or "000300",
+                    return_type=row.get("return_type") or "price",
                 )
 
     def lookup(self, symbol: str) -> IndexMappingEntry | None:

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from core.pipeline import ProgressCallback
 from core.registry import Registry
 from data.global_index import GLOBAL_INDEX_MARKETS, GLOBAL_STUDY_SYMBOLS
+from data.index_mapping import IndexMapping
 from data.schemas import (
     AnalysisResult,
     AnalysisTarget,
@@ -99,10 +100,12 @@ class IndexPipeline:
                 if target.index_style == "strategy" and len(ctx.price_data) < 2:
                     raise ValueError("策略指数真实行情不足，官方及独立回退源未取得可分析序列")
 
-                if target.market in GLOBAL_INDEX_MARKETS and not ctx.price_data:
-                    diagnostic = ctx.collection_records.get("index_price")
-                    detail = f"（{diagnostic.error_message}）" if diagnostic and diagnostic.error_message else ""
-                    raise ValueError(f"未取得{target.name}已收盘日线，请重试{detail}")
+                if not ctx.price_data:
+                    entry = IndexMapping().lookup(target.symbol) if target.market == "us" else None
+                    if target.market in GLOBAL_INDEX_MARKETS or (entry and entry.provider == "nasdaq"):
+                        record = ctx.collection_records.get("index_price")
+                        detail = f"（{record.error_message}）" if record and record.error_message else ""
+                        raise ValueError(f"未取得{target.name}已收盘日线，请重试{detail}")
 
                 # 按市场和指数类别过滤适用的分析模块
                 applicable_modules = [
@@ -162,8 +165,6 @@ class IndexPipeline:
     def get_snapshot(self, symbol: str) -> dict | None:
         """轻量快照接口 — 仅供个股联动使用，不跑完整指数管道"""
         try:
-            from data.index_mapping import IndexMapping
-
             entry = IndexMapping().resolve(symbol)
             if entry is None or entry.market not in ("a-shares", "hk", "us"):
                 logger.warning("指数快照市场未核验：%s", symbol)

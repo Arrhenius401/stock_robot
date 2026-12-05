@@ -368,3 +368,30 @@ def test_stoxx_keeps_compiler_close_and_only_matching_intraday_ranges(mocker):
     assert isinstance(result.rows[1], IndexPriceData)
     assert isinstance(result.rows[2], IndexClosePriceData)
     assert result.rows[2].change_pct == pytest.approx(5)
+
+
+def test_nasdaq_index_history_uses_identity_and_closed_sessions(mocker):
+    from datetime import UTC, datetime
+
+    from data.schemas import IndexClosePriceData
+
+    def row(day, close, symbol="XNDX"):
+        return {"x": datetime(2026, 12, day, tzinfo=UTC).timestamp() * 1000,
+                "y": close, "FPSymbol": symbol, "Open": 150, "High": 130, "Low": 90}
+
+    mocker.patch("data.nasdaq_index.market_now", return_value=datetime(2026, 12, 4, 20, tzinfo=UTC))
+    response = mocker.patch("data.nasdaq_index.requests.post").return_value
+    response.json.return_value = [row(3, 110), row(2, 100), row(4, 120)]
+    adapter = AkShareAdapter()
+    result = adapter.fetch_result("XNDX", data_type="index_price", market="us", nasdaq_symbol="XNDX")
+    assert all(isinstance(point, IndexClosePriceData) for point in result.rows)
+    assert [(point.trade_date, point.close) for point in result.rows] == [
+        (date(2026, 12, 2), 100), (date(2026, 12, 3), 110),
+    ]
+    assert result.rows[-1].change_pct == pytest.approx(10)
+    assert result.record and result.record.source.startswith("Nasdaq")
+
+    response.json.return_value = [row(2, 100, "NDX"), row(3, 110)]
+    failed = adapter.fetch_result("XNDX", data_type="index_price", market="us", nasdaq_symbol="XNDX")
+    assert not failed.rows
+    assert failed.record and failed.record.result_state == "failed"

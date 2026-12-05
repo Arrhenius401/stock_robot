@@ -468,6 +468,11 @@ class AkShareAdapter(DataSource):
             from data.global_index import GLOBAL_INDEX_MARKETS
 
             market = kwargs.get("market")
+            if market == "us" and kwargs.get("nasdaq_symbol") == symbol:
+                from data.nasdaq_index import fetch_history
+
+                result = fetch_history(symbol)
+                return result.rows, result.record
             if market in GLOBAL_INDEX_MARKETS:
                 return self._fetch_global_index_price(symbol, market), self.get_collection_error()
             return self._fetch_index_price(symbol, kwargs.get("index_style", "broad")), self.get_collection_error()

@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from data.base import CollectionResult
 from data.collection_state import make_record
 from data.schemas import IndexClosePriceData, IndexPriceData
@@ -139,9 +141,13 @@ def test_strategy_financial_refresh_failure_keeps_previous_cache(tmp_path, monke
     assert len(calls) == 2
 
 
-def test_global_close_only_cache_keeps_row_type_and_source_on_failed_refresh(tmp_path):
+@pytest.mark.parametrize(("symbol", "scope"), [
+    ("N225", {"market": "jp"}),
+    ("XNDX", {"market": "us", "nasdaq_symbol": "XNDX"}),
+])
+def test_global_close_only_cache_keeps_row_type_and_source_on_failed_refresh(tmp_path, symbol, scope):
     cache = IndexRequestCache(tmp_path / "index.db")
-    row = IndexClosePriceData(symbol="N225", trade_date=date(2026, 12, 3), close=100)
+    row = IndexClosePriceData(symbol=symbol, trade_date=date(2026, 12, 3), close=100)
 
     class Adapter:
         result = CollectionResult([row], make_record("新浪全球指数历史", "complete"))
@@ -150,15 +156,15 @@ def test_global_close_only_cache_keeps_row_type_and_source_on_failed_refresh(tmp
             return self.result
 
     adapter = Adapter()
-    cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
-    cached = cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
+    cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", **scope)
+    cached = cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", **scope)
     assert cached.rows == [row]
     assert cached.record is not None and cached.record.source == "新浪全球指数历史"
     adapter.result = CollectionResult([])
-    stale = cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas", refresh=True)
+    stale = cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", refresh=True, **scope)
     assert stale.rows == [row]
     assert stale.record is not None and stale.record.cache_status == "stale"
-    repeated = cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
+    repeated = cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", **scope)
     assert repeated.rows == [row]
     assert repeated.record is not None and repeated.record.cache_status == "stale"
 
@@ -210,3 +216,24 @@ def test_stoxx_short_fallback_keeps_verified_compiler_history_and_original_cutof
     assert stale.record is not None and stale.record.cache_status == "stale"
     assert stale.record.source == STOXX_PRICE_SOURCE
     assert cache.fetch_cached(adapter, "SX5E", "index_price", market="eurozone", index_style="overseas").rows == official
+
+
+def test_nasdaq_delayed_response_preserves_newer_close(tmp_path):
+    cache = IndexRequestCache(tmp_path / "index.db")
+    older, newer = [IndexClosePriceData(symbol="NDX", trade_date=date(2026, 12, day), close=100 + day)
+                    for day in (2, 3)]
+
+    class Adapter:
+        rows = [older, newer]
+
+        def fetch_result(self, *_args, **_kwargs):
+            return CollectionResult(self.rows, make_record("Nasdaq", "complete"))
+
+    adapter = Adapter()
+    cache.fetch_cached(adapter, "NDX", "index_price", market="us", nasdaq_symbol="NDX", index_style="overseas")
+    adapter.rows = [older]
+    retained = cache.fetch_cached(
+        adapter, "NDX", "index_price", market="us", nasdaq_symbol="NDX", index_style="overseas", refresh=True,
+    )
+    assert retained.rows == [older, newer]
+    assert retained.record and retained.record.cache_status == "stale"

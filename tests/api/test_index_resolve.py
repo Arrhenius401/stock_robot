@@ -42,3 +42,14 @@ def test_batch_keeps_exact_global_aliases_with_spaces():
     assert mapping.split_query("FTSE 100，EURO STOXX 50, 000300 N225") == [
         "FTSE 100", "EURO STOXX 50", "000300", "N225",
     ]
+
+
+def test_nasdaq_price_and_total_return_resolve_separately():
+    from data.index_mapping import IndexMapping
+
+    mapping = IndexMapping()
+    price = mapping.resolve("Nasdaq-100")
+    total = mapping.resolve("Nasdaq-100 Total Return")
+    assert price and price.symbol == "NDX" and price.return_type == "price"
+    assert total and total.symbol == "XNDX" and total.return_type == "gross_total_return"
+    assert mapping.split_query("Nasdaq-100 Total Return，SOX") == ["Nasdaq-100 Total Return", "SOX"]

@@ -5,6 +5,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 from data.global_index import GLOBAL_INDEX_MARKETS
+from data.nasdaq_index import NASDAQ_PRICE_SOURCE, US_INDEX_MARKET
 from data.schemas import AnalysisResult, IndexAnalysisContext, IndexReport
 from index.presentation import build_quality, display_rows, valuation_rows
 from index.profile import profile_for
@@ -122,16 +123,22 @@ class IndexReportBuilder:
         price_rows = display_rows(overview, ("latest_close", "change_pct"))
         for row in price_rows:
             row["note"] = overview["price_date"]
+        price_record = ctx.collection_records.get("index_price")
         market = GLOBAL_INDEX_MARKETS.get(ctx.target.market)
+        if price_record and price_record.source == NASDAQ_PRICE_SOURCE:
+            market = US_INDEX_MARKET
         if market:
-            price_record = ctx.collection_records.get("index_price")
             if overview["latest_close"] is not None:
                 overview["current_price"] = {
                     "value": overview["latest_close"],
                     "note": f"当地收盘 {overview['price_date']} · {market.currency}",
                     "source": price_record.source if price_record else "",
                 }
-            price_rows.append({"label": "计价与收益口径", "value": f"{market.currency} 价格指数", "note": market.timezone})
+            return_label = {
+                "price": "价格指数，不含分红", "gross_total_return": "含税总收益指数",
+                "net_total_return": "净总收益指数",
+            }.get(ctx.target.return_type, "收益口径未核验") if market == US_INDEX_MARKET else "价格指数"
+            price_rows.append({"label": "计价与收益口径", "value": f"{market.currency} {return_label}", "note": market.timezone})
         overview["display_rows"] = price_rows + valuation_rows(ctx, include_monthly=False)
         sections = {"performance": performance, "technical": technical, "valuation": valuation, "capital": capital, "macro": macro, "sentiment": sentiment, "strategy": strategy}
         quality = build_quality(ctx, sections, profile)
