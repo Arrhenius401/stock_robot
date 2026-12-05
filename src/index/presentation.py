@@ -179,6 +179,7 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
         rows = []
         for key, label, value, unit in (
             ("pe", "PE（快照）", val.pe_snapshot, ""), ("pb", "PB（快照）", val.pb, ""),
+            ("ntm", "预期市盈率（未来12个月）", val.pe_ntm, ""),
             ("dy", "股息率", val.dividend_yield, "%"),
         ):
             evidence = val.external_evidence.get(key)

@@ -216,7 +216,7 @@ class IndexDataCollector:
                 return
             val_result = record(ctx, "index_valuation", _fetch(
                 target.symbol, data_type="index_valuation",
-                **({"study_evidence": True} if target.symbol in GLOBAL_STUDY_SYMBOLS - {"000300"} else {}),
+                **({"study_evidence": True} if target.symbol in (GLOBAL_STUDY_SYMBOLS - {"000300"}) | {"NDX", "SOX"} else {}),
             ))
             if val_result:
                 ctx.valuation_data = val_result[0]

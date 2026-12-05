@@ -277,13 +277,52 @@ def _stoxx_history(today: date, observations: dict[str, Observation]) -> tuple[d
     return pe, pb
 
 
+def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
+    from curl_cffi import requests as curl_requests
+
+    label = {"NDX": "Nasdaq-100®", "SOX": "PHLX Semiconductor™ (SOX™)", "SPX": "S&P 500"}[symbol]
+    friday = today - timedelta(days=(today.weekday() - 4) % 7)
+    cache = evidence_cache()
+    for weeks in range(5):
+        issue = friday - timedelta(weeks=weeks)
+        url = "https://www.nasdaq.com/docs/global-indexes/global-markets-dashboard-" + issue.strftime("%b-%d-%Y").lower()
+        try:
+            text = cache.get("nasdaq_dashboard", "us", str(issue))
+            cached = text is not None
+            if text is None:
+                response = curl_requests.get(url, timeout=5)
+                if response.status_code != 200 or not response.content.startswith(b"%PDF"):
+                    continue
+                text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+            stamp = re.search(r"Data as of (\d{1,2}/\d{1,2}/\d{4})", text)
+            if not stamp or "Dividend Yield NTM P/E" not in " ".join(text.split()):
+                continue
+            day = datetime.strptime(stamp[1], "%m/%d/%Y").astimezone().date()
+            text = re.sub(r"(?<=\d) +(?=[.,%])", "", text)
+            pattern = (re.escape(label) + r" +[\d,]+ +(?:[+-]?[\d.]+% +){4}"
+                       r"([\d.]+)% +([\d.]+) +[\d.]+ +[+-]?[\d.]+% *")
+            match = re.search("^" + pattern + "$", text, re.MULTILINE)
+            if match and day <= issue and (issue - day).days <= 10:
+                dy, ntm = (float(v.replace(" ", "")) for v in match.groups())
+                if 0 <= dy <= 100 and is_positive_finite(ntm):
+                    if not cached:
+                        cache.put("nasdaq_dashboard", "us", str(issue), text, ttl_seconds=86400)
+                    return {"dy": (dy, day, url), "ntm": (ntm, day, url)}
+        except (curl_requests.exceptions.RequestException, PdfReadError, ValueError, IndexError) as error:
+            logger.debug("Nasdaq 看板 %s 未取得：%s", issue, error)
+    raise ValueError("近期 Nasdaq 看板未取得可核验的指数行")
+
+
 def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
     basis = {"N225": "日经官网指数权重口径", "SX5E": "STOXX 滚动估值（PE 含亏损样本）",
              "SPX": "Vanguard 标普500基准快照，PE期限未披露", "FTSE": "Vanguard 富时100基准快照，PE期限未披露",
-             "KOSPI": "Maochaedung 转引韩国交易所 KOSPI 指数估值"}[symbol]
+             "KOSPI": "Maochaedung 转引韩国交易所 KOSPI 指数估值",
+             "NDX": "Nasdaq 全球指数看板", "SOX": "Nasdaq 全球指数看板"}[symbol]
     observations: dict[str, Observation] = {}
     histories: dict[str, dict[str, str]] = {}
     jobs: dict[str, Any] = {}
+    if symbol in {"NDX", "SOX", "SPX"}:
+        jobs["dashboard"] = start_network_request(lambda: _nasdaq_dashboard(symbol, today), name="nasdaq-dashboard")
     if symbol == "N225":
         for key, query in (("pe", "per"), ("pb", "pbr"), ("dy", "dividend")):
             jobs[key] = start_network_request(lambda query=query: _nikkei(query, today), name=f"nikkei-{query}")
@@ -293,7 +332,7 @@ def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
     elif symbol == "SPX":
         jobs["snapshot"] = start_network_request(_vanguard_spx, name="spx-benchmark")
         jobs["dy"] = start_network_request(lambda: _spx_yield(today), name="spx-yield")
-    else:
+    elif symbol in {"SX5E", "KOSPI"}:
         provider = {"SX5E": _stoxx, "KOSPI": _kospi}[symbol]
         jobs["snapshot"] = start_network_request(provider, name="global-factsheet")
     for key, future in jobs.items():
@@ -317,6 +356,12 @@ def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
                 for k, (_, d, url) in observations.items()}
     val = IndexValuationData(symbol=symbol, date=max(d for _, d, _ in observations.values()),
                              valuation_valid=False, external_evidence=evidence)
+    if "ntm" in observations:
+        val.pe_ntm = observations["ntm"][0]
+        evidence["ntm"]["basis"] = "Nasdaq 看板 · 未来十二个月预期盈利"
+        if "dy" in observations and observations["dy"][2] == observations["ntm"][2]:
+            evidence["dy"]["basis"] = "Nasdaq 看板披露股息率"
+        val.external_evidence = evidence
     if "pe" in observations:
         val.pe_snapshot, val.pe_snapshot_as_of, val.pe_snapshot_source_url = observations["pe"]
         val.pe_snapshot_basis = basis

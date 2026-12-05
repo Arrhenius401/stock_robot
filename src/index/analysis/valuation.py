@@ -26,7 +26,7 @@ class IndexValuationAnalyzer(AnalysisModule):
 
         if val.external_evidence:
             metrics = {key: value for key, value in (
-                ("pe_snapshot", val.pe_snapshot), ("pb", val.pb), ("dividend_yield", val.dividend_yield),
+                ("pe_snapshot", val.pe_snapshot), ("pe_ntm", val.pe_ntm), ("pb", val.pb), ("dividend_yield", val.dividend_yield),
                 ("pe_percentile", val.pe_percentile), ("pb_percentile", val.pb_percentile),
             ) if value is not None}
             full_history = all(val.external_evidence.get(key, {}).get("history_months") == "60" for key in ("pe", "pb"))

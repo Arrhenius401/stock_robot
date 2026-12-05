@@ -497,6 +497,7 @@ class IndexValuationData(BaseModel):
     symbol: str
     date: date
     pe_ttm: float | None = None
+    pe_ntm: float | None = None
     pb: float | None = None
     pe_percentile: float | None = None
     pb_percentile: float | None = None
