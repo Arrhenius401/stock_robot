@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from data.collection_state import make_record
+from data.global_index import GLOBAL_INDEX_MARKETS
 from data.schemas import AnalysisTarget, IndexAnalysisContext
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,8 @@ def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Cal
                 expected += ["index_capital_flow", "index_macro", "index_sentiment"]
             elif target.market == "us":
                 expected += ["index_macro", "index_sentiment"]
+            elif target.market in GLOBAL_INDEX_MARKETS:
+                expected.append("index_macro")
             elif target.index_style == "strategy":
                 expected += ["strategy_data", "benchmark"]
             elif target.index_style != "overseas":

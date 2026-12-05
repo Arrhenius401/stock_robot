@@ -4,6 +4,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
+from data.global_index import GLOBAL_INDEX_MARKETS
 from data.schemas import AnalysisResult, IndexAnalysisContext, IndexReport
 from index.presentation import build_quality, display_rows, valuation_rows
 from index.profile import profile_for
@@ -43,7 +44,7 @@ class IndexReportBuilder:
         val = ctx.valuation_data
         if not val or not val.valuation_valid or not is_positive_finite(val.pe_ttm) or not is_valid_percentile(val.pe_percentile):
             tags["index_valuation"] = "invalid"
-        profile = profile_for(ctx.target.market, ctx.target.index_style)
+        profile = profile_for(ctx.target.market, ctx.target.index_style, symbol=ctx.target.symbol)
         visible = set(profile.sections)
 
         overview = self._build_overview(ctx, results_map)
@@ -85,6 +86,11 @@ class IndexReportBuilder:
             if notes:
                 capital["summary"] += "；" + "；".join(str(note) for note in notes)
         macro["display"] = {"rows": display_rows(macro["metrics"], ("pmi", "shibor_3m", "cpi_yoy", "usd_cny", "hibor_1m", "hk_base_rate", "hk_closing_balance_million", "us_cpi_yoy", "us_10y_yield"))}
+        for item in macro["metrics"].get("local_evidence", []):
+            macro["display"]["rows"].append({
+                "label": item["label"], "value": f"{item['value']:.2f}%",
+                "note": f"{item['as_of']} · {item['source']} · {item['source_url']}",
+            })
         sentiment["display"] = {"rows": [], "items": sentiment["metrics"].get("items") or sentiment["metrics"].get("news_items") or []}
         if sentiment["display"]["items"] and (not ctx.extra_analysis_enabled or not sentiment["summary"]):
             sentiment["summary"] = f"本次取得市场新闻 {len(sentiment['display']['items'])} 条"
@@ -116,6 +122,16 @@ class IndexReportBuilder:
         price_rows = display_rows(overview, ("latest_close", "change_pct"))
         for row in price_rows:
             row["note"] = overview["price_date"]
+        market = GLOBAL_INDEX_MARKETS.get(ctx.target.market)
+        if market:
+            price_record = ctx.collection_records.get("index_price")
+            if overview["latest_close"] is not None:
+                overview["current_price"] = {
+                    "value": overview["latest_close"],
+                    "note": f"当地收盘 {overview['price_date']} · {market.currency}",
+                    "source": price_record.source if price_record else "",
+                }
+            price_rows.append({"label": "计价与收益口径", "value": f"{market.currency} 价格指数", "note": market.timezone})
         overview["display_rows"] = price_rows + valuation_rows(ctx, include_monthly=False)
         sections = {"performance": performance, "technical": technical, "valuation": valuation, "capital": capital, "macro": macro, "sentiment": sentiment, "strategy": strategy}
         quality = build_quality(ctx, sections, profile)

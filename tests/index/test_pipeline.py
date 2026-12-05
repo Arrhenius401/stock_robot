@@ -128,3 +128,30 @@ def test_hk_missing_price_is_an_error_without_report():
     result = pipeline.run([target])
     assert not result.reports
     assert result.errors and "行情" in result.errors[0]
+
+
+def test_global_compare_uses_common_end_and_keeps_market_sessions():
+    from datetime import UTC, date, datetime
+
+    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexClosePriceData
+    from index.build_compare import (
+        build_global_comparison,
+        render_global_comparison_markdown,
+    )
+
+    contexts = []
+    for symbol in ("000300", "SPX", "N225", "KOSPI", "FTSE", "SX5E"):
+        dates = [(date(2025, 12, 2), 100), (date(2026, 12, 2), 110), (date(2026, 12, 3), 500)]
+        if symbol == "N225":
+            dates.append((date(2026, 6, 1), 55))
+        contexts.append(IndexAnalysisContext(target=AnalysisTarget(
+            target_type="index", symbol=symbol, name=symbol,
+        ), price_data=[IndexClosePriceData(symbol=symbol, trade_date=day, close=value)
+                       for day, value in dates]))
+    result = build_global_comparison(contexts, as_of=datetime(2026, 12, 3, 19, tzinfo=UTC))
+    assert result is not None and result.comparison_end == "2026-12-02"
+    row = next(r for r in result.rows if r["symbol"] == "N225" and r["period"] == "12m")
+    assert row["sample_count"] == 3 and row["max_drawdown_pct"] == pytest.approx(-45.0)
+    assert row["return_pct"] == pytest.approx(10)
+    assert sum(r["coverage"] == "partial" for r in result.rows) == 6
+    assert "| 指数名称" in render_global_comparison_markdown(result)

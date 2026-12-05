@@ -33,3 +33,12 @@ async def test_resolve_readonly_old_snapshot_and_aliases(tmp_path, monkeypatch):
         a = (await client.get('/api/v1/indices/resolve',params={'q':'000300'})).json()
         assert a['entry']['market'] == 'a-shares'
         assert a['entry']['return_type'] == 'price'
+
+
+def test_batch_keeps_exact_global_aliases_with_spaces():
+    from data.index_mapping import IndexMapping
+
+    mapping = IndexMapping()
+    assert mapping.split_query("FTSE 100，EURO STOXX 50, 000300 N225") == [
+        "FTSE 100", "EURO STOXX 50", "000300", "N225",
+    ]

@@ -516,6 +516,7 @@ class IndexValuationData(BaseModel):
     monthly_pb: "dict[date, float]" = Field(default_factory=dict)
     monthly_valuation_source: str = ""
     valuation_notes: list[str] = Field(default_factory=list)
+    external_evidence: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 class CapitalFlowData(BaseModel):
@@ -547,6 +548,7 @@ class MacroContext(BaseModel):
     pmi: float | None = None
     usd_cny: float | None = None
     indicator_dates: dict[str, str] = Field(default_factory=dict)
+    local_evidence: list[dict[str, str | float]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     shibor_percentile: float | None = None
     pmi_percentile: float | None = None

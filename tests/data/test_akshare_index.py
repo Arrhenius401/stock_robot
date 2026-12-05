@@ -298,3 +298,73 @@ def test_eastmoney_spx_uses_historical_open_and_close(mocker):
     assert row.trade_date == date(2026, 11, 17)
     assert (row.open, row.high, row.low, row.close) == (7411.02, 7415.37, 7288.34, 7340.53)
     assert row._data_source == "东方财富全球指数历史"
+
+
+@pytest.mark.parametrize(("query", "sina_name", "market", "currency"), [
+    ("日经225", "日经225指数", "jp", "JPY"),
+    ("韩国综合指数", "首尔综合指数", "kr", "KRW"),
+    ("FTSE 100", "英国富时100指数", "uk", "GBP"),
+    ("EURO STOXX 50", "欧洲Stoxx50指数", "eurozone", "EUR"),
+])
+def test_global_index_reports_use_valid_closed_daily_rows(mocker, query, sina_name, market, currency):
+    from datetime import UTC, datetime
+
+    from data.index_mapping import IndexMapping
+    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexClosePriceData
+    from index.analysis.performance import IndexPerformanceAnalyzer
+    from index.analysis.technical import IndexTechnicalAnalyzer
+    from index.build_single import IndexReportBuilder, render_index_report_markdown
+
+    mocker.patch("data.global_index.market_now", return_value=datetime(2026, 7, 2, 3, tzinfo=UTC))
+    mocker.patch("akshare.index_global_hist_em", side_effect=ConnectionError("东财断连"))
+    mocker.patch("data.global_index.fetch_naver_kospi_frame", side_effect=ConnectionError("Naver 断连"))
+    mocker.patch("data.global_index.fetch_stoxx_daily_frame", side_effect=ConnectionError("STOXX 断连"))
+    history = mocker.patch("akshare.index_global_hist_sina", return_value=pd.DataFrame([
+        {"date": "2026-07-02", "open": 105, "high": 110, "low": 100, "close": 110, "volume": 0},
+        {"date": "2026-07-01", "open": 98, "high": 98, "low": 97, "close": 100, "volume": 0},
+        {"date": "2026-06-30", "open": 95, "high": 101, "low": 90, "close": 95, "volume": 0},
+    ]))
+    entry = IndexMapping().resolve(query)
+    assert entry is not None and entry.market == market and entry.supported
+    result = AkShareAdapter().fetch_result(entry.symbol, market=market, data_type="index_price", index_style="overseas")
+    history.assert_called_once_with(symbol=sina_name)
+    assert [row.trade_date for row in result.rows] == [date(2026, 6, 30), date(2026, 7, 1)]
+    assert isinstance(result.rows[-1], IndexClosePriceData)
+    target = AnalysisTarget(target_type="index", market=market, symbol=entry.symbol, name=entry.name, index_style="overseas")
+    assert result.record is not None
+    ctx = IndexAnalysisContext(target=target, price_data=result.rows, collection_records={"index_price": result.record})
+    report = IndexReportBuilder().build(ctx, [
+        IndexTechnicalAnalyzer().analyze(ctx), IndexPerformanceAnalyzer().analyze(ctx),
+    ])
+    markdown = render_index_report_markdown(report)
+    assert currency in markdown and "新浪全球指数历史" in markdown and "2026-07-01" in markdown
+    assert report.section_performance is not None
+    assert report.section_performance["metrics"]["return_pct"] == pytest.approx(100 / 95 * 100 - 100)
+    assert report.section_technical["metrics"]["atr_20"] is None
+
+
+def test_stoxx_keeps_compiler_close_and_only_matching_intraday_ranges(mocker):
+    from datetime import UTC, datetime
+
+    from data.global_index import STOXX_PRICE_SOURCE
+    from data.schemas import IndexClosePriceData, IndexPriceData
+
+    mocker.patch("data.global_index.market_now", return_value=datetime(2026, 7, 3, 19, tzinfo=UTC))
+    mocker.patch("data.global_index.fetch_stoxx_daily_frame", return_value=pd.DataFrame([
+        {"date": "2021-07-02", "close": 70},
+        {"date": "2026-07-02", "close": 100},
+        {"date": "2026-07-03", "close": 105},
+    ]))
+    mocker.patch("akshare.index_global_hist_em", side_effect=ConnectionError("东财断连"))
+    mocker.patch("akshare.index_global_hist_sina", return_value=pd.DataFrame([
+        {"date": "2026-07-02", "open": 98, "high": 100, "low": 96, "close": 100},
+        {"date": "2026-07-03", "open": 100, "high": 108, "low": 98, "close": 101},
+    ]))
+    result = AkShareAdapter().fetch_result("SX5E", market="eurozone", data_type="index_price", index_style="overseas")
+
+    assert result.record is not None and STOXX_PRICE_SOURCE in result.record.source
+    assert [row.close for row in result.rows] == [70, 100, 105]
+    assert isinstance(result.rows[0], IndexClosePriceData)
+    assert isinstance(result.rows[1], IndexPriceData)
+    assert isinstance(result.rows[2], IndexClosePriceData)
+    assert result.rows[2].change_pct == pytest.approx(5)

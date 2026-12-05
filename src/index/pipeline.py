@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from core.pipeline import ProgressCallback
 from core.registry import Registry
+from data.global_index import GLOBAL_INDEX_MARKETS, GLOBAL_STUDY_SYMBOLS
 from data.schemas import (
     AnalysisResult,
     AnalysisTarget,
@@ -98,11 +99,18 @@ class IndexPipeline:
                 if target.index_style == "strategy" and len(ctx.price_data) < 2:
                     raise ValueError("策略指数真实行情不足，官方及独立回退源未取得可分析序列")
 
-                # 按 index_style 过滤适用的分析模块
+                if target.market in GLOBAL_INDEX_MARKETS and not ctx.price_data:
+                    diagnostic = ctx.collection_records.get("index_price")
+                    detail = f"（{diagnostic.error_message}）" if diagnostic and diagnostic.error_message else ""
+                    raise ValueError(f"未取得{target.name}已收盘日线，请重试{detail}")
+
+                # 按市场和指数类别过滤适用的分析模块
                 applicable_modules = [
                     m for m in self._analysis_modules
                     if (target.market == "hk" and m.dimension != "index_strategy")
-                    or (target.market != "hk" and target.index_style in INDEX_DIMENSION_STYLES.get(m.dimension, ()))
+                    or (target.market in GLOBAL_INDEX_MARKETS and m.dimension in {"index_technical", "index_performance", "index_macro", "index_valuation"})
+                    or (target.market not in {"hk", *GLOBAL_INDEX_MARKETS}
+                        and target.index_style in INDEX_DIMENSION_STYLES.get(m.dimension, ()))
                 ]
                 if not applicable_modules:
                     logger.warning(f"指数 {target.symbol} 的 index_style={target.index_style} "
@@ -140,8 +148,14 @@ class IndexPipeline:
                 errors.append(f"{target.symbol}: {e}")
 
         compare = None
-        if len(reports) >= 2:
+        six_market_study = len(targets) == len(GLOBAL_STUDY_SYMBOLS) and {target.symbol for target in targets} == GLOBAL_STUDY_SYMBOLS
+        if six_market_study and len(reports) != len(targets):
+            errors.append("六市场对比缺少部分指数行情")
+        elif len(reports) >= 2:
             compare = self._compare_builder.build(contexts, reports)
+            if six_market_study and compare is not None and not compare.rows:
+                errors.append(compare.valuation_cutoff)
+                compare = None
 
         return IndexPipelineResult(reports=reports, compare=compare, errors=errors)
 

@@ -254,6 +254,21 @@ def test_risk_duplicate_of_limitation_is_shown_once():
     assert report.risk_list == []
 
 
+def test_markdown_keeps_objective_technical_facts_without_false_unavailable_status():
+    from data.schemas import AnalysisResult
+
+    ctx = IndexAnalysisContext(target=AnalysisTarget(
+        target_type="index", symbol="N225", name="日经225", market="jp", index_style="overseas",
+    ), extra_analysis_enabled=False)
+    result = AnalysisResult(dimension="index_technical", status="ok", summary="趋势解读",
+                            metrics={"ma_5": 60522.79})
+    builder = IndexReportBuilder()
+    text = render_index_report_markdown(builder.build(ctx, [result]))
+    assert "5日均线" in text
+    assert "行情数据不可用" not in text
+    assert "行情数据不可用" in render_index_report_markdown(builder.build(ctx, []))
+
+
 def test_markdown_labels_insufficient_history_windows():
     from data.schemas import AnalysisResult
 
@@ -291,3 +306,64 @@ def test_news_without_timestamp_omits_placeholder_but_keeps_source():
     assert "- 无来源" in text and "（未记录）" not in text
     assert "发布时间未记录" not in text
     assert "暂无可核实的新闻" not in text
+
+
+def test_global_evidence_uses_benchmark_column_and_preserves_observation_dates():
+    from datetime import date
+    from io import StringIO
+
+    import pandas as pd
+
+    from index.global_evidence import benchmark_valuation, latest_bis_point
+
+    tables = pd.read_html(StringIO("""
+        <table><tr><th>Fundamentals</th><th>Fund</th><th>Benchmark</th><th>As at</th></tr>
+        <tr><td>Price earning / ratio (P/E)</td><td>99.0 x</td><td>14.2 x</td><td>31 Oct 2026</td></tr>
+        <tr><td>Price / accounting ratio (P/B)</td><td>9.9 x</td><td>2.2 x</td><td>31 Oct 2026</td></tr>
+        </table>"""))
+    assert benchmark_valuation(tables[0]) == {"pe": (14.2, date(2026, 10, 31)), "pb": (2.2, date(2026, 10, 31))}
+    series = "REF_AREA,TIME_PERIOD,OBS_VALUE\nJP,2026-11,\nJP,2026-10,2.1\nKR,2026-11,3.2\n"
+    assert latest_bis_point(series, "JP", date(2026, 12, 4)) == ("2026-10", 2.1)
+def test_nikkei_archive_keeps_index_weight_and_actual_observation_dates():
+    from datetime import date
+
+    from index.global_evidence import parse_nikkei_series
+
+    html = """<table><tr><th>日付</th><th>加重平均</th><th>指数ベース</th></tr>
+    <tr><td>2026.12.04</td><td>14.00</td><td>18.47</td></tr>
+    <tr><td>2026.12.03</td><td>13.98</td><td>18.99</td></tr>
+    <tr><td>2026.12.02</td><td>13.90</td><td>-</td></tr></table>"""
+    assert parse_nikkei_series(html) == {date(2026, 12, 4): 18.47, date(2026, 12, 3): 18.99}
+
+
+def test_korea_macro_preserves_last_verified_rate_when_official_site_fails(monkeypatch, tmp_path):
+    from datetime import date
+
+    import requests
+
+    from data.cache import CacheManager
+    from index import global_evidence
+
+    cache = CacheManager(tmp_path / "index.db")
+    monkeypatch.setattr(global_evidence, "evidence_cache", lambda: cache)
+    monkeypatch.setattr(global_evidence, "_bis", lambda *_: ("2026-10", 3.3, global_evidence.BIS_CPI))
+    monkeypatch.setattr(global_evidence, "_bok_rate", lambda *_: ("2026-11-26", 3.25, global_evidence.BOK))
+    today = date(2026, 12, 4)
+    complete = global_evidence.fetch_study_macro("KOSPI", today)
+    assert complete.record is not None and complete.record.result_state == "complete"
+
+    def unavailable(*_args):
+        raise requests.ReadTimeout("source unavailable")
+
+    monkeypatch.setattr(global_evidence, "_bok_rate", unavailable)
+    monkeypatch.setattr(global_evidence, "_bis", unavailable)
+    partial = global_evidence.fetch_study_macro("KOSPI", today)
+    assert partial.record is not None and partial.record.result_state == "partial"
+    assert partial.rows[0].local_evidence[0] == {
+        "label": "当地CPI同比", "value": 3.3, "as_of": "2026-10",
+        "source_url": global_evidence.BIS_CPI, "source": "BIS历史缓存",
+    }
+    assert partial.rows[0].local_evidence[-1] == {
+        "label": "政策利率", "value": 3.25, "as_of": "2026-11-26",
+        "source_url": global_evidence.BOK, "source": "韩国央行历史缓存",
+    }

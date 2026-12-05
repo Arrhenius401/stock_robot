@@ -41,8 +41,9 @@ export async function openIndex(codes) {
   const seq = ++reqSeq;
   const prevView = store.currentView;  // 记录原视图：422 校验失败时回退
   switchView("index");
-  const symbols = String(codes || "").trim().split(/\s+/).filter(Boolean);
-  if (!symbols.length) return;
+  const query = String(codes || "").trim();
+  if (!query) return;
+  const symbols = /[\s,，]/.test(query) ? query : [query];
   const box = content();
   box.innerHTML = "";
   box.appendChild(skeleton());

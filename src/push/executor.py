@@ -132,7 +132,7 @@ class PushExecutor:
                     channel: str, backend) -> None:
         if entry is None and ":" in symbol:
             raise ValueError(f"指数 {symbol} 不在已验证目录中，请先刷新目录")
-        if entry is not None and entry.market not in ("a-shares", "hk", "us"):
+        if entry is not None and not entry.supported:
             raise ValueError(f"指数 {entry.symbol} 的市场尚未核验，暂不可分析")
         # style 优先级：显式 index_style > 映射条目 > 海外默认 overseas > broad
         if explicit_style is not None:

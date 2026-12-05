@@ -30,6 +30,7 @@ from data.schemas import (
     CapitalFlowData,
     DataCollectionRecord,
     FinancialData,
+    IndexClosePriceData,
     IndexPriceData,
     IndexValuationData,
     IndustryData,
@@ -416,6 +417,10 @@ class AkShareAdapter(DataSource):
             self._collection_diagnostics.record = current.model_copy(update={"error_message": message})
 
     def supports(self, market: str, data_type: str) -> bool:
+        from data.global_index import GLOBAL_INDEX_MARKETS
+
+        if market in GLOBAL_INDEX_MARKETS:
+            return data_type == "index_price"
         if market == "a-shares" and data_type in (
             "price", "financial", "valuation", "industry", "news"
         ):
@@ -460,13 +465,59 @@ class AkShareAdapter(DataSource):
                 news="东方财富关键词新闻检索",
             )
         if data_type == "index_price":
+            from data.global_index import GLOBAL_INDEX_MARKETS
+
+            market = kwargs.get("market")
+            if market in GLOBAL_INDEX_MARKETS:
+                return self._fetch_global_index_price(symbol, market), self.get_collection_error()
             return self._fetch_index_price(symbol, kwargs.get("index_style", "broad")), self.get_collection_error()
         if data_type == "index_valuation":
+            if kwargs.get("study_evidence"):
+                from index.global_evidence import fetch_study_valuation
+
+                result = fetch_study_valuation(symbol, datetime.now().astimezone().date())
+                return result.rows, result.record
             return self._fetch_index_valuation(symbol, refresh=bool(kwargs.get("refresh"))), self.get_collection_error()
         if data_type == "index_capital_flow":
             style = kwargs.get("index_style", "broad") if kwargs.get("market", "a-shares") == "a-shares" else "overseas"
             return self._fetch_capital_flow(symbol, style, kwargs.get("as_of")), self.get_collection_error()
         if data_type == "index_macro":
+            if kwargs.get("study_evidence"):
+                from index.global_evidence import fetch_study_macro
+
+                legacy = None
+                if symbol in {"000300", "SPX"}:
+                    scope = {**kwargs, "data_type": "index_macro"}
+                    if symbol == "SPX":
+                        legacy = start_network_request(lambda: AkShareAdapter()._fetch_us_index_macro(symbol), name="legacy-us-macro")
+                    else:
+                        legacy = start_network_request(lambda: AkShareAdapter()._fetch_index_macro(
+                            symbol, scope.get("index_style", "broad"), "a-shares"), name="legacy-cn-macro")
+                result = fetch_study_macro(symbol, datetime.now().astimezone().date())
+                if legacy is not None:
+                    try:
+                        background = legacy.result(timeout=3)
+                    except Exception as exc:
+                        logger.debug("既有指数宏观补充未取得 %s：%s", symbol, exc)
+                        background = []
+                    if background:
+                        if result.rows:
+                            source = "／".join(dict.fromkeys(filter(None, (
+                                result.record.source if result.record else "", background[0]._data_source,
+                            ))))
+                            result.rows[0] = background[0].model_copy(update={
+                                "local_evidence": result.rows[0].local_evidence,
+                                "notes": [*background[0].notes, *result.rows[0].notes],
+                            })
+                            result.rows[0]._data_source = source
+                        else:
+                            error = result.record
+                            background[0].notes.append("当地 CPI 与政策利率采集失败，展示既有宏观背景")
+                            return background, make_record(
+                                background[0]._data_source, "partial", diagnostic=error,
+                                error_kind="partial_source", error_message=background[0].notes[-1],
+                            )
+                return result.rows, result.record
             return self._fetch_index_macro(
                 symbol, kwargs.get("index_style", "broad"), kwargs.get("market", "a-shares"),
             ), self.get_collection_error()
@@ -1707,6 +1758,86 @@ class AkShareAdapter(DataSource):
     # ============================================================
     # 指数数据采集
     # ============================================================
+
+    def _fetch_global_index_price(self, symbol: str, market: str) -> list[IndexPriceData | IndexClosePriceData]:
+        from data.global_index import (
+            GLOBAL_EM_IDENTITIES,
+            GLOBAL_INDEX_MARKETS,
+            GLOBAL_LONG_PRICE_SOURCE,
+            GLOBAL_PRICE_SOURCE,
+            KOSPI_NAVER_SOURCE,
+            STOXX_PRICE_SOURCE,
+            attach_matching_ohlc,
+            fetch_naver_kospi_frame,
+            fetch_stoxx_daily_frame,
+            market_now,
+            normalize_global_prices,
+        )
+        from data.index_mapping import IndexMapping
+
+        entry = IndexMapping().lookup(symbol)
+        if entry is None or entry.market != market or not entry.supported:
+            return []
+        cutoff = GLOBAL_INDEX_MARKETS[market].latest_possible_close(market_now())
+        stoxx_job = start_network_request(fetch_stoxx_daily_frame, name="stoxx_sx5e_daily") if symbol == "SX5E" else None
+
+        def result_with_official_close(
+            rows: list[IndexPriceData | IndexClosePriceData], source: str,
+        ) -> list[IndexPriceData | IndexClosePriceData]:
+            if stoxx_job is not None:
+                try:
+                    official = normalize_global_prices(stoxx_job.result(timeout=8), symbol, cutoff, source=STOXX_PRICE_SOURCE)
+                    if len(official) >= 2 and (not rows or official[-1].trade_date >= rows[-1].trade_date):
+                        merged = attach_matching_ohlc(official, rows)
+                        supplement = f"／{source}（仅补收盘吻合交易日的开高低）" if any(isinstance(row, IndexPriceData) for row in merged) else ""
+                        name = STOXX_PRICE_SOURCE + supplement
+                        for row in merged:
+                            row._data_source = name
+                        self._collection_diagnostics.record = make_record(name, "complete")
+                        return merged
+                except Exception as exc:
+                    logger.debug("STOXX 官网日线不可用：%s", type(exc).__name__)
+            if rows:
+                self._collection_diagnostics.record = make_record(source, "complete")
+            return rows
+
+        identity = GLOBAL_EM_IDENTITIES.get(symbol)
+        if identity:
+            name, code = identity
+            try:
+                primary = start_network_request(lambda: ak.index_global_hist_em(symbol=name), name="em_global_index_daily")
+                frame: Any = primary.result(timeout=5)
+                if not frame.empty and set(frame["代码"].astype(str)) == {code}:
+                    frame = frame.rename(columns={"日期": "date", "今开": "open", "最高": "high",
+                                                  "最低": "low", "最新价": "close"})
+                    rows = normalize_global_prices(frame, symbol, cutoff, source=GLOBAL_LONG_PRICE_SOURCE)
+                    if len(rows) >= 2:
+                        return result_with_official_close(rows, GLOBAL_LONG_PRICE_SOURCE)
+            except Exception as exc:
+                logger.debug("东财长日线 %s 不可用，改取新浪日线：%s", symbol, type(exc).__name__)
+        if symbol == "KOSPI":
+            try:
+                request = start_network_request(fetch_naver_kospi_frame, name="naver_kospi_daily")
+                frame = request.result(timeout=8)
+                rows = normalize_global_prices(frame, symbol, cutoff, source=KOSPI_NAVER_SOURCE)
+                if len(rows) >= 2:
+                    self._collection_diagnostics.record = make_record(KOSPI_NAVER_SOURCE, "complete")
+                    return rows
+            except Exception as exc:
+                logger.debug("Naver 日线不可用，改取新浪 KOSPI 日线：%s", type(exc).__name__)
+        try:
+            request = start_network_request(
+                lambda: ak.index_global_hist_sina(symbol=entry.price_symbol), name="sina_global_index_daily",
+            )
+            frame: Any = request.result(timeout=10)
+            rows = normalize_global_prices(frame, symbol, cutoff)
+        except Exception as exc:
+            logger.warning("新浪全球指数历史 %s 不可用：%s", symbol, type(exc).__name__)
+            self._record_collection_error(GLOBAL_PRICE_SOURCE, exc)
+            return result_with_official_close([], GLOBAL_PRICE_SOURCE)
+        if not rows:
+            self._record_collection_error(GLOBAL_PRICE_SOURCE, ValueError("未取得有效的已收盘日线"))
+        return result_with_official_close(rows, GLOBAL_PRICE_SOURCE)
 
     @retry_on_network_error()
     def _fetch_index_price(self, symbol: str, index_style: str) -> list[IndexPriceData]:

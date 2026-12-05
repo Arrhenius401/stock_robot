@@ -492,7 +492,7 @@ def index(symbols, style, output, compare_only):
                     f"无法识别指数 {normalized}，请用 --style 指定类别 (broad/sector/overseas/strategy)")
             index_style, name, market = style, raw, "a-shares"
         else:
-            if entry.market not in ("a-shares", "hk", "us"):
+            if not entry.supported:
                 raise click.ClickException(f"指数 {entry.symbol} 的市场尚未核验，暂不可分析")
             index_style, name, market = entry.index_style, entry.name, entry.market
             normalized = entry.symbol

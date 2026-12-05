@@ -13,6 +13,7 @@ from data.akshare import AkShareAdapter
 from data.base import CollectionResult
 from data.collection_policies import index_policy_for
 from data.collection_state import make_record
+from data.global_index import GLOBAL_INDEX_MARKETS, GLOBAL_STUDY_SYMBOLS, market_now
 from data.schemas import (
     AnalysisTarget,
     CapitalFlowData,
@@ -167,7 +168,8 @@ class IndexDataCollector:
                 else:
                     result = CollectionResult(rows, official.record, official.errors)
             if target.market != "hk":
-                result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style)
+                scope = {"market": target.market} if target.market in GLOBAL_INDEX_MARKETS else {}
+                result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style, **scope)
             elif not result.rows and known in {"00001.00", "00014.00"} and official_code == known:
                 fallback = _fetch(target.symbol, data_type="index_price", index_style="overseas")
                 if fallback.rows:
@@ -175,6 +177,15 @@ class IndexDataCollector:
             price_result = record(ctx, "index_price", result)
             if price_result:
                 ctx.price_data = price_result
+                if target.market in GLOBAL_INDEX_MARKETS:
+                    cutoff = GLOBAL_INDEX_MARKETS[target.market].latest_possible_close(market_now())
+                    if max(row.trade_date for row in price_result) < cutoff:
+                        previous = ctx.collection_records["index_price"]
+                        note = "行情早于最近的常规工作日收盘，可能因当地休市或数据源延迟"
+                        ctx.collection_records["index_price"] = previous.model_copy(update={
+                            "result_state": "partial",
+                            "error_message": "；".join(filter(None, (previous.error_message, note))),
+                        })
 
         def _fetch_valuation(ctx: IndexAnalysisContext) -> None:
             if target.market == "hk":
@@ -184,7 +195,8 @@ class IndexDataCollector:
                 ctx.valuation_data = result.value
                 return
             val_result = record(ctx, "index_valuation", _fetch(
-                target.symbol, data_type="index_valuation"
+                target.symbol, data_type="index_valuation",
+                **({"study_evidence": True} if target.symbol in GLOBAL_STUDY_SYMBOLS - {"000300"} else {}),
             ))
             if val_result:
                 ctx.valuation_data = val_result[0]
@@ -203,9 +215,10 @@ class IndexDataCollector:
                 ctx.capital_flow = cf_result[0]
 
         def _fetch_macro(ctx: IndexAnalysisContext) -> None:
+            scope = {"study_evidence": True} if target.symbol in GLOBAL_STUDY_SYMBOLS else {}
             macro_result = record(ctx, "index_macro", _fetch(
                 target.symbol, data_type="index_macro",
-                index_style=target.index_style, market=target.market,
+                index_style=target.index_style, market=target.market, **scope,
             ))
             if macro_result:
                 ctx.macro = macro_result[0]
@@ -222,9 +235,9 @@ class IndexDataCollector:
                     for title in news.headlines[:10]
                 ]
 
-        # 所有类别都采集行情和估值
         steps.append(("index_price", INDEX_COLLECT_LABELS["index_price"], _fetch_price))
         steps.append(("index_valuation", INDEX_COLLECT_LABELS["index_valuation"], _fetch_valuation))
+
 
         # 按类别采集资金流向
         if profile.capital_kind == "margin_background":
@@ -257,7 +270,7 @@ class IndexDataCollector:
             steps.append(("index_macro", INDEX_COLLECT_LABELS["index_macro"], _fetch_hk_context))
 
         # 按类别采集宏观数据
-        if profile.macro_kind in {"cn", "us"}:
+        if profile.macro_kind in {"cn", "us", "study"}:
             steps.append(("index_macro", INDEX_COLLECT_LABELS["index_macro"], _fetch_macro))
         elif target.market != "hk" and target.index_style == "sector":
             ctx.macro = MacroContext(symbol=target.symbol, fetch_date=datetime.now().astimezone().date())

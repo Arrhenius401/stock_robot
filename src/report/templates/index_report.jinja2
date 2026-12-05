@@ -49,7 +49,11 @@
 
 ### 技术状态
 
-{{ section_technical.summary or "行情数据不可用，暂不判断技术状态。" }}
+{% if section_technical.summary %}
+{{ section_technical.summary }}
+{% elif section_technical.status == "unavailable" %}
+行情数据不可用，暂不判断技术状态。
+{% endif %}
 {{ rows(section_technical) }}
 
 {% if section_strategy %}

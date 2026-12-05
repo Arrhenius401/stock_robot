@@ -1,7 +1,8 @@
 from datetime import date
 
 from data.base import CollectionResult
-from data.schemas import IndexPriceData
+from data.collection_state import make_record
+from data.schemas import IndexClosePriceData, IndexPriceData
 from index.request_cache import IndexRequestCache
 
 
@@ -136,3 +137,76 @@ def test_strategy_financial_refresh_failure_keeps_previous_cache(tmp_path, monke
     provider.refresh_cache = False
     assert provider._cached_report('RPT_DMSK_FN_CASHFLOW', ['600000'], today)[0] == rows
     assert len(calls) == 2
+
+
+def test_global_close_only_cache_keeps_row_type_and_source_on_failed_refresh(tmp_path):
+    cache = IndexRequestCache(tmp_path / "index.db")
+    row = IndexClosePriceData(symbol="N225", trade_date=date(2026, 12, 3), close=100)
+
+    class Adapter:
+        result = CollectionResult([row], make_record("新浪全球指数历史", "complete"))
+
+        def fetch_result(self, *_args, **_kwargs):
+            return self.result
+
+    adapter = Adapter()
+    cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
+    cached = cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
+    assert cached.rows == [row]
+    assert cached.record is not None and cached.record.source == "新浪全球指数历史"
+    adapter.result = CollectionResult([])
+    stale = cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas", refresh=True)
+    assert stale.rows == [row]
+    assert stale.record is not None and stale.record.cache_status == "stale"
+    repeated = cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
+    assert repeated.rows == [row]
+    assert repeated.record is not None and repeated.record.cache_status == "stale"
+
+
+def test_global_history_cache_preserves_the_long_series_on_source_fallback(tmp_path):
+    cache = IndexRequestCache(tmp_path / "index.db")
+    old = IndexClosePriceData(symbol="N225", trade_date=date(2021, 10, 1), close=100)
+    common = [IndexClosePriceData(symbol="N225", trade_date=date(2026, 11, d), close=190)
+              for d in (24, 25, 26, 27, 30)]
+    latest = IndexClosePriceData(symbol="N225", trade_date=date(2026, 12, 3), close=200)
+
+    class Adapter:
+        rows = [old, *common]
+
+        def fetch_result(self, *_args, **_kwargs):
+            return CollectionResult(self.rows, make_record("指数数据源", "complete"))
+
+    adapter = Adapter()
+    cache.fetch_cached(adapter, "N225", "index_price", market="jp", index_style="overseas")
+    adapter.rows = [*common, latest]
+    merged = cache.fetch_cached(adapter, "N225", "index_price", refresh=True, market="jp", index_style="overseas")
+    assert [r.trade_date for r in merged.rows] == [old.trade_date, *(r.trade_date for r in common), latest.trade_date]
+    assert merged.record is not None
+
+
+def test_stoxx_short_fallback_keeps_verified_compiler_history_and_original_cutoff(tmp_path):
+    from data.global_index import STOXX_PRICE_SOURCE
+
+    cache = IndexRequestCache(tmp_path / "index.db")
+    official = [
+        IndexClosePriceData(symbol="SX5E", trade_date=date(2021, 12, 3), close=4080.15),
+        IndexClosePriceData(symbol="SX5E", trade_date=date(2026, 12, 1), close=6137.36),
+    ]
+
+    class Adapter:
+        result = CollectionResult(official, make_record(STOXX_PRICE_SOURCE, "complete"))
+
+        def fetch_result(self, *_args, **_kwargs):
+            return self.result
+
+    adapter = Adapter()
+    cache.fetch_cached(adapter, "SX5E", "index_price", market="eurozone", index_style="overseas")
+    adapter.result = CollectionResult(
+        [official[-1].model_copy(update={"close": 6138.94})],
+        make_record("新浪全球指数历史", "complete"),
+    )
+    stale = cache.fetch_cached(adapter, "SX5E", "index_price", refresh=True, market="eurozone", index_style="overseas")
+    assert stale.rows == official
+    assert stale.record is not None and stale.record.cache_status == "stale"
+    assert stale.record.source == STOXX_PRICE_SOURCE
+    assert cache.fetch_cached(adapter, "SX5E", "index_price", market="eurozone", index_style="overseas").rows == official

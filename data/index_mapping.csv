@@ -48,3 +48,7 @@ H30269,中证红利低波动,strategy,a-shares,csi,dividend_low_volatility,中�
 930740,沪深300红利低波动,strategy,a-shares,csi,dividend_low_volatility,沪深300红利低波动指数|300红利低波|红利300,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/930740factsheet.pdf,930740,000300
 980092,国证自由现金流,strategy,a-shares,cni,free_cash_flow,国证自由现金流指数,https://www.cnindex.com.cn/html2pdf/preview/jj_980092.pdf,980092,000300
 932365,中证全指自由现金流,strategy,a-shares,csi,free_cash_flow,中证全指自由现金流指数|中证现金流,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/932365factsheet.pdf,932365,000300
+N225,日经225,overseas,jp,sina_global,,日经225指数|日经指数|Nikkei 225|NKY,https://indexes.nikkei.co.jp/en/nkave/index/profile?idx=nk225,日经225指数,
+KOSPI,韩国KOSPI,overseas,kr,sina_global,,韩国综合指数|韩国KOSPI指数|首尔综合指数|KS11,,首尔综合指数,
+FTSE,富时100,overseas,uk,sina_global,,英国富时100|英国富时100指数|富时100指数|FTSE 100|UKX,https://www.lseg.com/en/ftse-russell/indices/ftse-100,英国富时100指数,
+SX5E,欧元区斯托克50,overseas,eurozone,sina_global,,欧洲斯托克50|欧洲斯托克50指数|欧元区斯托克50指数|EURO STOXX 50,https://stoxx.com/index/sx5e/,欧洲Stoxx50指数,

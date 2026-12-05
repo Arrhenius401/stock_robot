@@ -125,7 +125,7 @@ def test_collect_us_routes_local_macro_and_market_news(mocker):
 
     def fetch(_symbol, *, data_type, **kwargs):
         if data_type == "index_macro":
-            assert kwargs == {"index_style": "overseas", "market": "us"}
+            assert kwargs == {"index_style": "overseas", "market": "us", "study_evidence": True}
             return CollectionResult([macro], make_record("美国宏观", "complete"))
         if data_type == "index_sentiment":
             assert kwargs == {"market": "us", "name": "标普500"}

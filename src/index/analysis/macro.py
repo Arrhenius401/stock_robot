@@ -3,6 +3,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from analysis.base import AnalysisModule
+from data.global_index import GLOBAL_STUDY_SYMBOLS
 from data.schemas import AnalysisResult, IndexAnalysisContext
 from data.us_cpi import CPI_MAX_AGE_DAYS, cpi_freshness_day
 from utils.numbers import is_finite_number
@@ -15,6 +16,24 @@ class MacroAnalyzer(AnalysisModule):
 
     def analyze(self, context: IndexAnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        if context.target.symbol in GLOBAL_STUDY_SYMBOLS and context.macro and context.macro.local_evidence:
+            observations = context.macro.local_evidence
+            collection = context.collection_records.get("index_macro")
+            background = {}
+            if context.target.market == "us":
+                background = self._analyze_us(context).metrics
+            elif context.target.market == "a-shares":
+                background = self.analyze(context.model_copy(update={
+                    "macro": context.macro.model_copy(update={"local_evidence": []}),
+                })).metrics
+            return AnalysisResult(
+                dimension=self.dimension, status="ok" if len(observations) == 2 and not (
+                    collection and collection.result_state == "partial"
+                ) else "partial", summary="",
+                metrics={**background, "local_evidence": observations, "notes": context.macro.notes,
+                         "indicator_dates": {**background.get("indicator_dates", {}),
+                                             **{str(item["label"]): str(item["as_of"]) for item in observations}}},
+            )
         if context.target.market == "hk":
             macro = context.macro
             if macro is None:

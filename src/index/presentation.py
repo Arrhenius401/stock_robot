@@ -60,7 +60,7 @@ def _valuation_source_names(*urls: str | None, fallback: str) -> str:
 def build_quality(
     ctx: IndexAnalysisContext, sections: dict[str, dict], profile: IndexProfile | None = None,
 ) -> dict:
-    profile = profile or profile_for(ctx.target.market, ctx.target.index_style)
+    profile = profile or profile_for(ctx.target.market, ctx.target.index_style, symbol=ctx.target.symbol)
     applicable_sections = profile.quality_sections
     dimensions = []
     definitions = [("technical", "行情与技术", "index_price"), ("valuation", "估值", "index_valuation"),
@@ -77,7 +77,9 @@ def build_quality(
         status = {"ok": "ok", "partial": "partial"}.get(str(section.get("status")), "unavailable") if applicable else "not_applicable"
         # 采集状态和分析状态共同决定覆盖，旧值可分析不等于本次采集完整。
         if applicable and record:
-            if record.result_state == "not_applicable":
+            if ctx.target.symbol == "KOSPI" and key == "valuation" and record.error_kind == "not_supported":
+                status = "not_collected"
+            elif record.result_state == "not_applicable":
                 status = "not_applicable"
             elif record.result_state in {"failed", "empty"} and record.cache_status != "stale":
                 status = "unavailable"
@@ -102,7 +104,9 @@ def build_quality(
             if val.pe_as_of:
                 cutoff_parts.append(f"{val.pe_as_of}（PE）")
             if snapshot_date:
-                label = "日频快照" if val.pe_snapshot_basis == "申万指数日报" else "月末快照"
+                label = "PE 快照" if val.external_evidence else (
+                    "日频快照" if val.pe_snapshot_basis == "申万指数日报" else "月末快照"
+                )
                 cutoff_parts.append(f"{snapshot_date}（{label}）")
             if val.pb_as_of:
                 cutoff_parts.append(f"{val.pb_as_of}（PB）")
@@ -171,6 +175,32 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
     val = ctx.valuation_data
     if val is None:
         return []
+    if val.external_evidence:
+        rows = []
+        for key, label, value, unit in (
+            ("pe", "PE（快照）", val.pe_snapshot, ""), ("pb", "PB（快照）", val.pb, ""),
+            ("dy", "股息率", val.dividend_yield, "%"),
+        ):
+            evidence = val.external_evidence.get(key)
+            if value is not None and evidence:
+                rows.append({"label": label, "value": f"{value:.2f}{unit}",
+                             "note": f"{evidence['as_of']} · {evidence['basis']} · {evidence['source_url']}"})
+                if "percentile" in evidence:
+                    rows.append({
+                        "label": f"{label.split('（')[0]}历史分位",
+                        "value": f"{evidence['percentile']}%",
+                        "note": (f"五年窗口内 {evidence['sample_count']} 个交易日 · "
+                                 f"{evidence['sample_start']} 至 {evidence['sample_end']} · "
+                                 f"历史完整月 {evidence['history_months']}/60 · {evidence['basis']}"),
+                    })
+        if include_monthly and val.monthly_valuation_source:
+            for label, series in (("PE", val.monthly_pe), ("PB", val.monthly_pb)):
+                if series:
+                    days = sorted(series)
+                    values = " · ".join(f"{day:%Y-%m} {series[day]:.2f}" for day in days[-6:])
+                    note = f"{days[0]:%Y-%m} 至 {days[-1]:%Y-%m} · {len(days)} 个已取得的月末样本 · {val.monthly_valuation_source}"
+                    rows.append({"label": f"{label}月末历史", "value": values, "note": note})
+        return rows
     rows = []
     if val.pe_ttm is not None and is_finite_number(val.pe_ttm):
         rows.append({"label": "PE（TTM）", "value": f"{val.pe_ttm:.2f}",

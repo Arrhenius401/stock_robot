@@ -65,7 +65,11 @@ class IndexPolicy(_Policy):
     def classify(self, symbol: str, rows: list[Any], diagnostic: DataCollectionRecord | None,
                  previous_rows: list[Any] | None, now: datetime) -> ResultState:
         if not rows:
-            return "failed"
+            return "not_applicable" if diagnostic and diagnostic.result_state == "not_applicable" else "failed"
+        if self.kind == "index_macro" and getattr(rows[0], "local_evidence", None):
+            return "complete" if len(rows[0].local_evidence) == 2 and not (
+                diagnostic and diagnostic.result_state == "partial"
+            ) else "partial"
         if self.kind == "index_sentiment":
             if any(title.strip() for title in getattr(rows[0], "headlines", []) if isinstance(title, str)):
                 return "partial" if diagnostic and diagnostic.error_kind else "complete"

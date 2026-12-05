@@ -24,6 +24,19 @@ class IndexValuationAnalyzer(AnalysisModule):
             return AnalysisResult(dimension=self.dimension, status="unavailable",
                                   summary=reason or "估值数据不可用", metrics={})
 
+        if val.external_evidence:
+            metrics = {key: value for key, value in (
+                ("pe_snapshot", val.pe_snapshot), ("pb", val.pb), ("dividend_yield", val.dividend_yield),
+                ("pe_percentile", val.pe_percentile), ("pb_percentile", val.pb_percentile),
+            ) if value is not None}
+            full_history = all(val.external_evidence.get(key, {}).get("history_months") == "60" for key in ("pe", "pb"))
+            notes = list(val.valuation_notes)
+            if not full_history:
+                notes.append("同口径五年历史覆盖不足，分位仅在达到样本门槛时展示")
+            return AnalysisResult(dimension=self.dimension, status="ok" if full_history and not notes else "partial", summary="", metrics={
+                **metrics, "external_evidence": val.external_evidence,
+                "valuation_notes": notes,
+            })
         if context.target.index_style == "strategy" or val.pe_snapshot is not None or val.valuation_notes or val.pb_basis == "申万指数日报":
             return self._analyze_strategy(val, extra=context.extra_analysis_enabled)
 
