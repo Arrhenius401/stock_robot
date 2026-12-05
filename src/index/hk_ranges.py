@@ -17,6 +17,26 @@ from utils.config import Config
 
 logger = logging.getLogger(__name__)
 
+# 日报与官方历史接口对相同收益版本使用两种英文写法。
+_REPORT_NAMES = {
+    f"{code}.{suffix}": (f"Hang Seng Index - {sector} {history_version}",
+                         f"Hang Seng Index - {sector} ({report_version})")
+    for suffix, sector in (("01", "Finance"), ("02", "Utilities"), ("03", "Properties"), ("04", "Commerce & Industry"))
+    for code, history_version, report_version in (
+        ("10068", "Total Return Index", "Gross Total Return Index"),
+        ("20068", "Net Total Return Index", "Net Total Return Index"),
+    )
+}
+_REPORT_NAMES.update({
+    "12083.00": ("Hang Seng TECH Index (Gross Total Return Index)", "Hang Seng TECH Index Total Return Index"),
+    "22083.00": ("Hang Seng TECH Index (Net Total Return Index)", "Hang Seng TECH Index Net Total Return Index"),
+})
+
+
+def report_name(code: str, official_name: str) -> str:
+    names = _REPORT_NAMES.get(code)
+    return names[1] if names and names[0] == official_name else official_name
+
 
 def read_ranges(content: bytes, day: date) -> list[tuple]:
     table = pd.read_excel(BytesIO(content), header=1)
@@ -68,7 +88,7 @@ def supplement_ranges(code: str, rows: list[IndexClosePriceData]) -> list[IndexC
         items = json.loads(raw)["data"]
         if len(items) != 1 or items[0]["indexCode"] != code:
             return rows
-        name = items[0]["indexName"]
+        name = report_name(code, items[0]["indexName"])
         conn = _connect(folder)
         try:
             day = rows[-1].trade_date
