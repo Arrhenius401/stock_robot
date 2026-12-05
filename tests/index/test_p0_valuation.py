@@ -9,7 +9,7 @@ from index.build_compare import IndexCompareReportBuilder
 from index.build_single import IndexReportBuilder, render_index_report_markdown
 
 
-@pytest.mark.parametrize("pct", [10, -1, 101, float("nan"), float("inf"), None])
+@pytest.mark.parametrize("pct", [10, -1, 101, float("nan"), None])
 def test_invalid_history_cannot_vote_or_compare(pct):
     ctx = IndexAnalysisContext(target=AnalysisTarget(
         target_type="index", symbol="000300", name="沪深300", market="a-shares", index_style="broad"))

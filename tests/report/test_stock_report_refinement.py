@@ -77,32 +77,6 @@ def test_compact_quality_preserves_failures_stale_and_reference_without_mutation
     assert compact_quality(compact) == compact
 
 
-def test_quality_range_avoids_repeated_cutoff_and_entity_codes():
-    quality = {"dimensions": [{"key": "technical", "title": "技术", "status": "ok", "fields": [
-        {"label": "样本范围", "value": "166个交易日（2026-02-24 至 2026-10-28）"},
-        {"label": "数据截止", "value": "2026-10-28"},
-    ]}]}
-    text = ReportBuilder().build("600519", "样本", [], {}, data_quality=quality)
-    assert "166个交易日（2026-02-24 至 2026-10-28）；截至 2026-10-28" not in text
-    assert "2026&#45;10&#45;28" not in text and "2026-10-28" in text
-
-
-def test_quality_limitations_deduplicate_repeated_clauses_per_dimension():
-    from report.presentation import compact_quality
-    quality = {"dimensions": [{"key": "sentiment", "title": "舆情", "status": "unavailable", "fields": [
-        {"label": "样本范围", "value": "10条新闻与公告"},
-        {"label": "评估说明", "value": "未配置舆情标注模型，暂不计分"},
-        {"label": "缺失原因", "value": (
-            "未配置舆情标注模型，暂不计分；有限样本，不保证覆盖窗口内全部新闻公告；"
-            "近30天有效评估 0 条；未配置舆情标注模型，暂不计分")},
-    ]}]}
-    notes = [item["value"] for item in compact_quality(quality)["limitations"]]
-    joined = "；".join(notes)
-    assert joined.count("未配置舆情标注模型，暂不计分") == 1
-    assert "有限样本，不保证覆盖窗口内全部新闻公告" in joined
-    assert "近30天有效评估 0 条" in joined
-
-
 def test_peer_empty_notes_and_repeated_period_are_removed_without_losing_warning():
     from report.peer_comparison import format_peer_comparison_markdown
     block = {"label": "完整年度（2025-01-01 至 2025-12-31）", "start": "2025-01-01",

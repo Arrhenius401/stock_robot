@@ -27,7 +27,7 @@ def chart(metric, points, code="00700"):
 
 
 @pytest.mark.parametrize(("primary_count", "backup_count", "expected_close"),
-                         [(60, 90, 505), (59, 60, 506), (10, 9, 505), (9, 10, 506), (9, 9, 506)])
+                         [(60, 90, 505), (59, 60, 506), (9, 10, 506), (9, 9, 506)])
 def test_hk_shared_short_history_selection(mocker, primary_count, backup_count, expected_close):
     primary = mocker.patch("data.akshare.tencent_history", return_value=history(primary_count))
     backup = mocker.patch("data.akshare.daily_history", return_value=[

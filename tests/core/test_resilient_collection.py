@@ -101,7 +101,11 @@ def test_migrated_capability_uses_fetch_result_only(tmp_path):
 
 
 @pytest.mark.parametrize(("kind", "market"), [
-    ("financial", "a-shares"), ("financial", "hk"), ("price", "a-shares"), ("price", "hk"), ("news", "a-shares")])
+     ("financial", "a-shares"),
+     ("price", "a-shares"),
+     ("price", "hk"),
+     ("news", "a-shares"),
+ ])
 def test_partial_retries_after_30_minutes_and_keeps_independent_complete_reference(tmp_path, mocker, kind, market):
     clock = mocker.patch("data.cache.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, kind, market)

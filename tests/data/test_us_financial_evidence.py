@@ -8,7 +8,7 @@ from data.us_stock import us_financials
 from tests.data.test_us_stock import _statement_frames
 
 
-@pytest.mark.parametrize("problem", ["", "currency", "accounting", "missing", "start_missing"])
+@pytest.mark.parametrize("problem", ["", "currency", "missing", "start_missing"])
 def test_us_cashflow_positions_and_net_margin(mocker, problem):
     frames = _statement_frames()
     periods = sorted(frames["综合损益表"])

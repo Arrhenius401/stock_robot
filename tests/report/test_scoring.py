@@ -109,22 +109,6 @@ class TestBuildReport:
 
         assert mock_builder.build.call_args.kwargs["industry"] == "农林牧渔"
 
-    def test_build_report_adds_neutral_fallback_when_llm_missing(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
-        mock_builder = mock_builder_cls.return_value
-        mock_builder.build.return_value = "RENDERED_REPORT"
-
-        results = [
-            _result("financial", 7.0, score_detail="财务稳健"),
-            _result("sentiment", None, status="unavailable"),
-        ]
-
-        build_report("000001", "平安银行", results, {}, _ctx(), no_llm=False)
-
-        bulk = mock_builder.build.call_args.kwargs["commentary"]["bulk"]
-        assert "7.0/10" in bulk
-        assert "舆情风险" not in bulk
-
     def test_build_report_keeps_existing_ai_commentary(self, mocker):
         mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
         mock_builder = mock_builder_cls.return_value

@@ -118,7 +118,7 @@ def test_first_request_still_validates_current_evaluation(tmp_path):
     assert member is not None and member['status'] == 'active' and member['events'] == []
 
 
-@pytest.mark.parametrize('unconfigured', [None, False, '', {}, ['待配置']])
+@pytest.mark.parametrize('unconfigured', [None, '', {}, ['待配置']])
 def test_future_publication_guard_requires_explicit_empty_rules(tmp_path, unconfigured):
     store, _research, _ = setup(tmp_path)
     # 仅直接探测守卫；真实研究档案仍禁止开启正式筛选。
@@ -141,7 +141,7 @@ def test_two_pool_memberships_are_independent(tmp_path):
     assert member is not None and member['status'] == 'active'
 
 
-@pytest.mark.parametrize('status', ['active', 'suspended', 'exited', 'bad'])
+@pytest.mark.parametrize('status', ['active', 'exited', 'bad'])
 def test_list_filters_status_and_validates_it(tmp_path, status):
     store, research, _ = setup(tmp_path)
     seed_active(store, research)

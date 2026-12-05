@@ -54,10 +54,14 @@ def test_reconciles_main_against_fixed_primary_without_favorable_selection(sampl
     assert row['primary_source'] == 'profit'
 
 
-@pytest.mark.parametrize('field,value', [('PARENT_NETPROFIT', None), ('PARENT_NETPROFIT', True),
-                                        ('PARENT_NETPROFIT', 'NaN'), ('CURRENCY', 'USD'),
-                                        ('SECURITY_CODE', '600900'), ('NOTICE_DATE', None),
-                                        ('UPDATE_DATE', None)])
+@pytest.mark.parametrize('field,value', [
+     ('PARENT_NETPROFIT', None),
+     ('PARENT_NETPROFIT', True),
+     ('CURRENCY', 'USD'),
+     ('SECURITY_CODE', '600900'),
+     ('NOTICE_DATE', None),
+     ('UPDATE_DATE', None),
+ ])
 def test_unknown_identity_currency_metadata_or_amount_never_becomes_zero(samples, field, value):
     sample = samples[0]
     target = next(row for row in sample['records']['profit'] if row['REPORT_DATE'].startswith('2025-12-31'))

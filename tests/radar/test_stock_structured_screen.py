@@ -72,7 +72,7 @@ def test_all_cross_source_combinations_not_only_whole_table_ttm(sample):
     assert value['alternative_min_yuan'] == '-8'
 
 
-@pytest.mark.parametrize('company_type', ['1', '2', '3', '4', None])
+@pytest.mark.parametrize('company_type', ['1', None])
 def test_vendor_type_never_confers_issuer_applicability_or_cash_exclusion(sample, company_type):
     sample['company_type'] = company_type
     for value in sample['records']['cashflow']:

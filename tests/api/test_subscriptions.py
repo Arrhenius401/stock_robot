@@ -100,10 +100,13 @@ class TestSubscriptionsAPI:
         assert client.get("/api/v1/push/symbols", params={"q": "x", "limit": 21}).status_code == 422
 
     @pytest.mark.parametrize("override", [
-        {"name": "  "}, {"name": 123}, {"enabled": "false"},
-        {"symbols": "600519"}, {"symbols": {"symbol": "600519"}},
-        {"symbols": [123]}, {"symbols": [{"symbol": 600519}]},
-    ])
+         {"name": "  "},
+         {"name": 123},
+         {"enabled": "false"},
+         {"symbols": "600519"},
+         {"symbols": [123]},
+         {"symbols": [{"symbol": 600519}]},
+     ])
     def test_subscription_input_rejects_invalid_types(self, tmp_path, override):
         app, _ = _make_app(tmp_path)
         body = {"name": "a", "symbols": ["600519"], "time": "08:00", **override}

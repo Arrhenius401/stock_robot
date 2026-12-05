@@ -240,7 +240,7 @@ def test_index_news_old_cache_recovers_known_source_from_link(mocker, tmp_path):
     assert result.record is not None
     assert result.record.source == "财新要闻（缓存原始链接）"
 
-@pytest.mark.parametrize('symbol,provider', [('000016','csi'),('000905','csi'),('000852','csi'),('000688','csi'),('000001','csi'),('399001','cni'),('399673','cni')])
+@pytest.mark.parametrize('symbol,provider', [('000016','csi'), ('000905','csi'), ('000001','csi'), ('399001','cni'), ('399673','cni')])
 def test_existing_broad_indices_keep_verified_official_valuation(mocker,symbol,provider):
     from data.index_mapping import IndexMapping
     from data.schemas import IndexValuationData

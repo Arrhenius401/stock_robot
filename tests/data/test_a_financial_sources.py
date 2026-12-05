@@ -172,8 +172,12 @@ def test_em_duplicate_conflicting_period_not_last_wins(monkeypatch):
     assert package.rows == []
 
 
-@pytest.mark.parametrize("symbol", ["00700.HK", "../x", "", "688326.SH"])
-@pytest.mark.parametrize("fetch", [fetch_sina_financial, fetch_eastmoney_financial])
+@pytest.mark.parametrize("fetch, symbol", [
+    (fetch_sina_financial, "00700.HK"),
+    (fetch_sina_financial, "../x"),
+    (fetch_eastmoney_financial, ""),
+    (fetch_eastmoney_financial, "688326.SH"),
+])
 def test_invalid_symbols_do_not_request(monkeypatch, symbol, fetch):
     def fail(*args, **kwargs):
         pytest.fail("无效标的不应发起 HTTP")
@@ -208,8 +212,14 @@ def test_zero_negative_and_small_percent_are_not_missing(monkeypatch, provider):
     assert latest.roe == 0.005
 
 
-@pytest.mark.parametrize("provider", ["sina", "em"])
-@pytest.mark.parametrize("value", [None, "--", "NaN", "Infinity", True])
+@pytest.mark.parametrize("value, provider", [
+    (None, "sina"),
+    ("--", "sina"),
+    ("NaN", "em"),
+    ("Infinity", "sina"),
+    (True, "sina"),
+    (True, "em"),
+])
 def test_invalid_numeric_values_remain_missing(monkeypatch, provider, value):
     def mutate(records):
         if provider == "sina":

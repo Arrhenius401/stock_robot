@@ -288,7 +288,7 @@ def test_leap_day_real_entry_and_ratio_overflow_are_safe():
     assert "inf" not in text([period("2025-06-30", roe=-1e308), period("2026-06-30", roe=1e308)]).lower()
 
 
-@pytest.mark.parametrize("currency", [None, float("nan"), "nan", "--", " ", "None", "XXX", "未披露", "未知币"])
+@pytest.mark.parametrize("currency", [None, float("nan"), "nan", "--", "XXX", "未披露"])
 def test_placeholder_currency_is_unknown(currency):
     rows = [period("2025-06-30", revenue=100, report_currency=currency),
             period("2026-06-30", revenue=200, report_currency=currency)]

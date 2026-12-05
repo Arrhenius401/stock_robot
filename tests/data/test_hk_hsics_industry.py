@@ -60,7 +60,6 @@ def test_parse_pdf_text_keeps_first_occurrence_and_canonical_industry():
     [
         ("Financials 金融業", "Financials"),
         ("Telecommunicati ons 電訊業", "Telecommunications"),
-        ("Consumer Discretionary 非必需性消費", "Consumer Discretionary"),
         ("Properties & Construction 地產建築業", "Properties and Construction"),
     ],
 )

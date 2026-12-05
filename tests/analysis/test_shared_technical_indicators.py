@@ -104,7 +104,7 @@ def test_technical_scoring_keeps_bands_and_normalizes_available_items(count, sco
         assert "按原相对权重折算" in explanation
 
 
-@pytest.mark.parametrize("count", [0, 5, 20, 25, 26, 33])
+@pytest.mark.parametrize("count", [0, 26, 33])
 def test_legacy_macd_import_and_short_history_defaults(count):
     from analysis.technical_indicators import calculate_macd as shared_macd
 

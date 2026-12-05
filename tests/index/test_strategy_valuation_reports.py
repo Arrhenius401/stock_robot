@@ -98,8 +98,11 @@ def test_all_values_missing_keeps_official_reason():
     assert "官方单张估值字段为--" in result.summary
 
 
-@pytest.mark.parametrize("fails", [False, True])
-@pytest.mark.parametrize("etf", [False, True])
+@pytest.mark.parametrize("etf, fails", [
+    (False, False),
+    (False, True),
+    (True, True),
+])
 def test_strategy_collector_isolates_valuation_and_counts_progress(monkeypatch, fails, etf):
     from index.strategy_data import StrategyDataProvider
     price = IndexPriceData(symbol="980092",trade_date=date(2026,9,30),open=100,high=100,low=100,close=100,volume=0)

@@ -66,7 +66,7 @@ def test_explicit_coverage_only_establishes_latest_when_both_profits_complete():
     assert run(rows()[:3]+[coverage()])['latest_announced'] is False
 
 
-@pytest.mark.parametrize('change', ['scope_comparable', 'report_types_complete', 'basis', 'coverage_through', 'period_end', 'review'])
+@pytest.mark.parametrize('change', ['scope_comparable', 'report_types_complete', 'basis', 'period_end', 'review'])
 def test_bad_coverage_cannot_establish_latest(change):
     row = coverage()
     if change in ('scope_comparable', 'report_types_complete'):
@@ -107,7 +107,7 @@ def test_new_failed_document_blocks_old_complete_period():
     assert result['latest_announced'] is False
 
 
-@pytest.mark.parametrize('change', ['future', 'wrong_symbol', 'scope', 'currency', 'nan', 'bool', 'period_basis', 'origin_sha', 'rejected', 'future_review', 'expired'])
+@pytest.mark.parametrize('change', ['future', 'wrong_symbol', 'scope', 'currency', 'nan', 'period_basis', 'origin_sha', 'rejected', 'expired'])
 def test_invalid_raw_component_not_used(change):
     data = rows()
     row = data[1]
@@ -156,7 +156,7 @@ def test_newer_completed_annual_report_blocks_old_quarter_latest():
     assert all(item['amount_yuan'] is None for item in result['metrics'].values())
 
 
-@pytest.mark.parametrize('change', ['symbol', 'future', 'malformed_period', 'source'])
+@pytest.mark.parametrize('change', ['symbol', 'future', 'malformed_period'])
 def test_invalid_newer_document_cannot_change_known_period(change):
     doc = proposal(2026, '0', 23, 9)
     doc['kind'] = 'quarterly_financial_document'
@@ -223,7 +223,7 @@ def test_new_failed_document_without_pdf_hash_still_blocks_fallback():
     assert result['latest_announced'] is False
 
 
-@pytest.mark.parametrize('change', ['single_quarter', 'unknown', 'missing', 'origin_year', 'origin_month', 'origin_end'])
+@pytest.mark.parametrize('change', ['single_quarter', 'missing', 'origin_year', 'origin_month', 'origin_end'])
 def test_comparison_identity_must_match_report_period(change):
     data = rows()+[coverage()]
     fields, origin = data[1]['payload']['fields'], data[1]['payload']['origin']

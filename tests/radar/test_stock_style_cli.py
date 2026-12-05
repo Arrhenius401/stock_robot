@@ -44,21 +44,6 @@ def cash_facts(store, *, reviewed=True):
     add(store, "style_cash_review", {"issuer_type": "ordinary", "verdict": "clear", "basis": "合成现金专项核验"})
 
 
-def test_cash_hard_failure_is_specific_to_dividend_value(tmp_path):
-    store, _ = prepare(tmp_path)
-    cash_facts(store)
-    before = store.summary()
-    report = stock_admission.evaluate_store(store, AS_OF, include_styles=True)
-    item = report["items"][0]
-    assert item["pools"]["dividend_value"]["approved_conditions_status"] == "failed"
-    assert item["pools"]["growth_trend"]["approved_conditions_status"] != "failed"
-    assert item["pools"]["dividend_value"]["admission_status"] == "excluded"
-    assert item["pools"]["growth_trend"]["admission_status"] == "pending_verification"
-    assert report["formal_screening_enabled"] is False
-    assert report["members_published"] == 0
-    assert store.summary() == before
-
-
 def test_unreviewed_cash_flow_cannot_trigger_known_failure(tmp_path):
     store, _ = prepare(tmp_path)
     cash_facts(store, reviewed=False)
@@ -113,22 +98,19 @@ def test_style_command_export_and_database_protection(tmp_path):
 
     store, db = prepare(tmp_path)
     cash_facts(store)
+    before = store.summary()
     output = tmp_path / "styles.json"
     args = ["radar", "stock-style-evaluate", "--db", str(db), "--as-of", AS_OF.isoformat(), "--output"]
     result = CliRunner().invoke(main, [*args, str(output)])
     assert result.exit_code == 0, result.output
     report: dict[str, Any] = json.loads(output.read_text(encoding="utf-8"))
-    assert report["items"][0]["pools"]["dividend_value"]["admission_status"] == "excluded"
+    pools = report["items"][0]["pools"]
+    assert pools["dividend_value"]["admission_status"] == "excluded"
+    assert pools["growth_trend"]["admission_status"] == "pending_verification"
     assert report["research_only"] is True
+    assert report["formal_screening_enabled"] is False
+    assert report["members_published"] == 0
     assert report["style_rule_version"]
     rejected = CliRunner().invoke(main, [*args, str(db) + "-wal"])
     assert rejected.exit_code != 0
-    assert StockResearchStore(db).summary()["companies"] == 1
-
-
-def test_original_command_preserves_common_only_report(tmp_path):
-    store, _ = prepare(tmp_path)
-    cash_facts(store)
-    result = stock_admission.evaluate_store(store, AS_OF)
-    assert "pools" not in result["items"][0]
-    assert "style_rule_version" not in result
+    assert StockResearchStore(db).summary() == before

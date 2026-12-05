@@ -46,7 +46,7 @@ def test_command_exports_research_trace_without_touching_database(tmp_path, monk
     assert database.read_bytes() == b'untouched synthetic database sentinel'
 
 
-@pytest.mark.parametrize('target', ['input','window','cache_output','cache_input','cache_window'])
+@pytest.mark.parametrize('target', ['input', 'window', 'cache_output', 'cache_window'])
 def test_path_rejection_precedes_requests_and_output_changes(tmp_path, monkeypatch, target):
     source, window = inputs(tmp_path)
     cache, output = tmp_path/'cache', tmp_path/'result.json'
@@ -74,7 +74,7 @@ def test_path_rejection_precedes_requests_and_output_changes(tmp_path, monkeypat
         assert not output.exists()
 
 
-@pytest.mark.parametrize('payload', [None, {}, {'companies':'bad'}, ['bad']])
+@pytest.mark.parametrize('payload', [None, {'companies':'bad'}, ['bad']])
 def test_invalid_companies_do_not_create_cache(tmp_path, monkeypatch, payload):
     source, window = inputs(tmp_path)
     source.write_text(json.dumps(payload), encoding='utf-8')

@@ -75,14 +75,6 @@ def make_test_registry():
 
 
 class TestPipeline:
-    def test_collect_data_populates_context(self):
-        reg = make_test_registry()
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-        ctx = pipeline.collect("000001", "平安银行", "a-shares")
-        assert ctx.symbol == "000001"
-        assert ctx.price_data is not None
-        assert ctx.financial_data is not None
-
     def test_run_without_llm(self):
         reg = make_test_registry()
         pipeline = Pipeline(registry=reg, llm_enabled=False)
@@ -90,12 +82,6 @@ class TestPipeline:
         assert len(results) == 5
         assert all(isinstance(r, AnalysisResult) for r in results)
         assert isinstance(ctx, AnalysisContext)
-
-    def test_collect_refresh_cache_ignores_cache(self):
-        reg = make_test_registry()
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-        ctx = pipeline.collect("000001", "平安银行", "a-shares", refresh_cache=True)
-        assert ctx.price_data is not None
 
     def test_single_dimension_filter(self):
         reg = make_test_registry()

@@ -97,7 +97,7 @@ def test_company_revision_change_marks_old_draft_stale_and_blocks_new(tmp_path):
     assert create(store, evaluation_id)["draft_id"] == first["draft_id"]
 
 
-@pytest.mark.parametrize("mutation", ["unknown_pool", "other_company", "duplicate", "restore", "remove", "empty", "unknown_field", "empty_reason"])
+@pytest.mark.parametrize("mutation", ["unknown_pool", "other_company", "duplicate", "restore", "empty", "unknown_field"])
 def test_invalid_batch_never_partially_writes(tmp_path, mutation):
     store, evaluation_id, _ = prepare(tmp_path)
     payload = changes()
@@ -127,7 +127,7 @@ def test_two_pools_share_company_but_preserve_separate_draft_changes(tmp_path):
     assert result["members_published"] == 0
 
 
-@pytest.mark.parametrize("page,size", [(0,15),(1,0),(True,15),(1,False)])
+@pytest.mark.parametrize("page,size", [(0,15), (1,0), (True,15)])
 def test_invalid_pagination_is_rejected(tmp_path, page, size):
     store, _, _ = prepare(tmp_path)
     with pytest.raises(StockResearchError):

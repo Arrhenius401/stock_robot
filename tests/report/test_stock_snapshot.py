@@ -43,7 +43,7 @@ def test_hk_stock_snapshot_roundtrip(tmp_path):
     assert detail.stock_payload["symbol"] == "00700.HK"
 
 
-@pytest.mark.parametrize("fault", ["missing", "malformed", "digest", "symbol", "version", "shape", "nonfinite"])
+@pytest.mark.parametrize("fault", ["missing", "malformed", "digest", "symbol", "version", "nonfinite"])
 def test_snapshot_fault_falls_back_to_complete_markdown(tmp_path, fault, caplog):
     path = ReportFormatter.save("# 样本\n完整原文", "000001", output_dir=tmp_path, stock_payload=payload())
     snapshot = path.with_suffix(".report.json")

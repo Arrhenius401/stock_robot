@@ -228,8 +228,11 @@ def test_comparison_structural_ps_missing_is_not_degraded(mocker):
     assert any("未提供有效数值" in note for note in row.valuation_notes)
 
 
-@pytest.mark.parametrize("pb_long_unavailable", [False, True])
-@pytest.mark.parametrize("invalid_five", [False, True])
+@pytest.mark.parametrize("invalid_five, pb_long_unavailable", [
+    (False, False),
+    (False, True),
+    (True, True),
+])
 def test_non_00700_hk_gets_five_year_history(mocker, pb_long_unavailable, invalid_five):
     mocker.patch("data.akshare.stock_snapshot", return_value={
         "f57": "09988", "f86": 1767225600, "f164": 10, "f167": 2})
@@ -279,8 +282,11 @@ def isolate_capital_network(mocker, request):
         mocker.patch("data.hk_eastmoney.capital_fallback", return_value={})
 
 
-@pytest.mark.parametrize("five_fails", [False, True])
-@pytest.mark.parametrize("calendar_fails", [False, True])
+@pytest.mark.parametrize("calendar_fails, five_fails", [
+    (False, False),
+    (True, False),
+    (True, True),
+])
 def test_long_window_calendar_fallback_preserves_baidu_values(mocker, five_fails, calendar_fails):
     mocker.patch("data.akshare.stock_snapshot", return_value={
         "f57": "00700", "f86": 1767225600, "f164": 10, "f167": 2})

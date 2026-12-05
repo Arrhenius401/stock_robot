@@ -60,8 +60,13 @@ def test_rejects_path_overlap_before_requests_or_writes(tmp_path, monkeypatch, t
     assert not output.exists() or output == source
 
 
-@pytest.mark.parametrize('payload', [None, {}, [], {'companies':[]}, ['600900'], [{'symbol':'bad'}],
-    [{'symbol':'600900'}, {'symbol':'600900'}]])
+@pytest.mark.parametrize('payload', [
+     None,
+     {'companies':[]},
+     ['600900'],
+     [{'symbol':'bad'}],
+     [{'symbol':'600900'}, {'symbol':'600900'}],
+ ])
 def test_bad_companies_rejected_before_cache_creation(tmp_path, monkeypatch, payload):
     source, cache, output = arguments(tmp_path)
     source.write_text(json.dumps(payload), encoding='utf-8')
@@ -71,8 +76,10 @@ def test_bad_companies_rejected_before_cache_creation(tmp_path, monkeypatch, pay
     assert not cache.exists() and not output.exists()
 
 
-@pytest.mark.parametrize('extra', [('--as-of','2999-01-01'), ('--start-date','2026-10-16'),
-    ('--start-date','2026-02-30')])
+@pytest.mark.parametrize('extra', [
+    ('--start-date','2026-10-16'),
+    ('--start-date','2026-02-30'),
+])
 def test_bad_range_preflight_does_not_collect(tmp_path, monkeypatch, extra):
     source, cache, output = arguments(tmp_path)
     monkeypatch.setattr(stock_capital_history, 'collect_capital_history', lambda *a,**k:pytest.fail('不得采集'))

@@ -34,8 +34,11 @@ def test_archive_cash_completion_reuses_original_independent_interest(interest, 
     assert completion_cash_verdict(source, collection, evidence, cutoff, symbol, 'ordinary')['outcome'] == 'pending_verification'
 
 
-@pytest.mark.parametrize('invalid', [{'CURRENCY': 'USD'}, {'SECURITY_CODE': '000001'},
-                                   {'NOTICE_DATE': '2027-04-01'}, {'UPDATE_DATE': '2027-04-01'}])
+@pytest.mark.parametrize('invalid', [
+     {'CURRENCY': 'USD'},
+     {'SECURITY_CODE': '000001'},
+     {'UPDATE_DATE': '2027-04-01'},
+ ])
 def test_archive_completion_cannot_relabel_invalid_old_cash_values(invalid):
     cutoff, symbol = date(2026, 11, 7), '603087'
     source = {'status': 'current', 'symbol': symbol, 'as_of': cutoff.isoformat(),

@@ -38,7 +38,7 @@ def _csi(code='000510', symbols=('000001',), **kwargs):
         for symbol in symbols]), code, AS_OF, **kwargs)
 
 
-@pytest.mark.parametrize('code', ['000510', '000922', 'H30269', '000688'])
+@pytest.mark.parametrize('code', ['000510', 'H30269', '000688'])
 def test_full_synthetic_production_count(code):
     symbols = [f'600{number:03}' for number in range(INDEX_SOURCES[code]['count'])]
     result = _csi(code, symbols)

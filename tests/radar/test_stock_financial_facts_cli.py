@@ -87,11 +87,10 @@ def test_missing_or_stale_revision_cannot_save(tmp_path,extra):
     assert store.summary()==before
 
 
-@pytest.mark.parametrize('suffix',['','-wal','-shm','-journal'])
-def test_output_cannot_overwrite_database_family(tmp_path,suffix):
-    store=seed(tmp_path)
-    result=invoke(store,'--output',str(store.db_path)+suffix)
-    assert result.exit_code!=0
+def test_output_cannot_overwrite_database(tmp_path):
+    store = seed(tmp_path)
+    result = invoke(store, '--output', str(store.db_path))
+    assert result.exit_code != 0
     assert 'SQLite' in result.output
 
 

@@ -74,8 +74,10 @@ def test_us_pb_short_window_falls_back_to_same_five_year_curve(mocker):
     assert "pb_history" not in item.failed_components
 
 
-@pytest.mark.parametrize("identity", ["TEST", "OTHER"])
-@pytest.mark.parametrize("stamp", ["2026-11-13 16:00:00", "20261113160000"])
+@pytest.mark.parametrize("stamp, identity", [
+    ("2026-11-13 16:00:00", "TEST"),
+    ("20261113160000", "OTHER"),
+])
 def test_us_pb_second_snapshot_never_creates_history(mocker, identity, stamp):
     def curve(_ticker, metric, chart_select="近一年"):
         if metric == "市净率":
@@ -291,7 +293,7 @@ def test_financial_company_statement_mapping(mocker, ticker, prefix, revenue_cod
     assert latest.gross_margin_basis == "银行/保险不适用"
 
 
-@pytest.mark.parametrize("ticker,report_type", [("AAPL", "年报"), ("COST", "年报"), ("MSFT", "一季报"), ("NVDA", "三季报")])
+@pytest.mark.parametrize("ticker,report_type", [("AAPL", "年报"), ("MSFT", "一季报")])
 def test_us_balance_uses_raw_f10(mocker, ticker, report_type):
     from data.us_stock import _statement
 

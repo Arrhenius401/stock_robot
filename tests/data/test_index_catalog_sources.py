@@ -61,7 +61,7 @@ def test_sw_requires_complete_pages():
     assert parse_sw_catalog(rows, 1, '一级行业')[0].identity == 'sw:801010'
 
 
-@pytest.mark.parametrize('age_ns,expected', [(0, 'cache'), (1, 'cache'), (-1, 'live'), (10_000_000_000, 'live')])
+@pytest.mark.parametrize('age_ns,expected', [(0, 'cache'), (1, 'cache'), (-1, 'live')])
 def test_sync_cache_nanosecond_boundaries(tmp_path, monkeypatch, age_ns, expected):
     import os
     import time

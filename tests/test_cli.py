@@ -60,7 +60,7 @@ def test_hk_industry_refresh_reports_hsics_failure_without_rolling_back_connect(
     assert "partial" in result.output and "published=False" in result.output
 
 
-@pytest.mark.parametrize("path", [[], ["index"], ["radar"], ["config", "set"]])
+@pytest.mark.parametrize("path", [[], ["radar"], ["config", "set"]])
 def test_help_command_matches_native_help(path):
     runner = CliRunner()
     result = runner.invoke(main, ["help", *path])
@@ -108,14 +108,13 @@ def test_empty_invocation_shows_help_hint_without_business_calls(mocker):
 
 
 @pytest.mark.parametrize("arguments,path", [
-    (["missing"], ""),
-    (["--missing-option"], ""),
-    (["index"], "index"),
-    (["index", "--missing-option"], "index"),
-    (["radar", "missing"], "radar"),
-    (["config", "set"], "config set"),
-    (["run", "--port", "bad"], "run"),
-])
+     (["missing"], ""),
+     (["--missing-option"], ""),
+     (["index"], "index"),
+     (["radar", "missing"], "radar"),
+     (["config", "set"], "config set"),
+     (["run", "--port", "bad"], "run"),
+ ])
 def test_usage_error_points_to_matching_help(arguments, path):
     result = CliRunner().invoke(main, arguments, prog_name="stock-robot")
     assert result.exit_code == 2

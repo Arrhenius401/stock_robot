@@ -163,8 +163,12 @@ def test_partial_macro_records_data_coverage_without_discarding_valid_window():
     assert row["main"]["change"] is not None
 
 
-@pytest.mark.parametrize("source_status", ["stale", "unavailable"])
-@pytest.mark.parametrize("key", ["real_yield", "dollar", "china_reserves", "holdings"])
+@pytest.mark.parametrize("key, source_status", [
+    ("real_yield", "stale"),
+    ("dollar", "unavailable"),
+    ("china_reserves", "stale"),
+    ("holdings", "unavailable"),
+])
 def test_failed_macro_reference_is_not_used_in_windows(key, source_status):
     values = [100 + i * 0.1 for i in range(150)]
     reference = series(key, values, monthly=key == "china_reserves")
@@ -179,8 +183,11 @@ def test_failed_macro_reference_is_not_used_in_windows(key, source_status):
     assert item["error"] == "刷新失败"
 
 
-@pytest.mark.parametrize("source_status", ["stale", "unavailable"])
-@pytest.mark.parametrize("key", ["domestic", "international", "fx"])
+@pytest.mark.parametrize("key, source_status", [
+    ("domestic", "stale"),
+    ("international", "unavailable"),
+    ("fx", "unavailable"),
+])
 def test_failed_reference_is_not_used_in_fx_decomposition(key, source_status):
     values = {
         "domestic": series("domestic", [100 + i for i in range(70)], bars=True),

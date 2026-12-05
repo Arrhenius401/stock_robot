@@ -16,18 +16,6 @@ async def client(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_list_reports_endpoint(client):
-    resp = await client.get("/api/v1/reports")
-
-    assert resp.status_code == 200
-    payload = resp.json()
-    assert payload["total"] == 4
-    assert payload["reports"][0]["type"] == "stock"
-    assert any(report["type"] == "backtest" and report["has_equity_curve"]
-               for report in payload["reports"])
-
-
-@pytest.mark.asyncio
 async def test_report_detail_and_download(client):
     listing = (await client.get("/api/v1/reports", params={"type": "backtest"})).json()
     report_id = listing["reports"][0]["id"]

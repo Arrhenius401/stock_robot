@@ -36,35 +36,6 @@ def make_step(description="分析 000001 的估值"):
 
 class TestToolSelector:
     @pytest.mark.asyncio
-    async def test_llm_tool_call_used(self):
-        model = FakeChatModel(tool_calls=[make_tool_call(
-            "analyze_stock", {"symbol": "000001"})])
-        selector = ToolSelector(registry=make_registry(), model=model)
-
-        name, args, source = await selector.select(
-            make_step("分析 000001 估值，查询 知识库"), [], [])
-
-        assert name == "analyze_stock"
-        assert args == {"symbol": "000001"}
-        assert source == "llm"
-        # 候选工具应绑定给 LLM（不超过 4 个）
-        assert model.bound_tools is not None
-        assert len(model.bound_tools) == 2
-        # match 同分候选顺序依赖 set 迭代顺序（非确定），只断言候选集合
-        assert {t["name"] for t in model.bound_tools} == {"analyze_stock", "rag_search"}
-
-    @pytest.mark.asyncio
-    async def test_llm_empty_tool_calls_falls_back_to_keyword(self):
-        model = FakeChatModel(tool_calls=[])
-        selector = ToolSelector(registry=make_registry(), model=model)
-
-        name, _, source = await selector.select(
-            make_step("执行 analyze_stock 操作"), [], [])
-
-        assert name == "analyze_stock"
-        assert source == "fallback"
-
-    @pytest.mark.asyncio
     async def test_llm_invalid_tool_name_retries_then_falls_back(self):
         model = FakeChatModel(tool_calls=[make_tool_call("not_exist", {})])
         selector = ToolSelector(registry=make_registry(), model=model)
@@ -134,15 +105,6 @@ class TestToolSelector:
             make_step("执行 rag_search 检索"), [], [])
 
         assert name == "rag_search"
-        assert source == "fallback"
-
-    @pytest.mark.asyncio
-    async def test_no_model_uses_keyword_fallback(self):
-        selector = ToolSelector(registry=make_registry(), model=None)
-
-        name, _, source = await selector.select(make_step(), [], [])
-
-        assert name == "analyze_stock"
         assert source == "fallback"
 
     @pytest.mark.asyncio

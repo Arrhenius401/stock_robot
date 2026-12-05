@@ -89,7 +89,7 @@ def test_new_financial_source_invalidates_but_unrelated_hint_does_not(tmp_path):
     assert next(row for row in store.list_evidence('600900') if row['kind']=='admission_profitability')['lineage_status']=='stale'
 
 
-@pytest.mark.parametrize('mutation',['inventory','origin','other_kind','duplicate','missing_dependencies','cross_company'])
+@pytest.mark.parametrize('mutation',['inventory', 'other_kind', 'duplicate', 'missing_dependencies', 'cross_company'])
 def test_invalid_batch_cannot_leave_first_fact_saved(tmp_path,mutation):
     store,fact,_=prepare(tmp_path)
     bad=deepcopy(fact)

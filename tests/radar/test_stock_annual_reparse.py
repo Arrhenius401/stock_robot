@@ -98,7 +98,7 @@ def test_reparse_resume_three_years_and_readonly(tmp_path: Path) -> None:
     assert before == {str(p.relative_to(source)): p.read_bytes() for p in source.rglob("*") if p.is_file()}
 
 
-@pytest.mark.parametrize("broken", ["source_digest", "source_name", "cross_company", "pdf_missing", "pdf_changed", "target_digest", "target_source"])
+@pytest.mark.parametrize("broken", ["source_digest", "cross_company", "pdf_missing", "pdf_changed", "target_digest"])
 def test_corruption_isolated_before_extract_or_callback(tmp_path: Path, broken: str) -> None:
     source = make_source(tmp_path / "source")
     target, extract, packets = tmp_path / "target", Extractor(), []

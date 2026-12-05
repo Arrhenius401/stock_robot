@@ -54,7 +54,6 @@ class TestIndustryClassifier:
             ("000008", "机械设备", "轨交设备Ⅱ", "高端制造"),
             ("000016", "家用电器", "白色家电", "可选消费"),
             ("000021", "电子", "消费电子", "TMT科技"),
-            ("601398", "银行", "国有大型银行Ⅱ", "大金融"),
         ],
     )
     def test_official_snapshot_classification(self, classifier, symbol, level1, level2, style):

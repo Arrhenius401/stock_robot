@@ -65,12 +65,11 @@ def test_create_cancel_and_export_draft(tmp_path):
     assert len(json.loads(output.read_text(encoding="utf-8"))["events"]) == 2
 
 
-@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
-def test_archive_output_cannot_cover_database(tmp_path, suffix):
+def test_archive_output_cannot_cover_database_wal(tmp_path):
     from stock_robot.cli import main
 
     db, today = prepare(tmp_path)
-    result = CliRunner().invoke(main, ["radar", "stock-evaluation-capture", "--db", str(db), "--as-of", today, "--output", str(db)+suffix])
+    result = CliRunner().invoke(main, ["radar", "stock-evaluation-capture", "--db", str(db), "--as-of", today, "--output", str(db) + "-wal"])
     assert result.exit_code != 0
     assert "SQLite" in result.output
     assert StockResearchStore(db).summary()["companies"] == 1

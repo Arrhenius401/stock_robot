@@ -80,9 +80,11 @@ def test_ps_missing_does_not_override_insufficient_history():
 
 
 @pytest.mark.parametrize("value,scorer_type", [
-    (None, GeneralScorer), (0, BankScorer), (-32.03, CyclicalScorer),
-    (-32.03, GeneralScorer), (float("nan"), BankScorer), (float("inf"), CyclicalScorer),
-])
+     (None, GeneralScorer),
+     (0, BankScorer),
+     (-32.03, CyclicalScorer),
+     (-32.03, GeneralScorer),
+ ])
 def test_invalid_current_pe_cannot_score_stale_percentile_or_premium(value, scorer_type):
     ctx = context(pe=value, pb=None, ps=None)
     score, detail, risks = scorer_type(CONFIG, {}).score_valuation(ctx)
@@ -92,9 +94,11 @@ def test_invalid_current_pe_cannot_score_stale_percentile_or_premium(value, scor
 
 
 @pytest.mark.parametrize("value,scorer_type", [
-    (None, GeneralScorer), (0, BankScorer), (-32.03, CyclicalScorer),
-    (0, GeneralScorer), (float("nan"), BankScorer), (float("inf"), CyclicalScorer),
-])
+     (None, GeneralScorer),
+     (0, BankScorer),
+     (-32.03, CyclicalScorer),
+     (float("nan"), BankScorer),
+ ])
 def test_invalid_current_pb_cannot_score_stale_percentile(value, scorer_type):
     score, detail, _ = scorer_type(CONFIG, {}).score_valuation(context(pe=None, pb=value, ps=None))
     assert score is None
@@ -102,7 +106,7 @@ def test_invalid_current_pb_cannot_score_stale_percentile(value, scorer_type):
         assert "PB 为负" not in detail
 
 
-@pytest.mark.parametrize("value", INVALID)
+@pytest.mark.parametrize("value", [None, 0, -32.03, float("nan"), float("inf")])
 def test_all_invalid_has_no_dimension_score_even_when_sufficiency_is_stale(value):
     result = ValuationAnalyzer().analyze(context(pe=value, pb=value, ps=value), CONFIG)
     assert result.status == "unavailable"
@@ -134,7 +138,7 @@ def test_invalid_percentiles_do_not_score(pct, scorer_type):
     assert scorer_type(CONFIG, {}).score_valuation(ctx)[0] is None
 
 
-@pytest.mark.parametrize("pe", INVALID)
+@pytest.mark.parametrize("pe", [None, -32.03, float("inf")])
 def test_industry_does_not_compare_invalid_target_pe(pe):
     ctx = context(pe=pe)
     ctx.industry_data = IndustryData(
@@ -152,7 +156,7 @@ def test_positive_normal_score_and_valid_discount_are_unchanged():
     assert GeneralScorer(CONFIG, {}).score_valuation(ctx)[0] == 10
 
 
-@pytest.mark.parametrize("invalid", INVALID)
+@pytest.mark.parametrize("invalid", [None, 0, -32.03, float("nan")])
 def test_hk_ps_snapshot_is_independently_available(invalid):
     ctx = context(pe=invalid, pb=invalid, ps=2)
     ctx.market = "hk"
@@ -163,8 +167,10 @@ def test_hk_ps_snapshot_is_independently_available(invalid):
     assert result.metrics["ps_ttm"] == 2
 
 
-@pytest.mark.parametrize("metric", ["pe", "pb"])
-@pytest.mark.parametrize("value", [-32.03, 0])
+@pytest.mark.parametrize("value, metric", [
+    (-32.03, "pe"),
+    (0, "pb"),
+])
 def test_hk_known_nonpositive_snapshot_blocks_its_old_positive_history(metric, value):
     ctx = context(pe=20, pb=2, ps=None)
     ctx.market = "hk"

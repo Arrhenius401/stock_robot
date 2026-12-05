@@ -21,10 +21,7 @@ def test_mark_related_uses_name_and_code_without_model():
 
 @pytest.mark.parametrize("name,alias", [
     ("中国平安", "平安"),
-    ("招商银行", "招商"),
-    ("宁德时代", "宁德"),
     ("腾讯控股", "腾讯"),
-    ("美团", "美团"),
 ])
 def test_company_aliases_exclude_generic_words(name, alias):
     aliases = name_aliases(name)

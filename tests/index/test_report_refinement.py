@@ -48,8 +48,6 @@ import pytest
     ("partial", "live", "Shibor请求失败", "partial"),
     ("failed", "live", "官方源超时", "unavailable"),
     ("complete", "stale", "刷新失败", "partial"),
-    ("unknown", "live", "备用源降级", "partial"),
-    ("not_applicable", "unknown", "", "not_applicable"),
 ])
 def test_quality_merges_collection_diagnostics_with_analysis(result_state, cache_status, error, expected):
     from data.schemas import AnalysisResult, DataCollectionRecord

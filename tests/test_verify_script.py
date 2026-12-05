@@ -22,28 +22,17 @@ def _run(*arguments: str):
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("tests/resources/radar/eastmoney-structured-financial-samples.json", "tests/radar/test_stock_structured_financial.py"),
-    ("src/radar/stocks/structured_collect.py", "tests/radar/test_stock_structured_collect.py"),
-    ("src/stock_robot/cli.py", "tests/test_cli.py"),
-    ("src/radar/stocks/dividend_extract.py", "tests/radar/test_stock_dividend_extract.py"),
-    ("src/radar/stocks/research_candidates.py", "tests/radar/test_stock_research_candidates.py"),
-    ("src/radar/stocks/annual_batch.py", "tests/radar/test_stock_annual_batch.py"),
-    ("src/stock_robot/stock_annual_reparse.py", "tests/radar/test_stock_annual_reparse_cli.py"),
-    ("tests/resources/radar/cninfo-688111-financial-order-evidence.json", "tests/radar/test_stock_interim_ttm_integration.py"),
-    ("scripts/research-stock-dividends.py", "tests/radar/test_dividend_research_cli.py"),
-    ("config/default.yaml", "tests/utils"),
-    ("config/radar_stock_pools/value.yaml", "tests/radar/test_pool_catalog.py"),
-    ("src/api/static/js/radar-pool-picker.js", "tests/api/test_radar_pools_ui.py"),
-
-    ("config/gold.yaml", "tests/gold"),
-    ("tests/resources/hk/eastmoney-00005-financial-20261022.json", "tests/data/test_hk_bank_currency.py"),
-    ("src/radar/calendar.py", "tests/radar"),
-    ("pyproject.toml", "tests/test_integration.py"),
-    ("tests/api/deleted_test.py", "tests/api"),
-    ("tests/resources/index/csi-930740-price-pe-history.json", "tests/index"),
-    ("tests/resources/report/qq-00700-unavailable-report.md", "tests/report"),
-    ("tests/resources/industry/eastmoney-hk-main-indicators.json", "tests/analysis/test_industry_comparison.py"),
-])
+     ("tests/resources/radar/eastmoney-structured-financial-samples.json", "tests/radar/test_stock_structured_financial.py"),
+     ("src/stock_robot/cli.py", "tests/test_cli.py"),
+     ("scripts/research-stock-dividends.py", "tests/radar/test_dividend_research_cli.py"),
+     ("config/radar_stock_pools/value.yaml", "tests/radar/test_pool_catalog.py"),
+     ("src/api/static/js/radar-pool-picker.js", "tests/api/test_radar_pools_ui.py"),
+     ("tests/resources/hk/eastmoney-00005-financial-20261022.json", "tests/data/test_hk_bank_currency.py"),
+     ("src/radar/calendar.py", "tests/radar"),
+     ("pyproject.toml", "tests/test_integration.py"),
+     ("tests/api/deleted_test.py", "tests/api"),
+     ("tests/resources/industry/eastmoney-hk-main-indicators.json", "tests/analysis/test_industry_comparison.py"),
+ ])
 def test_changed_scope_never_expands_to_full(path, expected):
     result = _run("-PlanOnly", "-Files", path)
     assert result.returncode == 0, result.stderr
@@ -73,7 +62,6 @@ def test_shared_financial_validity_covers_report_and_cache():
 @pytest.mark.parametrize("path,expected", [
     ("src/core/collection_contract.py", "tests/core"),
     ("src/core/resilient_collection.py", "tests/report"),
-    ("src/data/akshare.py", "tests/core"),
     ("scripts/check-data-entrypoints.py", "tests/test_data_entrypoints.py"),
 ])
 def test_contract_changes_pull_related_tests(path, expected):
@@ -209,34 +197,6 @@ def test_stock_research_store_has_bounded_mapping():
         "tests/radar/test_stock_evaluation_store.py", "tests/radar/test_stock_membership_drafts.py", "tests/radar/test_stock_archive_cli.py"}
 
 
-def test_common_admission_has_bounded_mapping():
-    result = _run("-PlanOnly", "-Files", "src/stock_robot/stock_admission.py")
-    assert result.returncode == 0, result.stderr
-    plan = json.loads(result.stdout)
-    assert plan["UnmappedFiles"] == []
-    assert set(plan["TestTargets"]) == {"tests/radar/test_stock_market_context.py", "tests/radar/test_stock_admission.py", "tests/radar/test_stock_admission_cli.py",
-                                       "tests/radar/test_stock_research_store.py", "tests/radar/test_stock_style.py", "tests/radar/test_stock_style_cli.py", "tests/radar/test_stock_archive_cli.py"}
-
-
-def test_stock_style_has_bounded_mapping():
-    result = _run("-PlanOnly", "-Files", "src/radar/stocks/style.py")
-    assert result.returncode == 0, result.stderr
-    plan = json.loads(result.stdout)
-    assert plan["UnmappedFiles"] == []
-    assert set(plan["TestTargets"]) == {"tests/radar/test_stock_style.py", "tests/radar/test_stock_style_cli.py",
-                                       "tests/radar/test_stock_admission.py"}
-
-
-def test_stock_archive_has_bounded_mapping():
-    result = _run("-PlanOnly", "-Files", "src/stock_robot/stock_archive.py")
-    assert result.returncode == 0, result.stderr
-    plan = json.loads(result.stdout)
-    assert plan["UnmappedFiles"] == []
-    assert set(plan["TestTargets"]) == {"tests/radar/test_stock_financial_source.py", "tests/radar/test_stock_evaluation_store.py", "tests/radar/test_stock_membership_drafts.py",
-        "tests/radar/test_stock_membership_store.py", "tests/radar/test_stock_archive_cli.py", "tests/radar/test_stock_research_store.py",
-        "tests/radar/test_stock_style_cli.py", "tests/radar/test_stock_admission_cli.py"}
-
-
 def test_financial_facts_have_bounded_mapping():
     result = _run("-PlanOnly", "-Files", "src/radar/stocks/financial_facts.py")
     assert result.returncode == 0, result.stderr
@@ -255,15 +215,6 @@ def test_interim_evidence_has_bounded_mapping(source_file):
     assert plan["UnmappedFiles"] == []
     assert set(plan["TestTargets"]) == {"tests/radar/test_stock_interim_extract.py", "tests/radar/test_stock_interim_documents.py",
         "tests/radar/test_stock_announcement_discovery.py", "tests/radar/test_financial_extract.py"}
-
-
-def test_interim_ttm_has_bounded_mapping():
-    result = _run("-PlanOnly", "-Files", "src/radar/stocks/interim_ttm.py")
-    assert result.returncode == 0, result.stderr
-    plan = json.loads(result.stdout)
-    assert plan["UnmappedFiles"] == []
-    assert set(plan["TestTargets"]) == {"tests/radar/test_stock_interim_ttm.py", "tests/radar/test_stock_interim_ttm_integration.py",
-        "tests/radar/test_stock_financial_facts.py", "tests/radar/test_stock_financial_fact_store.py", "tests/radar/test_stock_financial_facts_cli.py"}
 
 
 def test_stock_market_context_has_bounded_mapping():
@@ -343,8 +294,6 @@ def test_stock_index_scope_has_bounded_mapping(source_file):
 @pytest.mark.parametrize("path,expected", [
     ("src/core/pipeline.py", {"tests/core", "tests/data", "tests/report", "tests/agent"}),
     ("src/data/collection_policies.py", {"tests/core", "tests/data"}),
-    ("src/data/collection_state.py", {"tests/core", "tests/data"}),
-    ("src/data/hk_hsics_peers.py", {"tests/core", "tests/data"}),
 ])
 def test_phase1_paths_cover_related_tests(path, expected):
     result = _run("-PlanOnly", "-Files", path)

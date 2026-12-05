@@ -749,43 +749,23 @@ class TestStockReportExtraction:
 class TestStreamEndpoint:
     @pytest.mark.asyncio
     async def test_stream_delivers_ordered_plan_and_tool_results(self, client):
+        draft_id = "draft-browser-1"
         async with client.stream("POST", "/api/v1/chat/stream",
-                                 json={"message": "echo 测试"}) as resp:
+                                 json={"message": "echo 测试", "session_id": draft_id}) as resp:
             assert resp.status_code == 200
             assert resp.headers["content-type"].startswith("text/event-stream")
             events = parse_sse_events((await resp.aread()).decode())
         event_types = [event["type"] for event in events]
         assert event_types[0] == "start"
         assert event_types[-1] == "done"
-        assert event_types.index("plan") < event_types.index("result")
+        title = next(event for event in events if event["type"] == "session_title")
+        plan = next(event for event in events if event["type"] == "plan")
+        assert title["session_id"] and title["session_id"] != draft_id
+        assert plan["session_id"] == title["session_id"]
+        assert title["title"] == "echo 测试"
+        assert 0 < event_types.index("session_title") < event_types.index("plan") < event_types.index("result")
         result = next(event for event in events if event["type"] == "result")
         assert [tool["tool"] for tool in result["tool_results"]] == ["echo"]
-
-    @pytest.mark.asyncio
-    async def test_stream_replaces_draft_session_id_in_first_session_event(self, client):
-        async with client.stream("POST", "/api/v1/chat/stream", json={
-            "message": "echo 测试", "session_id": "draft-browser-1",
-        }) as response:
-            events = parse_sse_events((await response.aread()).decode())
-
-        session_event = next(
-            event for event in events if event["type"] in ("session_title", "plan")
-        )
-        assert session_event["session_id"] != "draft-browser-1"
-
-    @pytest.mark.asyncio
-    async def test_stream_emits_local_session_title_after_start(self, client):
-        async with client.stream("POST", "/api/v1/chat/stream",
-                                 json={"message": "echo 测试"}) as resp:
-            text = (await resp.aread()).decode()
-
-        events = parse_sse_events(text)
-        local_title = next(event for event in events
-                           if event["type"] == "session_title")
-        assert local_title["session_id"]
-        assert local_title["title"] == "echo 测试"
-        assert [event["type"] for event in events].index("session_title") \
-            < [event["type"] for event in events].index("plan")
 
     @pytest.mark.asyncio
     async def test_stream_persists_stock_report_before_done(self, tmp_path):
@@ -839,7 +819,6 @@ class TestStreamEndpoint:
         assert [artifact["symbol"] for artifact in artifacts] == ["000001", "600036"]
         assert len({artifact["message_id"] for artifact in artifacts}) == 2
 
-    @pytest.mark.asyncio
     @pytest.mark.asyncio
     async def test_stream_emits_unpersisted_artifact_when_store_fails(
             self, tmp_path, monkeypatch):
@@ -1232,14 +1211,13 @@ class TestAnalyzeEndpoint:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("market", "symbol", "name", "fact", "failure", "code"), [
-        ("us", "ANT", "", "none", "", "identity_unconfirmed"),
-        ("a-shares", "600519", "目标", "none", "price", "price_unavailable"),
-        ("hk", "00700.HK", "目标", "none", "financial", "collection_failed"),
-        ("hk", "00700.HK", "目标", "none", "", "no_usable_data"),
-        ("us", "ANT", "", "quote", "", None),
-        ("hk", "00700.HK", "目标", "quote", "", None),
-        ("a-shares", "600519", "目标", "financial", "", None),
-    ])
+         ("us", "ANT", "", "none", "", "identity_unconfirmed"),
+         ("a-shares", "600519", "目标", "none", "price", "price_unavailable"),
+         ("hk", "00700.HK", "目标", "none", "financial", "collection_failed"),
+         ("hk", "00700.HK", "目标", "none", "", "no_usable_data"),
+         ("us", "ANT", "", "quote", "", None),
+         ("a-shares", "600519", "目标", "financial", "", None),
+     ])
     async def test_market_fact_and_structured_error_contract(self, client, mocker, name, fact, failure, code, market, symbol):
         from datetime import date
 

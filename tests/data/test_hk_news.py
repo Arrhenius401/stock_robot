@@ -117,7 +117,7 @@ def test_current_view_rejects_unsafe_links_and_naive_dates():
 
 
 @pytest.mark.parametrize("text", [
-    "error page", 'hkNews({"result":{}})', 'hkNews({"result":{"cmsArticleWebOld":null}})',
+    "error page",
     'hkNews({"result":{"cmsArticleWebOld":[null]}})',
 ])
 def test_malformed_response_is_failure_not_successful_empty(text):

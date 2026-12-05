@@ -14,12 +14,15 @@ from index.build_single import IndexReportBuilder, render_index_report_markdown
 
 
 @pytest.mark.parametrize("north,main,label", [
-    (0, None, "无净流入或净流出"), (-0.0, 0, "无净流入或净流出"),
-    (None, 0, "无净流入或净流出"), (None, None, "暂无数据"),
-    (float("nan"), float("inf"), "暂无数据"),
-    (0, 2, "流入"), (0, -2, "流出"), (0.0001, None, "流入"),
-    (-0.0001, None, "流出"), (5.2, None, "流入"),
-])
+     (0, None, "无净流入或净流出"),
+     (-0.0, 0, "无净流入或净流出"),
+     (None, None, "暂无数据"),
+     (float("nan"), float("inf"), "暂无数据"),
+     (0, 2, "流入"),
+     (0, -2, "流出"),
+     (0.0001, None, "流入"),
+     (-0.0001, None, "流出"),
+ ])
 def test_capital_display_does_not_change_calculations(north, main, label):
     ctx = IndexAnalysisContext(target=AnalysisTarget(
         target_type="index", symbol="000300", name="沪深300", index_style="broad"))

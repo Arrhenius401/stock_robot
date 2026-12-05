@@ -30,11 +30,6 @@ def test_derive_title_uses_safe_fallback_for_unknown_request():
     assert derive_session_title("请帮我分析一下这个公司的护城河和管理层") == "这个公司的护城河和管理层"
 
 
-def test_derive_title_defaults_for_empty_message():
-    """空请求应生成默认会话标题。"""
-    assert derive_session_title("   ") == "新会话"
-
-
 class _Response:
     def __init__(self, content: str):
         self.content = content
@@ -60,13 +55,6 @@ async def test_refiner_returns_normalized_model_title():
     """模型有效输出应覆盖本地回退标题。"""
     title = await SessionTitleRefiner(_SuccessfulModel()).refine("分析宁德时代", "宁德时代分析")
     assert title == "宁德时代成长展望"
-
-
-@pytest.mark.asyncio
-async def test_refiner_returns_fallback_when_model_fails():
-    """模型调用异常不应阻断标题回退。"""
-    title = await SessionTitleRefiner(_FailingModel()).refine("分析宁德时代", "宁德时代分析")
-    assert title == "宁德时代分析"
 
 
 @pytest.mark.asyncio

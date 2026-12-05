@@ -70,9 +70,15 @@ def test_sse_snapshot_filters_etf_and_records_official_source():
 
 
 @pytest.mark.parametrize("case", [
-    "no_page", "empty", "total_mismatch", "page_count", "etf_only",
-    "duplicate", "bad_code", "blank_name", "mixed_dates", "bad_date", "naive_time",
-])
+     "no_page",
+     "total_mismatch",
+     "page_count",
+     "etf_only",
+     "duplicate",
+     "bad_code",
+     "mixed_dates",
+     "naive_time",
+ ])
 def test_invalid_or_incomplete_sse_snapshot_is_rejected(case):
     payload = sse_payload()
     page = payload["pageHelp"]

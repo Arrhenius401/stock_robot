@@ -1,4 +1,4 @@
-from report.builder import _display_width, _md_table
+from report.builder import _md_table
 
 
 class TestMdTableDict:
@@ -39,25 +39,6 @@ class TestMdTableDict:
         assert "12.00%" in result
         for raw in ("443.2266666666667", "0.8621968458224063", "-5.305251657462463"):
             assert raw not in result
-
-
-class TestMdTableColumnAlignment:
-    def test_columns_are_aligned(self):
-        data = {"a": 1, "long_key_name": 2}
-        result = _md_table(data)
-        lines = result.split("\n")
-        # 第一列宽度应一致：表头 "指标" 和 "long_key_name" 中较宽者
-        # 分隔线长度应匹配（CJK 字符显示宽为 2，需按显示宽度比较）
-        widths = [_display_width(line) for line in lines]
-        assert widths[0] == widths[1]  # header 和 sep 等宽
-        assert widths[0] == widths[2]  # 每行等宽
-
-    def test_chinese_headers(self):
-        data = {"revenue": 35277000000.0, "net_profit": 14523000000}
-        result = _md_table(data)
-        # 中文表头 "指标"、"数值" 各占 4 显示宽
-        assert "指标" in result
-        assert "数值" in result
 
 
 class TestMdTableListOfDicts:

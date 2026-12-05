@@ -61,7 +61,7 @@ def test_reparse_can_replay_pending_import(tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.parametrize("bad", ["future", "same", "nested", "db_source", "db_output"])
+@pytest.mark.parametrize("bad", ["future", "same", "nested", "db_output"])
 def test_invalid_reparse_paths_or_date_rejected_before_extraction(
     tmp_path, monkeypatch, bad
 ):

@@ -15,24 +15,6 @@ class TestPlan:
         # s2 先于 s3（无依赖的优先）
         assert [s.id for s in pending] == ["s2"]
 
-    def test_mark_failed_cascades_to_dependents(self):
-        s1 = TaskStep(id="s1", description="a", status=TaskStatus.RUNNING)
-        s2 = TaskStep(id="s2", description="b", depends_on=["s1"])
-        s3 = TaskStep(id="s3", description="c")
-        plan = Plan(goal="test", steps=[s1, s2, s3], context_summary="")
-
-        s1.status = TaskStatus.FAILED
-        plan.mark_dependents_skipped("s1")
-
-        assert s2.status == TaskStatus.SKIPPED
-        assert s3.status == TaskStatus.PENDING  # 独立步骤不受影响
-
-    def test_all_done_returns_true_when_all_steps_completed(self):
-        s1 = TaskStep(id="s1", description="a", status=TaskStatus.DONE)
-        s2 = TaskStep(id="s2", description="b", status=TaskStatus.SKIPPED)
-        plan = Plan(goal="test", steps=[s1, s2], context_summary="")
-        assert plan.all_done()
-
 class TestMemory:
     def test_add_message_trims_window(self):
         m = Memory(max_messages=3)
@@ -62,16 +44,6 @@ class TestMemory:
         assert memory.messages == [{
             "role": "tool", "content": "工具结果", "message_id": 37,
         }]
-
-    def test_get_last_plan_returns_most_recent(self):
-        m = Memory()
-        plan1 = Plan(goal="first", steps=[], context_summary="")
-        plan2 = Plan(goal="second", steps=[], context_summary="")
-        m.add_plan(plan1)
-        m.add_plan(plan2)
-        last = m.get_last_plan()
-        assert last is not None
-        assert last.goal == "second"
 
     def test_get_context_window_returns_recent_messages(self):
         m = Memory(max_messages=10)

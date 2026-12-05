@@ -38,14 +38,11 @@ def test_invalid_quote_time_falls_back(mocker, stamp):
     assert price_presentation(quote, 46.3, "2026-11-16")["value"] == 46.3
 
 
-@pytest.mark.parametrize("market,symbol,path", [
-    ("a-shares", "002714", "data.latest_quote.load_latest_quote"),
-    ("hk", "00700.HK", "data.latest_quote.load_hk_quote"),
-])
-@pytest.mark.parametrize("now,expected", [
-    ("2026-11-17T08:00:00+08:00", "未开盘"),
-    ("2026-11-17T10:00:00+08:00", "行情未更新（最近报价）"),
-    ("2026-11-17T18:00:00+08:00", "休市（最近报价）"),
+@pytest.mark.parametrize("now, expected, market, symbol, path", [
+    ("2026-11-17T08:00:00+08:00", "未开盘", "a-shares", "002714", "data.latest_quote.load_latest_quote"),
+    ("2026-11-17T10:00:00+08:00", "行情未更新（最近报价）", "a-shares", "002714", "data.latest_quote.load_latest_quote"),
+    ("2026-11-17T10:00:00+08:00", "行情未更新（最近报价）", "hk", "00700.HK", "data.latest_quote.load_hk_quote"),
+    ("2026-11-17T18:00:00+08:00", "休市（最近报价）", "hk", "00700.HK", "data.latest_quote.load_hk_quote"),
 ])
 def test_weekday_old_snapshot_does_not_claim_intraday_quote(mocker, market, symbol, path, now, expected):
     mocker.patch(path, return_value={"status": "ok", "price": 1,

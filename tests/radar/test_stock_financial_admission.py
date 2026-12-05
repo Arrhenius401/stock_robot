@@ -81,8 +81,18 @@ def test_structured_audit_emphasis_is_pending_and_serious_opinion_fails():
                 if row['code'] == 'audit')['outcome'] == 'failed'
 
 
-@pytest.mark.parametrize('case', ['wrong_symbol', 'wrong_cutoff', 'historical', 'nonstandard', 'extra', 'late_update', 'missing',
-                                  'missing_params', 'wrong_exchange', 'wrong_report_type', 'unrequested_year', 'wrong_row_period'])
+@pytest.mark.parametrize('case', [
+     'wrong_symbol',
+     'wrong_cutoff',
+     'historical',
+     'nonstandard',
+     'extra',
+     'late_update',
+     'missing',
+     'wrong_exchange',
+     'wrong_report_type',
+     'wrong_row_period',
+ ])
 def test_structured_audit_rejects_unbound_or_incomplete_results(case):
     evidence = [row for row in facts() if row['kind'] != 'admission_audit']
     manual = evaluate_common_admission('600900', evidence, AS_OF, market_window=WINDOW)
@@ -115,7 +125,7 @@ def test_structured_audit_never_overrides_conflicting_manual_failure():
     assert result['common_status'] == 'pending_verification'
 
 
-@pytest.mark.parametrize('status', ['unavailable', 'invalid', 'not_attempted', 'version_mismatch'])
+@pytest.mark.parametrize('status', ['unavailable', 'invalid', 'version_mismatch'])
 def test_missing_audit_projection_cannot_fall_back_to_manual_pass(status):
     manual = evaluate_common_admission('600900', facts(), AS_OF, market_window=WINDOW)
     assert next(row for row in manual['checks'] if row['code'] == 'audit')['outcome'] == 'passed'

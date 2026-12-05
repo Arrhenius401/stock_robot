@@ -43,8 +43,9 @@ def context(symbol, currency) -> Any:
 
 
 @pytest.mark.parametrize("symbol,currency,profit,equity", [
-    ("00700.HK", "CNY", 20, 50), ("09988.HK", "CNY", 20, 50),
-    ("00005.HK", "HKD", 18, 40), ("00388.HK", "HKD", 18, 40)])
+     ("00700.HK", "CNY", 20, 50),
+     ("00005.HK", "HKD", 18, 40),
+ ])
 def test_amounts_eps_ratios_and_source_preservation(fx, symbol, currency, profit, equity):
     raw = context(symbol, currency)
     converted: Any = cny_context(raw)

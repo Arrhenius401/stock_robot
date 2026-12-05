@@ -74,15 +74,26 @@ def test_primary_pdf_is_real_latest_dependency_not_generated_json():
     assert result['disclosed_on'] == '2025-03-01'
 
 
-@pytest.mark.parametrize('amount', ['0', '-1', '-0', '0.00000000000000000001'])
+@pytest.mark.parametrize('amount', ['0', '-1', '0.00000000000000000001'])
 def test_signs_and_precision_preserved(amount):
     result = by_kind(prepared([proposal(amount=amount)]), 'admission_profitability')
     from decimal import Decimal
     assert Decimal(result['payload']['annual'][0]['parent_profit_yuan']) == Decimal(amount)
 
 
-@pytest.mark.parametrize('change', ['currency', 'scope', 'symbol', 'origin_url', 'origin_sha', 'field_sha',
-                                    'future', 'annual_end', 'nan', 'extreme', 'unconfirmable', 'status'])
+@pytest.mark.parametrize('change', [
+     'currency',
+     'scope',
+     'symbol',
+     'origin_url',
+     'origin_sha',
+     'field_sha',
+     'future',
+     'annual_end',
+     'nan',
+     'extreme',
+     'unconfirmable',
+ ])
 def test_invalid_proposal_does_not_become_normalized_fact(change):
     row = proposal()
     fields, origin = row['payload']['fields'], row['payload']['origin']

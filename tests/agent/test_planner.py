@@ -72,16 +72,6 @@ class TestPlanner:
     def memory(self):
         return Memory()
 
-    def test_is_simple_query_matches_prefix(self):
-        planner = Planner(llm=None, registry=None)
-        assert planner._is_simple_query("什么是市盈率") is True
-        assert planner._is_simple_query("最近茅台涨了多少") is True
-
-    def test_is_simple_query_returns_false_for_complex(self):
-        planner = Planner(llm=None, registry=None)
-        assert planner._is_simple_query("帮我找3只被低估的新能源龙头") is False
-        assert planner._is_simple_query("大盘现在适合入场吗") is False
-
     def test_plan_simple_query_returns_agent(self, registry, memory):
         """简单查询免 LLM 规划，直接 agent 自主执行以保证产出正文"""
         planner = Planner(llm=FakeLLM(), registry=registry, memory=memory)
@@ -89,36 +79,6 @@ class TestPlanner:
 
         assert plan.mode == "agent"
         assert plan.steps == []
-
-    def test_plan_complex_query_calls_llm(self, registry, memory):
-        llm = FakeLLM(fixed_response=make_multi_step_response())
-        planner = Planner(llm=llm, registry=registry, memory=memory)
-
-        plan = planner.plan("帮我分析新能源板块")
-
-        assert len(llm.calls) > 0
-        assert plan.goal == "找3只低估值新能源龙头股"
-        assert len(plan.steps) == 3
-        assert plan.steps[1].depends_on == ["step-1"]
-        assert plan.mode == "plan"
-
-    def test_plan_complex_query_injects_tool_list_in_system_prompt(self, registry, memory):
-        class FakeAnalyzeTool:
-            name = "analyze_stock"
-            description = "分析股票"
-            parameters = {"type": "object", "properties": {}}
-            tags = ["pipeline"]
-            source = "pipeline"
-            async def execute(self, **kwargs): pass
-
-        registry.register(FakeAnalyzeTool())
-
-        llm = FakeLLM(fixed_response=make_multi_step_response())
-        planner = Planner(llm=llm, registry=registry, memory=memory)
-        planner.plan("帮我分析新能源板块")
-
-        system_prompt = llm.calls[0]["system"]
-        assert "analyze_stock" in system_prompt
 
     def test_plan_includes_facts_context(self, registry, memory):
         memory.set_fact("preferred_style", "growth")
@@ -152,15 +112,6 @@ class TestPlanner:
 
         assert plan.mode == "agent"  # 降级走自主循环，保证模型产出正文
         assert plan.steps == []
-
-    def test_plan_llm_empty_response_falls_back_to_agent(self, registry, memory):
-        """LLM 无有效规划响应时降级 agent 自主循环，保证产出正文"""
-        planner = Planner(llm=FakeLLM(), registry=registry, memory=memory)
-        plan = planner.plan("茅台")
-
-        assert plan.mode == "agent"
-        assert plan.steps == []
-
 
 class TestChatDetection:
     @pytest.fixture

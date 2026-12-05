@@ -39,8 +39,12 @@ def test_hk_fallback_template_is_visible_in_actual_report_and_api(classification
     assert format_metrics(result.metrics)["评分模板"] == visible["metrics"]["评分模板"]
 
 
-@pytest.mark.parametrize("market", ["hk", "a-shares"])
-@pytest.mark.parametrize("snapshot", [None, "nonpositive", "valid"])
+@pytest.mark.parametrize("snapshot, market", [
+    (None, "hk"),
+    ("nonpositive", "hk"),
+    ("nonpositive", "a-shares"),
+    ("valid", "hk"),
+])
 def test_independent_comparison_premium_survives_original_insufficient_gate(market, snapshot):
     symbol = "00700.HK" if market == "hk" else "600519"
     ctx = AnalysisContext(symbol=symbol, name="样例", market=market)

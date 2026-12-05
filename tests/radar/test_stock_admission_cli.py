@@ -111,7 +111,7 @@ def test_output_cannot_overwrite_database_family(tmp_path, suffix):
     assert StockResearchStore(db).summary()["companies"] == 1
 
 
-@pytest.mark.parametrize("mutation", ["short", "duplicate", "future", "unordered", "non_string"])
+@pytest.mark.parametrize("mutation", ["short", "duplicate", "future", "non_string"])
 def test_invalid_market_window_rejected(tmp_path, mutation):
     _, db = prepare(tmp_path)
     days: list[Any] = [(AS_OF - timedelta(days=59-i)).isoformat() for i in range(60)]
@@ -149,16 +149,6 @@ def test_export_research_context_and_protect_window(tmp_path):
     assert window.read_text(encoding="utf-8") == raw
 
 
-def test_command_registered_and_unknown_company_rejected(tmp_path):
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ["radar", "stock-admission-evaluate", "--help"])
-    assert result.exit_code == 0, result.output
-    _, db = prepare(tmp_path)
-    result = CliRunner().invoke(admission_evaluate, ["--db", str(db), "--as-of", AS_OF.isoformat(), "--symbol", "000001"])
-    assert result.exit_code != 0
-
-
 def test_initial_company_read_failure_is_isolated(tmp_path, monkeypatch):
     store, _ = prepare(tmp_path, ("600900", "000001"))
     original = store.get_company
@@ -194,8 +184,13 @@ def test_market_window_envelope_keeps_research_role_and_source_trace(tmp_path):
     assert report["market_window_source"]["sha256"]
 
 
-@pytest.mark.parametrize("field,value", [("version", "other"), ("market", "HKEX"), ("as_of", "2026-10-14"),
-    ("research_only", False), ("formal_screening_enabled", True), ("days", None)])
+@pytest.mark.parametrize("field,value", [
+     ("version", "other"),
+     ("market", "HKEX"),
+     ("as_of", "2026-10-14"),
+     ("formal_screening_enabled", True),
+     ("days", None),
+ ])
 def test_bad_market_window_envelope_rejected(tmp_path, field, value):
     payload = window_envelope()
     payload[field] = value

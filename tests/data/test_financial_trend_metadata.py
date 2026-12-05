@@ -45,8 +45,12 @@ def test_ths_domestic_report_has_cny_contract_without_extra_request(mocker):
     network.assert_not_called()
 
 
-@pytest.mark.parametrize(("column", "attribute"), [("USD", None), ("HKD", None), ("未知", None),
-    (float("nan"), None), ("CNY", "USD"), (None, "USD")])
+@pytest.mark.parametrize(("column", "attribute"), [
+     ("USD", None),
+     ("未知", None),
+     ("CNY", "USD"),
+     (None, "USD"),
+ ])
 def test_ths_currency_contradiction_preserves_values_but_blocks_amount_trends(mocker, caplog, column, attribute):
     frame = pd.DataFrame({"报告期": ["2025-06-30", "2026-06-30"], "营业总收入": [100, 120],
                           "净利润": [10, 15], "币种": [column, column]})

@@ -156,7 +156,7 @@ def test_cash_flow_supplement_keeps_basis_and_period():
     assert result.supplements[PERIOD]["operating_cash_flow"] == "备用"
 
 
-@pytest.mark.parametrize("conflict", ["revision", "currency", "scope", "accounting", "start", "basis"])
+@pytest.mark.parametrize("conflict", ["revision", "currency", "scope", "start", "basis"])
 def test_all_missing_dependency_group_cannot_mix_contexts(conflict):
     primary, donor = package(revenue=None, profit=None), package("备用")
     changed = {

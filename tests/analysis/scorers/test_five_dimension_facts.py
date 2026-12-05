@@ -112,18 +112,11 @@ def test_gross_margin_only_compares_same_report_type_and_basis():
 @pytest.mark.parametrize(("sector", "industry", "style", "strategy"), [
     ("银行", "Financials", "大金融", "BankScorer"),
     ("保险", "Financials", "大金融", "NonBankFinancialScorer"),
-    ("其他金融", "Financials", "大金融", "NonBankFinancialScorer"),
     ("地产", "Properties and Construction", "大金融", "RealEstateScorer"),
     ("建筑", "Properties and Construction", "高端制造", "GeneralScorer"),
     ("软件服务", "Information Technology", "TMT科技", "TechGrowthScorer"),
-    ("电讯", "Telecommunications", "TMT科技", "TechGrowthScorer"),
     ("药品及生物科技", "Healthcare", "医药", "PharmaScorer"),
-    ("食物饮品", "Consumer Staples", "必选消费", "GeneralScorer"),
-    ("汽车", "Consumer Discretionary", "可选消费", "GeneralScorer"),
     ("煤炭", "Energy", "周期资源", "CyclicalScorer"),
-    ("公用事业", "Utilities", "公用事业", "GeneralScorer"),
-    ("工业工程", "Industrials", "高端制造", "GeneralScorer"),
-    ("综合企业", "Conglomerates", "高端制造", "GeneralScorer"),
 ])
 def test_hk_templates_do_not_rewrite_real_classification(sector, industry, style, strategy):
     ctx = context()

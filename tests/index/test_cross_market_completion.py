@@ -24,8 +24,11 @@ ANCHOR = date(2026, 11, 18)
 
 
 @pytest.mark.parametrize(('symbol', 'name'), [
-    ('000001', '上证指数'), ('000010', '上证180'), ('000016', '上证50'), ('000300', '沪深300'),
-    ('000009', '上证380'), ('000015', '红利指数'), ('000922', '中证红利'), ('000905', '中证500'),
+    ('000001', '上证指数'),
+    ('000300', '沪深300'),
+    ('000009', '上证380'),
+    ('000015', '红利指数'),
+    ('000922', '中证红利'),
 ])
 def test_current_snapshot(tmp_path, mocker, symbol, name):
     provider = StrategyValuationProvider(cache_path=tmp_path / 'cache.db')

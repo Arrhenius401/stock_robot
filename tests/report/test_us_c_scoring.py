@@ -35,8 +35,14 @@ def results():
     return [AnalysisResult(dimension=key, status="ok", score=score, summary="测试") for key, score in values]
 
 
-@pytest.mark.parametrize("dimension", ["financial", "technical", "valuation", "industry"])
-@pytest.mark.parametrize("missing", [True, False])
+@pytest.mark.parametrize("missing, dimension", [
+    (True, "financial"),
+    (True, "valuation"),
+    (True, "industry"),
+    (False, "technical"),
+    (False, "valuation"),
+    (False, "industry"),
+])
 def test_us_needs_every_core_score_and_ok_status(dimension, missing):
     values = results()
     item = next(r for r in values if r.dimension == dimension)

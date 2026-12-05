@@ -29,7 +29,7 @@ def test_ttm_actual_period_growth_and_margin():
     assert value['notice_dates'] == [None]*4
 
 
-@pytest.mark.parametrize('failure', ['gap', 'duplicate', 'currency', 'identity', 'missing'])
+@pytest.mark.parametrize('failure', ['gap', 'duplicate', 'identity', 'missing'])
 def test_invalid_data_never_fills_zero(failure):
     data = rows()
     if failure == 'gap':

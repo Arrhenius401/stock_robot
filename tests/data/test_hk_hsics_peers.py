@@ -323,8 +323,10 @@ def test_hk_cache_only_keeps_qualified_business_pool_without_network(monkeypatch
     fetch.assert_not_called()
 
 
-@pytest.mark.parametrize("payload", [None, [], {"success": True, "result": []},
-                                    {"success": True, "result": {"data": None}}])
+@pytest.mark.parametrize("payload", [
+    None,
+    {"success": True, "result": {"data": None}},
+])
 def test_hk_invalid_json_shape_is_a_network_contract_error(mocker, payload):
     from data.peer_comparison_fetch import ComparisonFetchError
 

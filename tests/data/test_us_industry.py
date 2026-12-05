@@ -189,8 +189,12 @@ def test_f10_fallback_keeps_push2_failure_and_independent_source(mocker):
     assert "TURNOVER" not in params["columns"] and "SALE_NPR" not in params["columns"]
 
 
-@pytest.mark.parametrize("row_data", [f10_row("WRONG"), f10_row(PB=None), f10_row(PE_TTM="-"),
-                                      f10_row(TOTAL_MARKET_CAP=0), f10_row(PB=True)])
+@pytest.mark.parametrize("row_data", [
+    f10_row("WRONG"),
+    f10_row(PB=None),
+    f10_row(TOTAL_MARKET_CAP=0),
+    f10_row(PB=True),
+])
 def test_f10_rejects_mismatched_identity_or_missing_positive_fields(mocker, row_data):
     from data.us_industry import _f10_metrics
 

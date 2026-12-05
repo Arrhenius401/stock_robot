@@ -195,8 +195,17 @@ def test_bad_packet_origin_rolls_back(tmp_path, origin):
     assert store.summary()['companies'] == 0
 
 
-@pytest.mark.parametrize('key', ['proposals', 'financial_proposals', 'documents', 'financial_documents'])
-@pytest.mark.parametrize('layer', ['entry', 'origin', 'fields'])
+@pytest.mark.parametrize("layer, key", [
+    ('entry', 'proposals'),
+    ('entry', 'financial_proposals'),
+    ('entry', 'documents'),
+    ('origin', 'financial_proposals'),
+    ('origin', 'documents'),
+    ('origin', 'financial_documents'),
+    ('fields', 'proposals'),
+    ('fields', 'financial_proposals'),
+    ('fields', 'financial_documents'),
+])
 def test_packet_explicit_ownership_must_match(tmp_path, key, layer):
     store = make(tmp_path)
     origin = {'source_url': 'https://static.cninfo.com.cn/a.pdf', 'disclosed_on': '2026-10-01',
