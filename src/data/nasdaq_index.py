@@ -18,6 +18,17 @@ _HISTORY_URL = "https://indexes.nasdaq.com/Index/HistoryChartData"
 _HISTORY_PAGE = "https://indexes.nasdaq.com/Index/History"
 NASDAQ_PRICE_SOURCE = "Nasdaq 官方指数收盘（USD）"
 US_INDEX_MARKET = STUDY_CLOSE_MARKETS["SPX"]
+NASDAQ_BASE_DATES = {
+    symbol: (day, f"https://indexes.nasdaq.com/docs/{document}.pdf")
+    for symbols, day, document in (
+        (("NDXSE", "NDXSEN", "NDXSET"), "2025-06-23", "NDXSE_Versions"),
+        (("NQDVRISN",), "2025-03-19", "Index_Versions_NQDVRIS"),
+        (("CELSE", "CELSEN", "CELSET"), "2025-03-24", "Index_Versions_CELSE"),
+        (("ASOX",), "2024-09-04", "ASOX_Versions"),
+        (("NQCAPSG", "NQCAPSGN", "NQCAPSGT"), "2022-09-26", "NQCAPSG_Versions_update"),
+    )
+    for symbol in symbols
+}
 _SINA_SYMBOLS = frozenset({"NDX", "SOX", "NBI", "NDXT", "NDXX", "IXCO", "IXTC", "CELS"})
 _SINA_HISTORY = "https://stock.finance.sina.com.cn/usstock/api/json.php/US_MinKService.getDailyK"
 

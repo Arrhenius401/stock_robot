@@ -5,7 +5,7 @@ from pathlib import Path
 from jinja2 import Environment, FileSystemLoader
 
 from data.global_index import GLOBAL_INDEX_MARKETS
-from data.nasdaq_index import NASDAQ_PRICE_SOURCE, US_INDEX_MARKET
+from data.nasdaq_index import NASDAQ_BASE_DATES, NASDAQ_PRICE_SOURCE, US_INDEX_MARKET
 from data.schemas import AnalysisResult, IndexAnalysisContext, IndexReport
 from index.presentation import build_quality, display_rows, valuation_rows
 from index.profile import profile_for
@@ -127,6 +127,11 @@ class IndexReportBuilder:
         market = GLOBAL_INDEX_MARKETS.get(ctx.target.market)
         if price_record and price_record.source.startswith(NASDAQ_PRICE_SOURCE):
             market = US_INDEX_MARKET
+            base = NASDAQ_BASE_DATES.get(ctx.target.symbol)
+            if base:
+                first = min((p.trade_date for p in ctx.price_data if p.symbol == ctx.target.symbol), default=None)
+                price_rows.append({"label": "官方基日", "value": base[0],
+                                   "note": f"行情首日 {first or '未取得'} · Nasdaq 指数版本文件 {base[1]}"})
         if market:
             if overview["latest_close"] is not None:
                 overview["current_price"] = {
