@@ -196,7 +196,7 @@ class FinancialData(BaseModel):
 - [ ] **Step 5: 验证 Schema 导入**
 
 ```bash
-cd D:\code\stock_robot && python -c "from src.data.schemas import SufficiencyLevel, DimensionSufficiency, DataSufficiency, EnrichedValuation, EnrichedIndustry, EnrichedSentiment, RawSentimentData, AnalysisContext, AnalysisResult, FinancialData; print('All schemas imported successfully')"
+.venv/Scripts/python -c "from src.data.schemas import SufficiencyLevel, DimensionSufficiency, DataSufficiency, EnrichedValuation, EnrichedIndustry, EnrichedSentiment, RawSentimentData, AnalysisContext, AnalysisResult, FinancialData; print('All schemas imported successfully')"
 ```
 
 - [ ] **Step 6: Commit**
@@ -271,7 +271,7 @@ __all__ = ["PriceEnricher", "ValuationEnricher", "IndustryEnricher", "SentimentE
 - [ ] **Step 3: 验证导入**
 
 ```bash
-cd D:\code\stock_robot && python -c "from src.data.enricher import DataEnricher, ContextEnricher; print('Enricher base imported')"
+.venv/Scripts/python -c "from src.data.enricher import DataEnricher, ContextEnricher; print('Enricher base imported')"
 ```
 
 - [ ] **Step 4: Commit**
@@ -346,7 +346,7 @@ class TestPriceEnricher:
 - [ ] **Step 2: 运行测试验证失败**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestPriceEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestPriceEnricher -v
 ```
 预期：全部 FAIL，模块未创建
 
@@ -391,7 +391,7 @@ class PriceEnricher(DataEnricher):
 - [ ] **Step 4: 运行测试验证通过**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestPriceEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestPriceEnricher -v
 ```
 预期：4 PASS
 
@@ -473,7 +473,7 @@ def _fetch_financial(self, symbol: str, **kwargs) -> list[FinancialData]:
 - [ ] **Step 3: 验证导入和运行**
 
 ```bash
-cd D:\code\stock_robot && python -c "from src.data.akshare import AkShareAdapter; print('Import OK')"
+.venv/Scripts/python -c "from src.data.akshare import AkShareAdapter; print('Import OK')"
 ```
 
 - [ ] **Step 4: Commit**
@@ -604,7 +604,7 @@ def _fetch_industry(self, symbol: str, **kwargs) -> list[IndustryData]:
 - [ ] **Step 3: 验证导入**
 
 ```bash
-cd D:\code\stock_robot && python -c "from src.data.schemas import IndustryData, PeerBasicInfo; print('Import OK')"
+.venv/Scripts/python -c "from src.data.schemas import IndustryData, PeerBasicInfo; print('Import OK')"
 ```
 
 - [ ] **Step 4: Commit**
@@ -711,7 +711,7 @@ if data_type == "news" and data and hasattr(data[0], "_raw_sentiment"):
 - [ ] **Step 3: 验证导入**
 
 ```bash
-cd D:\code\stock_robot && python -c "from src.data.schemas import RawSentimentData, RawSentimentItem; print('Import OK')"
+.venv/Scripts/python -c "from src.data.schemas import RawSentimentData, RawSentimentItem; print('Import OK')"
 ```
 
 - [ ] **Step 4: Commit**
@@ -788,7 +788,7 @@ class TestFinancialEnricher:
 - [ ] **Step 2: 运行测试验证失败**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestFinancialEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestFinancialEnricher -v
 ```
 预期：全部 FAIL
 
@@ -833,7 +833,7 @@ class FinancialEnricher(DataEnricher):
 - [ ] **Step 4: 运行测试验证通过**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestFinancialEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestFinancialEnricher -v
 ```
 预期：4 PASS
 
@@ -905,7 +905,7 @@ class TestValuationEnricher:
 - [ ] **Step 2: 运行测试验证失败**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestValuationEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestValuationEnricher -v
 ```
 预期：全部 FAIL
 
@@ -1061,7 +1061,7 @@ class ValuationEnricher(DataEnricher):
 - [ ] **Step 4: 运行测试验证通过**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestValuationEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestValuationEnricher -v
 ```
 预期：3 PASS
 
@@ -1177,7 +1177,7 @@ class IndustryEnricher(DataEnricher):
 - [ ] **Step 3: 运行测试，然后 Commit**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestIndustryEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestIndustryEnricher -v
 git add src/data/enrichers/industry_enricher.py tests/test_enrichers.py
 git commit -m "feat(充实层): 实现 IndustryEnricher 行业充足判定"
 ```
@@ -1360,7 +1360,7 @@ class SentimentEnricher(DataEnricher):
 - [ ] **Step 3: 运行测试验证**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_enrichers.py::TestSentimentEnricher -v
+.venv/Scripts/python -m pytest tests/test_enrichers.py::TestSentimentEnricher -v
 ```
 预期：4 PASS
 
@@ -1428,7 +1428,7 @@ __all__ = [
 - [ ] **Step 3: 验证管道导入**
 
 ```bash
-cd D:\code\stock_robot && python -c "from src.core.pipeline import Pipeline; print('Pipeline import OK')"
+.venv/Scripts/python -c "from src.core.pipeline import Pipeline; print('Pipeline import OK')"
 ```
 
 - [ ] **Step 4: Commit**
@@ -1566,7 +1566,7 @@ class TestTechnicalScoring:
 - [ ] **Step 2: 运行测试验证失败**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_scoring.py -v
+.venv/Scripts/python -m pytest tests/test_scoring.py -v
 ```
 预期：大部分 FAIL（analyze 方法尚未返回 score）
 
@@ -1899,7 +1899,7 @@ def _calculate_score(self, result: AnalysisResult, context: AnalysisContext):
 - [ ] **Step 7: 运行全部打分测试**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_scoring.py -v
+.venv/Scripts/python -m pytest tests/test_scoring.py -v
 ```
 
 - [ ] **Step 8: Commit**
@@ -2049,7 +2049,7 @@ def _generate_commentary(self, symbol, name, results, on_progress=None):
 - [ ] **Step 4: 验证模板渲染**
 
 ```bash
-cd D:\code\stock_robot && python -c "
+.venv/Scripts/python -c "
 from jinja2 import Environment, FileSystemLoader
 from pathlib import Path
 env = Environment(loader=FileSystemLoader(str(Path('src/llm/prompt_templates'))))
@@ -2365,13 +2365,13 @@ class TestPipelineIntegration:
 - [ ] **Step 2: 运行集成测试**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/test_integration.py -v
+.venv/Scripts/python -m pytest tests/test_integration.py -v
 ```
 
 - [ ] **Step 3: 运行全部测试**
 
 ```bash
-cd D:\code\stock_robot && python -m pytest tests/ -v
+.venv/Scripts/python -m pytest tests/ -v
 ```
 
 - [ ] **Step 4: Commit**

@@ -20,7 +20,7 @@
 - 测试先行：共享模块尚未存在时收集失败；首轮规则 **6 passed**，报告/指数/HK 集成 **193 passed**，中断恢复后新增 Markdown/payload/DOM 回归 **9 passed**。首次 Changed Ruff/Pyright 通过，pytest **1097 passed, 3 failed, 3 skipped**（53.89s），失败均由旧静态版本引用导致，包括测试导入新旧 drawer 两份模块造成焦点身份不一致；同步测试引用后相关 **58 passed**，不归因为既有 flake。
 - 规格与质量双审查指出指数摘要仍漏异日日期、多指数横向比较未接线，均补在展示副本；随后复核发现 A 股分位固定措辞和负值/千位数匹配边界，补数字候选、标签及幂等回归。原问题已由两审查分别复核关闭。第二轮 Changed Ruff/Pyright 通过、pytest **1437 passed / 3 failed / 3 skipped**（82.89s），三项为旧 FakeIndexPipeline 缺少新增可选比较日期属性；API 使用 getattr 兼容后，相关 **145 passed**。该轮运行期间已做修复，测试模块先前加载旧代码仍复现失败，不将该门禁记为通过。
 - 最终稳定代码的报告、指数、静态 UI、API、CLI 相关回归 **451 passed, 3 skipped, 4 warnings in 22.16s**，日志 `tmp/acceptance/valuation-date-affected-final.log`；末尾质量日期保护补充后报告及 HK 历史回归 **191 passed in 2.25s**（`valuation-date-footer-final.log`）。相关 Ruff 全通过、Pyright **0 errors**。四条为既有 Starlette/httpx、LangGraph 弃用提示；3 skipped 为既有可选测试。复用无后续改动的其他范围通过结果及上述修复复核，不因提交重复整套 Changed 或 Full；最终只补暂存 diff 检查。
-- 真实 Web 服务按 `D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`、工作树 PYTHONPATH 启动；当前目录为忽略的 `tmp/acceptance/valuation-date-web`，独立 `.stock_robot` 配置/缓存/报告，llm/rag/push 均关闭，不触碰用户主仓运行状态。原 8765 无监听，仅重启本次创建的服务加载最终代码。没有使用 Mock 页面或替换数据源；浏览器实点生成港股 00700.HK、A 股 600519、两指数 000300/000905 并收到 200 和可见报告。
+- 真实 Web 服务按 `./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`、工作树 PYTHONPATH 启动；当前目录为忽略的 `tmp/acceptance/valuation-date-web`，独立 `.stock_robot` 配置/缓存/报告，llm/rag/push 均关闭，不触碰用户主仓运行状态。原 8765 无监听，仅重启本次创建的服务加载最终代码。没有使用 Mock 页面或替换数据源；浏览器实点生成港股 00700.HK、A 股 600519、两指数 000300/000905 并收到 200 和可见报告。
 - 腾讯真实结果：PE/PB 当前快照与 PS 截止 2026-10-22；PE 曲线 245 样本截止 10-22，PB 曲线已更新为 246 样本截止 10-23。页面 PE/PB/PS 不重复同日日期，PB 分位 **0.40%（截至 2026-10-23）** 正确单独标注；此前 0% 是上一轮采样结果，不是本轮修改公式。原东财快照失败、百度回退成功的记录仍保留。A 股快照真实日期为 10-23，主指标统一显示该日。两指数本次估值源返回 09-25，历史分位缺失，分别如实显示旧截止日/缺失，对比表不假造分位日期；本轮不修源覆盖或时效问题。
 - 浏览器 1280px 文档宽度 1280、390px 文档宽度 390，无水平溢出；实际查看窄屏估值卡片截图，日期后缀完整可见、无控件遮挡。没有 CSS/布局尺寸调整，未触发逐页布局重构验收。后端最后微调为摘要边界与末尾截止日保护，最终服务重启并再次从真实港股缓存正常生成，验证持久化路径；未为最后文案循环重复采集三市场。
 - 真实报告在 `tmp/acceptance/valuation-date-web/reports/stock/{00700.HK,600519}/2026-10/` 和 `reports/index/{000300,000905}/2026-10/`。完整日志、截图观察及运行状态留本地 tmp，不提交。发现仍有既有港股网页摘要“原币/未换汇”固定提示与财务口径说明冲突，非本轮日期标准范围，未擅自扩展修复；此验收也不代表上游数据真实性、全市场数据完整性或云端转图验收。
@@ -70,7 +70,7 @@
 - 执行步骤：先建立目录请求、错误响应、标的/期间/币种/准则冲突、目录失败回归；实现请求层校验和适配层逐期合并；核对金额、评分与风险不变，再做真实采集及网页/Markdown 正向验收。复用当前工作树，不新增依赖、版本或正式文档。
 - 测试先行的首轮为预期缺实现失败（11 failed、19 errors，缺少 financial_report_directory）；实现后四个数据测试文件 105 passed，Ruff 通过，Pyright 0 错误/警告。随后币种显示与趋势相关回归 85 passed。S 级规格/质量审查发现准则占位大小写及统一币种说明范围两项，已补测试并修复，专项 37 passed、Ruff 通过，两个审查均已复审关闭。
 - 真实适配器实采 00700.HK 得 96 期，全部报告目录匹配 CNY 和国际会计准则；与修复前保存样本逐期比较 revenue/net_profit/total_assets/total_equity/common_equity/operating_cash_flow/basic_eps 七项原值，变化数为 0。正常 Pipeline 刷新记录为 `2026-10-21T18:18:09.977197+08:00`，来源东方财富港股财报、live、无错误，生成营收/净利润/经营现金流三条同期间连续增长摘要。原始结果在工作树忽略目录 `tmp/acceptance/financial-trend-hk-directory-live.json`、`financial-trend-hk-directory-refresh.json`，不提交。
-- 最终执行 `scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv`：20 个文件映射到 tests/analysis、tests/data 和两份网页测试；Ruff 通过、Pyright 0 错误/警告、**467 passed**（57.26 秒），脚本自身成功目录已清理。未运行 Full，合并/发布前仍需全量门禁。最终暂存与已验证业务内容一致时复用此结果，不重复运行。
+- 最终执行 `scripts/verify.ps1 -Scope Changed -VenvPath ./.venv`：20 个文件映射到 tests/analysis、tests/data 和两份网页测试；Ruff 通过、Pyright 0 错误/警告、**467 passed**（57.26 秒），脚本自身成功目录已清理。未运行 Full，合并/发布前仍需全量门禁。最终暂存与已验证业务内容一致时复用此结果，不重复运行。
 - 真实本地服务使用工作树 PYTHONPATH 与主仓 `.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`。浏览器提交 00700.HK，最终报告生成时间 `2026-10-21T18:26:17.972220+08:00`，财务数据使用上述正常刷新后的真实缓存；三条趋势各一次，最新利润表明确 CNY，现金流直接披露，港股仍评分不适用。网页投资摘要另发现固定“币种未记录”，已改为中性各表原币说明，已知/未知信息由财务字段披露，补静态断言并更新关联 JS 缓存标识；不改布局或插件版本。
 - 宽屏 1280px 与窄屏 390px 实际观察通过，窄屏 `clientWidth=scrollWidth=390`，三条趋势正常换行。截图在主仓忽略目录 `tmp/acceptance/financial-trends/hk-directory-wide.jpg`、`hk-directory-390.jpg`。报告列表提供的真实下载路由返回 HTTP 200，`stock/00700.HK/2026-10/00700.HK_20261021_182618.md` 正文 5,784 字符，三条趋势逐字匹配且各一次，包含最新利润表 CNY，不含“币种未记录”。下载副本在工作树 `tmp/acceptance/financial-trend-hk-directory-downloaded.md`，仅核验 HTTP 正文，不宣称浏览器落盘。
 - 限制仍如实保留：本次真实金额趋势正向只验证腾讯样本，A 股币种和港股 ROE/毛利率尚未补齐；页面存在既有估值快照主源失败、备用缓存可用的诊断，不以此宣称所有来源实时正常。无云端/QQ/付费模型调用，无推送合并发布；测试产物、数据缓存、截图均不提交。
@@ -84,7 +84,7 @@
 - 不增加网络请求、不采用新浪财务数字、不新增依赖或 AI 调用；原始金额、期数、评分、风险、现金流推算标记和指数逻辑不变。源值异常不能借契约静默改为人民币；比例趋势保持独立判断。
 - 执行计划：先将旧“同花顺缺币种即未知”用例替换为来源契约回归，覆盖缺失/别名/异币种/属性冲突、不增加请求、旧模型及港股默认；在原适配器内最小实现，再按 Changed 范围验证，实采 A 股并核对网页与 Markdown。复用现有独立工作树和同主题规格/计划，不新增正式文档，不做云端验收或发布。
 - 测试先行：首轮预期 11 failed、8 passed；实现后元信息、港股目录及趋势专项共 **99 passed**，Ruff 通过，单文件 Pyright 0 错误/警告。源码仅调整同花顺适配器的币种处理，无额外调用。主会话按 B 级最小修正核对实际 diff，无新增框架或外部接口实现，不重复派发审查。
-- 最终范围门禁 `scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv` 映射四个改动文件到 tests/data：**238 passed**（28.03 秒），Ruff 通过、Pyright 0 错误/警告，门禁自身成功临时目录已清理。测试覆盖无附加请求、人民币别名和缺失、异币种/非法值/属性冲突、原金额保留、旧模型及港股默认不受影响；未运行 Full，合并/发布前仍需全量门禁。
+- 最终范围门禁 `scripts/verify.ps1 -Scope Changed -VenvPath ./.venv` 映射四个改动文件到 tests/data：**238 passed**（28.03 秒），Ruff 通过、Pyright 0 错误/警告，门禁自身成功临时目录已清理。测试覆盖无附加请求、人民币别名和缺失、异币种/非法值/属性冲突、原金额保留、旧模型及港股默认不受影响；未运行 Full，合并/发布前仍需全量门禁。
 - 真实适配器及正常 Pipeline 刷新获得 688326 最近 12 期，币种均 CNY，来源同花顺财报、live、无错误，采集时间 `2026-10-21T19:11:29.991285+08:00`。生成净利润亏损扩大、扣非净利润亏损扩大、营收同比下降三条金额摘要，现金流推算限制保留。结果在工作树忽略目录 `tmp/acceptance/financial-trend-a-cny-{live,refresh}.json`。同一真实财务上下文只改变币种元信息的隔离探针中，General/Bank/Cyclical 三种计分器的 score、score_detail、risk_flags、status 均一致；探针使用空阈值配置，不冒充完整真实配置计分验收，证据在 `tmp/acceptance/a-cny-score-check.json`。
 - 真实服务沿工作树 PYTHONPATH 和主仓 `.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 启动；浏览器提交 688326，报告时间 `2026-10-21T19:13:00.845372+08:00`。网页与真实下载路由 HTTP 200 的 `stock/688326/2026-10/688326_20261021_191300.md` 正文（10,250 字符）中三条摘要逐字匹配、各一次，CNY 说明与推算现金流限制一致，没有“币种未记录”。此为 HTTP 下载正文核验，不宣称浏览器落盘。宽屏 1280px 与窄屏 390px 已实际观察，均无水平溢出；截图在主仓忽略目录 `tmp/acceptance/financial-trends/a-cny-contract-{wide,390}.jpg`。
 - 验收自动回填的 688326 行业映射已留运行副本至工作树 `tmp/acceptance/a-cny-industry-mapping-runtime.csv` 并还原，不纳入提交；服务已停止，临时浏览器页关闭、视口恢复。旧缓存/历史报告不批量重写，无云端/QQ/付费模型调用，港股 ROE/毛利率及同行/新闻继续暂缓，不推送合并发布。主项目 dev 的升级队列文档修改未触碰。
@@ -108,7 +108,7 @@
 - 新增 `data/hk_financial_metrics.py` 纯计算模块，以及 `FinancialData.gross_margin_basis` 默认空字段；只在港股适配器接入，分析器将口径透传至共享格式化、网页、Markdown 与既有模型事实。缓存资源标识更新为 `20261021-hk-gross-margin`，不改变产品/插件版本。无新接口、网络重试或 AI 调用。
 - 静态资源沿用既有腾讯五期利润表；新增 `tests/resources/data/eastmoney-{01810,09988,00005}-income-gross-margin.json`，来自 2026-10-21 同一东财利润端点的 2026-06-30 单期只读调查。仅保留调查抽取的营业额/营运收入/营运支出/毛利科目及原 success/count/pages，不是完整报表或额外构造金额；小米无营运支出也可计算，阿里保留实际 2026-04-01 起点，汇丰抽取科目为空（原响应 32 行），不生成毛利率。资源通过 `verify.ps1 -PlanOnly` 映射到 `tests/data`，无未归类文件。
 - 先红后绿：起初腾讯毛利率/零毛利断言失败，新增测试最终 **46 passed**。独立合并规格/质量审查发现跨字段单位冲突未识别，已统一显式单位标签检查，无法证明等价时保守降级；跨行、同行及 UNIT_CODE 三例回归后复审关闭，无剩余阻断项。
-- 首轮 `scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv`：Ruff 通过、Pyright 0 错误/警告，pytest **764 passed, 4 warnings**（47.45 秒，既有 Starlette/LangGraph 弃用警告）。该门禁后只改单位冲突保护并补测试/裁切资源，未重复全量：最终受影响文件 Ruff/Pyright 通过，`tests/data/test_hk_gross_margin.py`、`test_hk_live_data.py`、`test_hk_report_directory.py`、`tests/test_hk_live_regression.py`、`tests/api/test_financial_trends_static.py` **122 passed**（4.39 秒）。其他同状态检查复用；未执行 Full，合并/发布前仍须全量。
+- 首轮 `scripts/verify.ps1 -Scope Changed -VenvPath ./.venv`：Ruff 通过、Pyright 0 错误/警告，pytest **764 passed, 4 warnings**（47.45 秒，既有 Starlette/LangGraph 弃用警告）。该门禁后只改单位冲突保护并补测试/裁切资源，未重复全量：最终受影响文件 Ruff/Pyright 通过，`tests/data/test_hk_gross_margin.py`、`test_hk_live_data.py`、`test_hk_report_directory.py`、`tests/test_hk_live_regression.py`、`tests/api/test_financial_trends_static.py` **122 passed**（4.39 秒）。其他同状态检查复用；未执行 Full，合并/发布前仍须全量。
 - 真实 `.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 本地验收：先用正常 Pipeline 财务刷新采到腾讯 96 期（2026-10-21T22:46:44.251869+08:00），再由浏览器真实提交 00700.HK 分析并收到响应。96 期均有毛利率，最新 229698000000÷401243000000＝57.24660617%；页面显示 57.25% 及计算说明，营业额仍为 3964.31 亿元。与本轮前的 96 期目录实样逐期比较，营收、净利润、EPS、总资产、总权益、归母权益、经营现金流七项 **0 差异**。
 - 真实报告恰为三条趋势：2024/2025/2026 半年营收、净利润连续增长，毛利率 52.95%→56.38%→57.25% 连续提高；没有多期大表或第四条摘要。下载接口 HTTP 正文同时保留 57.25%、公式、其他营业收入说明、原营业额和趋势；未宣称浏览器下载落盘已验证。1280px 与 390px 无水平溢出，窄屏卡片 x=12/width=366，公式正常换行；截图在主仓忽略目录 `tmp/acceptance/hk-gross-margin/`。
 - 服务已停止，临时页已关闭、视口恢复；缓存/截图/探针/测试产物不提交，旧缓存和历史归档不批量迁移。真实完整历史正向仅验收腾讯，不能推广为全部港股行业已验证；其他三标的是裁切科目测试。ROE、同行与新闻继续暂缓，无云端/QQ/付费模型验收，无推送、合并或发布，主项目 dev 的升级队列文档未触碰。
@@ -204,7 +204,7 @@
 
 规则层第一阶段验证记录（后续接线及验收见下文）：规则测试首次因模块不存在而失败；实现后首轮 28 项通过。测试辅助函数补充可空类型与结果断言后，指定主仓 venv 路径执行单文件 Pyright，0 错误。
 
-- `scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv`：Ruff 通过，Pyright 0 错误，数据层 321 项通过，检查目录清理成功。当时规则测试为 37 项。
+- `scripts/verify.ps1 -Scope Changed -VenvPath ./.venv`：Ruff 通过，Pyright 0 错误，数据层 321 项通过，检查目录清理成功。当时规则测试为 37 项。
 - 按 A 级模块要求完成一次规格/质量合并只读审查，复现并修正：整组缺失时跨修订/币种/范围混入，现金流专属起点与位置证据冲突，非法 Position 日期导致 TypeError，以及 null/None/- 被当作有效版本。另增加显式 `required_periods` 参数，拒绝以缺历史的短包冒充满足调用方窗口。
 - 审查问题先加入回归，出现 9 项预期失败；失败运行的缓存创建出现 WinError 5，保留原临时目录，不修改 ACL。随后修正并加入现金流算法类型与非法起点回归，最终新模块 55 项通过（`tests/data/test_financial_selection.py`），两文件 Ruff 与指定主仓 venv 的 Pyright 通过；未因纯模块边界补测而重复全项目检查。
 - 第一阶段 `FinancialSelection.supplements` 按报告期和字段保留来源；当时仅为内存契约，尚未接线，因此没有拆分提交为已交付功能。第二阶段已补缓存、报告及采集接线，以下记录为最终状态。
@@ -216,19 +216,19 @@
 - **缓存与报告**：FinancialData 的 financial_source/field_sources/field_positions/financial_selection_status/financial_selection_note 都是默认兼容公有字段，原 model_dump 缓存路径自动持久化；不改 Pipeline、TTL、断路器或旧缓存有效性。报告、网页已有覆盖组件、AI 共用 data_quality；仅显示最新期补位来源，逐期证据保留缓存，避免历史明细膨胀。
 - **样本**：六份 `tests/resources/data/a-financial-{sina,em}-{600519,688326,000001}.json` 裁自 2026-10-22 前述原始调查响应，各保留十二期、相关指标及标的/币种/报表范围元数据，不含完整页面/无关科目。同源对齐报告期、合并、CNY、基本金额及百分比单位；无法确认修订等效不生成 Position。verify.ps1 已有 resources/data→tests/data 映射，无需改脚本。完整原响应与实验脚本仍在忽略 tmp/acceptance。
 - **已知来源差异**：600519 2025-09-30 每股 OCF 新浪 30.406678、东财 30.502044764572，银行部分期披露精度亦不同；这不在先前九项事实比较中，不能据其余字段相同宣称全部等价。已加回归保留源值，不擅自统一每股算法、权益或旧主源输入。
-- **测试**：备用源离线 52 项通过；主适配器/旧主源/期间/缓存首轮 80 项通过。`scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv` 验证 710 项通过，Ruff、Pyright 通过；含 4 条已有依赖弃用警告及一次 pytest 缓存 WinError 5 警告，检查目录最终清理成功。不是全项目 Full。
+- **测试**：备用源离线 52 项通过；主适配器/旧主源/期间/缓存首轮 80 项通过。`scripts/verify.ps1 -Scope Changed -VenvPath ./.venv` 验证 710 项通过，Ruff、Pyright 通过；含 4 条已有依赖弃用警告及一次 pytest 缓存 WinError 5 警告，检查目录最终清理成功。不是全项目 Full。
 - **审查收敛**：S 级独立规格和质量审查发现资产/权益、毛利率/营收依赖遗漏及末期空壳占位，已补全依赖组和回归。先验证原包身份/重复，再复制隔离十一项数值均无事实的空行；任一有限值（含零、负值以及仅 EPS/扣非/普通权益）均保留更新期保护。最后相关回归 92 项通过；前一轮含报告测试 248 项通过，最终改动文件 Ruff、Pyright 通过，复用同状态其他测试结果，不重复全量。
 - **实际联测**：新增主源超时→新浪裁切响应→真实适配器/分析/SQLite 缓存→Markdown 联测，只有外部 HTTP 响应替换，无模型调用；第二次读取缓存保留来源、reported 标记及安全超时诊断，四个新浪请求只执行一次。全部缓存/报告专项最终 17 项通过。
-- **真实本地服务**：按 `D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 启动，源码来自本 worktree；cwd 为忽略 `tmp/acceptance/a-financial-live`，独立状态目录关闭 LLM/推送。两次 POST /api/v1/analyze 600519 返回 200，首次同花顺十二期、截止 2026-06-30；第二次财务缓存命中且保留原采集时间。报告详情、结构化快照、Markdown 下载均 200，下载 7,770 字符并包含来源/选包说明，commentary_status=disabled。另直接真实调用新浪公开接口，十二期且满足现有分析要求，positions 仍为空。
+- **真实本地服务**：按 `./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 启动，源码来自本 worktree；cwd 为忽略 `tmp/acceptance/a-financial-live`，独立状态目录关闭 LLM/推送。两次 POST /api/v1/analyze 600519 返回 200，首次同花顺十二期、截止 2026-06-30；第二次财务缓存命中且保留原采集时间。报告详情、结构化快照、Markdown 下载均 200，下载 7,770 字符并包含来源/选包说明，commentary_status=disabled。另直接真实调用新浪公开接口，十二期且满足现有分析要求，positions 仍为空。
 - **未验证项**：浏览器创建早于服务就绪遭连接拒绝；服务启动后浏览器观察被工具安全策略阻止，未绕过，未将 HTTP 验收冒充浏览器目视验收。没有改前端样式/SSE；页面目视效果仍待可用浏览器验证。东财本轮为真实响应离线回放，未重复全部供应商实时网络；北京市场和全市场覆盖未由三个样本证明。既有 Pipeline 两次尝试及原主源 SDK 超时策略未重构，极端全源失败延迟仍有后续优化空间。不做云端/QQ/付费模型，不改版本，不推送合并发布。
 - **最终消费方复核**：额外运行 `tests/test_enrichers.py tests/test_scoring.py tests/analysis/scorers tests/core/test_pipeline.py tests/analysis/test_financial.py`，85 项通过，未扩大为 Full。暂存内容与已验证源码一致，`git diff --cached --check` 通过。本轮独立验收服务 PID 9928 已核对启动命令并停止；报告和日志保留忽略目录，不提交临时产物。原主仓未参与本次代码编辑。
 
 #### A 股主备收尾验收（2026-10-22）
 
-- 本轮沿用同一工作树和同主题文档，补做上一节遗留的浏览器目视与全量门禁。真实服务沿 `D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 启动，cwd 为忽略 `tmp/acceptance/a-financial-live`，工作树 PYTHONPATH 加载源码，LLM/推送关闭。浏览器为真实 Edge（headless + CDP，非 Mock），从页面输入 600519 并点击“生成研报”，报告生成时间 `2026-10-22T14:12:19.277955+08:00`，11 个报告章节均渲染，无“分析失败”文案。
+- 本轮沿用同一工作树和同主题文档，补做上一节遗留的浏览器目视与全量门禁。真实服务沿 `./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 启动，cwd 为忽略 `tmp/acceptance/a-financial-live`，工作树 PYTHONPATH 加载源码，LLM/推送关闭。浏览器为真实 Edge（headless + CDP，非 Mock），从页面输入 600519 并点击“生成研报”，报告生成时间 `2026-10-22T14:12:19.277955+08:00`，11 个报告章节均渲染，无“分析失败”文案。
 - 目视与 DOM 检查：标题为贵州茅台；财务维度显示“财务健康 正常”、最新报告期、营收/净利润/总资产/股东权益/ROE/毛利率、`财务金额口径 CNY`、经营现金流 707.74 亿及经营趋势；数据覆盖显示“财务 正常 / 12期财报 / 数据来源 同花顺财报 / 财务包说明 完整来源包 / 缓存状态 缓存，原采集时间 2026-10-22T13:40:40.191647+08:00”。本次浏览器读取的是上节两次真实 POST 生成的缓存包，不是本轮重新联网采集；未把缓存渲染表述为新的实时采集。
 - 宽屏 1280px：`clientWidth=scrollWidth=1280`，报告卡 x=234 / width=980；390px：`clientWidth=scrollWidth=390`，卡片 x=12 / width=366，财务与数据覆盖章节均正常换行，无遮挡或水平溢出。截图在主仓忽略目录 `tmp/acceptance/report-p0/a-financial-browser-{wide,390,financial-wide,financial-390,quality-wide,quality-390}.jpg`；CDP 脚本与断言结果在 worktree 忽略目录 `tmp/acceptance/a-financial-browser-*.py|json`。
-- 全量门禁首轮 `scripts/verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv`：Ruff 通过、Pyright 0 错误/警告，pytest **1 failed, 2237 passed, 4 skipped**（224.69 秒）。唯一失败 `tests/api/test_static_strategy_indices.py::test_strategy_report_units_missing_and_legacy` 为 P0 数值格式化统一两位小数后遗留的旧断言（期望“40%”，实际“40.00%”，同测试其他百分比均已是两位小数），不是本事项业务回归；已保留首轮失败日志。最小修复将该断言更新为“40.00%”，该文件复跑 **6 passed**。
+- 全量门禁首轮 `scripts/verify.ps1 -Scope Full -VenvPath ./.venv`：Ruff 通过、Pyright 0 错误/警告，pytest **1 failed, 2237 passed, 4 skipped**（224.69 秒）。唯一失败 `tests/api/test_static_strategy_indices.py::test_strategy_report_units_missing_and_legacy` 为 P0 数值格式化统一两位小数后遗留的旧断言（期望“40%”，实际“40.00%”，同测试其他百分比均已是两位小数），不是本事项业务回归；已保留首轮失败日志。最小修复将该断言更新为“40.00%”，该文件复跑 **6 passed**。
 - 重跑 Full：Ruff 通过、Pyright 0 错误/警告，pytest **2238 passed, 4 skipped, 12 warnings**（206.93 秒，既有 Starlette/LangGraph 弃用警告），校验脚本已清理成功临时目录；失败首轮的诊断目录保留在忽略 `tmp/pytest/verify-11404-*`。浏览器验收后服务与 Edge 已停止，行业映射未被改写；本轮未做云端/QQ/付费模型调用，不修改版本，不推送合并发布。
 - 覆盖边界仍保留：东财部分仍为真实响应离线回放；北京市场及全市场覆盖未由三个样本证明；浏览器证据来自 headless Edge 的 DOM 与截图，不冒称人工桌面窗口观察；旧缓存与历史归档未迁移。
 
@@ -260,7 +260,7 @@
 
 用户已确认零/微小非零/缺失三种展示行为，继续复用 codex/report-p0 工作树（起点 c813bad）。先测试，再新增独立报告展示转换，保留 section 原始 summary/metrics/tag，新增 display 文案及徽标元数据；综合研判仍使用原分析标签。网页、Markdown 与多指数对比使用 display，终端比较优先取展示标签。公共数值格式只为资金字段避免将微小非零值显示为零，保持既有亿单位或单位未记录提示。验证 raw tag、原始结果、composite/position 不变，覆盖零值与另一个非零字段混合、None/NaN/Inf、正负小值及正常值。按改动范围 Ruff/Pyright/pytest；本地真实服务提交指数分析并核对展示，不改变布局，不做云端验收，不推进 P1 或合并发布。
 
-用户已确认完整规则及金额自动单位。工作树 D:/code/stock_robot/tmp/worktrees/report-p0，分支 codex/report-p0，起点 dev 7f45655；复用主仓 .venv 并显式 PYTHONPATH 指向工作树 src。原主题文档收敛于本设计和本计划。
+用户已确认完整规则及金额自动单位。工作树 ./tmp/worktrees/report-p0，分支 codex/report-p0，起点 dev 7f45655；复用主仓 .venv 并显式 PYTHONPATH 指向工作树 src。原主题文档收敛于本设计和本计划。
 
 1. 先补股票估值回归：688326 负 PE 不产生折价；有限正数公共判定和分位区间检查；行业充实、三种 scorer、估值分析器逐层防御。保留正常得分、权重、银行/周期专项规则和市值排名。无有效估值时无维度评分，不重分权重。
 2. 补指数回归：普通指数样本无效不能泄露分位/低估标签至报告、综合判断或 LLM；复用有效性判定但保留策略指数独立口径。验证正常路径不变。
@@ -275,7 +275,7 @@
 - 新增共享资金展示转换，单指数、比较表、Markdown、CLI 和网页统一使用展示标签；原始 summary/metrics/tag、综合研判及仓位系数不回写、不重算。零值显示“无净流入或净流出”，缺失显示“暂无数据”，微小非零值保留有效精度；单位沿用既有口径，不猜测缩放。
 - 回归覆盖负零、零与非零混合、None/NaN/Inf、正负微小值、普通值和不可用状态；验证原始分析结果、标签及综合结果不变。Python/JavaScript 数值契约包含科学计数法边界。
 - 合并规格/质量审查发现 Markdown 综合表和不可用摘要两处仍走旧文案，已修复、增加断言并复审关闭。
-- 最终执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff 通过，Pyright 0 错误/警告，pytest **490 passed, 3 skipped, 4 warnings**（30.48 秒；既有 Starlette/LangGraph 弃用警告）。未运行 Full 门禁；合并/发布前仍需全量验证。
+- 最终执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff 通过，Pyright 0 错误/警告，pytest **490 passed, 3 skipped, 4 warnings**（30.48 秒；既有 Starlette/LangGraph 弃用警告）。未运行 Full 门禁；合并/发布前仍需全量验证。
 - 使用工作树 PYTHONPATH 与主仓 `.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 启动真实服务，浏览器提交 000300、000905；卡片、摘要与比较列均正确显示零资金流，主力资金缺失保持“暂无数据”。1280px 和 390px 页面无水平溢出，窄屏文案正常换行。截图保存主仓忽略目录 `tmp/acceptance/capital-display/`。沪深 300 本次行情缺失在页面明确显示，不属于本轮修复范围。
 - 微小值和非有限值为离线回归覆盖，并非真实网络样本；未做云端、QQ 或付费模型验收。历史归档不重写，数据源、计算规则、插件与版本号不变。用户已发版，本轮与此前 P0 修复留作下一版本；不改写发布标签，不推送、合并或发布。
 
@@ -285,7 +285,7 @@
 - 指数普通/策略分支、概览、比较表均阻断无效历史分位；策略空快照的提前返回也清除残留分位。摘要与表格复用格式化，零涨跌幅显示 0.00%。
 - 公共格式化覆盖字典、列表表格、模型事实、网页及概览；金额按基本单位万/亿缩放。审查发现北向资金已有“亿”单位，因此单独保留原单位，其他单位未记录的资金字段明确说明、不猜测缩放。财报币种缺失明确原币，不进行换汇。
 - 双只读规格/质量审查指出策略提前返回分位、资金单位、指数摘要精度三项；已修复并复核关闭。银行旧断言已同步两位百分数；未变更评分档位、权重或 P1 同行池。
-- 最终门禁：`scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`，46 个暂存文件，Ruff 通过、Pyright 0 错误/警告，pytest **929 passed, 3 skipped, 4 warnings**（84.90 秒；既有 Starlette/LangGraph 弃用警告）。最终检查目录由脚本清理；失败诊断目录保留。未执行全项目 Full 门禁，合并/发布前仍须执行。
+- 最终门禁：`scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`，46 个暂存文件，Ruff 通过、Pyright 0 错误/警告，pytest **929 passed, 3 skipped, 4 warnings**（84.90 秒；既有 Starlette/LangGraph 弃用警告）。最终检查目录由脚本清理；失败诊断目录保留。未执行全项目 Full 门禁，合并/发布前仍须执行。
 - 真实启动：工作树 PYTHONPATH + 主仓 `.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`。浏览器实际提交 688326、00700.HK、000300 并收到响应；未替换网络数据源或挂载 Mock 页面。A 股真实报告展示 26.23 亿、-3.82 亿、-9.56%，负 PE 不作折价；港股明确原币且历史分位不足，评分不适用；指数快照可用但无分位时不判断高低估。1280px 与 390px 无页面水平溢出，个股窄屏卡片 x=12/width=366。
 - 报告库打开真实归档通过；浏览器下载事件等待超时，随后使用页面提供的真实下载路由核对 HTTP 正文（9,833 字符），金额/百分比/无效 PE 完整且无错误 -150.6%。不能据此声称浏览器落盘路径已验收。截图在主仓忽略目录 `tmp/acceptance/report-p0/`，不提交。
 - 原始数值、历史归档未批量改写，插件代码与版本未改；本地服务已停止。运行自动刷新的 `data/industry_mapping.csv` 已留诊断副本并还原，不混入本事项。
@@ -293,7 +293,7 @@
 - 手动成功测试的三处旧临时目录清理被环境策略拒绝，未执行且不重试；仅保留忽略目录内的测试产物，不影响已通过的检查。最终门禁自身创建的成功目录已由脚本正常清理。
 
 日期：2026-10-08。用户已确认最终预览及正式实现，包含 Markdown 与 AstrBot 插件兼容；不再请求重复确认。
-工作树：C:/Users/25618/.codex/worktrees/report-usability/stock_robot。基础 dev。复用 D:/code/stock_robot/.venv 的工具，显式 PYTHONPATH 指向工作树 src；真实启动时通过工作目录和 PYTHONPATH 载入工作树。
+工作树：report-usability 工作树。基础 dev。复用 ./.venv 的工具，显式 PYTHONPATH 指向工作树 src；真实启动时通过工作目录和 PYTHONPATH 载入工作树。
 
 ## 最终范围与不变量
 - 保留全部原有指标、章节、风险；数据缺失不是公司风险；四个计分维度完整才允许操作信号/仓位。原评分权重保持。
@@ -322,7 +322,7 @@
 4. 主会话：API/会话报告适配、AI重试（只使用已保存的结构化报告中的指标/维度，不引入采集恢复快照；校验数据字段/尺寸，不信任客户端信号/分数）、缓存版本、相关接口测试；AI迟到响应不覆盖当前报告。按范围审查并修复后本地提交。
 
 ## 验证与提交
-先红后绿；工具使用 D:/code/stock_robot/.venv/Scripts/python -m pytest，每轮 tmp/pytest/<范围>-PID-GUID/basetemp和cache。各所有权任务只改自身文件，不独自提交；主会话按完整阶段验证后提交。单文件 Ruff/Pyright，相关pytest；门禁 -Scope Changed -Source Staged，无法归类显式文件。不默认全量。
+先红后绿；工具使用 ./.venv/Scripts/python -m pytest，每轮 tmp/pytest/<范围>-PID-GUID/basetemp和cache。各所有权任务只改自身文件，不独自提交；主会话按完整阶段验证后提交。单文件 Ruff/Pyright，相关pytest；门禁 -Scope Changed -Source Staged，无法归类显式文件。不默认全量。
 真实 .venv/Scripts/stock-robot.exe run --host127.0.0.1 --port8765，浏览器真实发送并收到响应；报告/配置/日志/推送/雷达/指数在宽屏和390px无溢出。覆盖AI重试、切换会话与回返、Markdown报告库下载和AstrBot客户端契约；真实转图如无法联网如实报告，不冒称通过。保存截图。S级整合进行规格/质量审查与修复复审。未授权推送或发布。
 
 AI重试实现明确为服务端短期报告上下文，容量64、过期30分钟，只保留解读所需报告和原Markdown上下文；不接受客户端旧评分，也不构建采集恢复。成功后更新本次Markdown，原列表/下载契约保留。
@@ -431,7 +431,7 @@ AI重试实现明确为服务端短期报告上下文，容量64、过期30分�
 - 用户逐项确认的最新计分规则集中写入原设计文末“五维计分调整”，不建立额外正式文档。最终权重为财务/技术/估值/行业/舆情 30/20/25/20/5，两市一致；行业按同行经营分、舆情风险 0/2/5/10 反向参与，取消全部风险标签额外扣分。业务代码仍为 `7a7b5ae`，此次只修改设计记录。
 - 港股评分需要同时处理管道配置加载、技术/估值禁用分支、报告与覆盖率清分逻辑。已核对原财务配置、原分位和风险计算、港股财务采集、财务充实器、舆情充实器和已有新闻来源，未派发实现任务。
 - 最小 ROE 档位探针通过工作树 `.venv/Scripts/python` 执行，只读配置并调用纯函数，确认通用模板百分数阈值与小数比例输入不一致；现有名为“15%得满分”的测试只断言总分大于零，不能证明 ROE 子项正确。后续实现需要针对实际 YAML 的子项断言。
-- 港股年度/非年化/年化 ROE 事实直接检查原 2026-10-24 同源探针响应 `D:/code/stock_robot/tmp/industry-peer-design/hk-sector.json` 的腾讯两期行，未发起额外财报采集。用户后续已确认财务维度 ROE 使用最近完整年度，两市一致；尚未正式实现。
+- 港股年度/非年化/年化 ROE 事实直接检查原 2026-10-24 同源探针响应 `./tmp/industry-peer-design/hk-sector.json` 的腾讯两期行，未发起额外财报采集。用户后续已确认财务维度 ROE 使用最近完整年度，两市一致；尚未正式实现。
 - 资讯能力探针仅调用已有 `data.hk_news.search_news('腾讯控股')` 一次，无模型调用、无正式缓存写入。返回 100 条，均有 `content`，包含来源、日期、链接等字段；完整响应留 `tmp/scoring-design/eastmoney-hk-news-tencent.json`。这是一次字段能力验证，不代表相关性、事实核实、窗口完整性或舆情评分已验证。
 - 以上为设计调查和隔离纯函数探针，未运行业务 pytest/Ruff/Pyright 或新评分的真实服务验收。完整业务方案、重要取数/模型预算和评分展示预览确认前，不正式实现；不提交未收敛的逐轮设计改动。
 - 已将完整落地建议和评分展示预览收敛到原设计末尾，明确财务缺项/同类型毛利率、港股评分模板、现有限量新闻与港股新增一次批量标注、旧报告口径及交易信号边界；这些新细节随完整方案等待整体确认，不当作已授权实现。
@@ -479,7 +479,7 @@ AI重试实现明确为服务端短期报告上下文，容量64、过期30分�
 - 本次真实舆情均未计分：茅台有效评估2条但存在相关内容不足条目；腾讯部分关键词检索失败，已有新闻作为参考且有效评估0条。页面、Markdown和AI均说明无法评估，不把本次结果当作零风险或完整覆盖成功；四档真实有效评分分支由确定性回归验证，未强行追加模型调用制造成功样本。
 - 实际点击报告库结构化视图与下载，核对新生成时间戳、五项权重、两期经营、来源/有效同行、无同行名单与旧“不计分”文案；1440px/390px无水平溢出，并查看实际评分卡与风险卡截图。首次浏览器脚本误用评分卡class定位，改为实际section id继续已生成归档，不重复模型；报告库曾缓存旧腾讯列表，使用现有刷新按钮后按新报告时间戳验证下载，未改写旧报告。真实首条会话发送响应通过，零页面脚本错误；SSE未修改，原断连与切换验收结果沿用。脚本、下载和截图留忽略的 `tmp/peer-acceptance/`。
 - 同主题仍只维护本设计与本实施文档。范围门禁结果复用后仅补暂存差异检查；源代码、测试及原两文档一次本地中文提交，报告/快照/日志/配置/预览均不提交。部分早期测试目录清理被自动策略以 `blocked by policy` 拒绝，未重试或改ACL；失败与诊断产物保留，不影响通过结果。尚未验证全市场覆盖、所有行业线上稳定性、收费/生产推送及完整项目回归；本事项不包含行业周期/前景研究，不推送、合并或发布。
-- 最终暂存86个文件，`git diff --cached --check`通过，Staged Changed计划仍无未映射项；复用已通过的相同源码检查，不再启动整套回归。已核对并停止本任务启动的8765服务。全局 `Get-Command stock-robot` 指向用户目录旧安装，但本次始终显式调用项目启动器，其内嵌路径为 `D:/code/stock_robot/.venv/Scripts/python.exe`，并以PYTHONPATH加载工作树源码；Anaconda仅为该虚拟环境的base_prefix。所有测试结束后，对两份新成功运行目录核对绝对路径并尝试清理，自动审批再次返回 `blocked by policy`，未执行、未重试；产物完整保留。
+- 最终暂存86个文件，`git diff --cached --check`通过，Staged Changed计划仍无未映射项；复用已通过的相同源码检查，不再启动整套回归。已核对并停止本任务启动的8765服务。全局 `Get-Command stock-robot` 指向用户目录旧安装，但本次始终显式调用项目启动器，其内嵌路径为 `./.venv/Scripts/python.exe`，并以PYTHONPATH加载工作树源码；Anaconda仅为该虚拟环境的base_prefix。所有测试结束后，对两份新成功运行目录核对绝对路径并尝试清理，自动审批再次返回 `blocked by policy`，未执行、未重试；产物完整保留。
 
 ### 用户确认：多风格观察并入第四节（2026-10-25）
 
@@ -502,9 +502,9 @@ AI重试实现明确为服务端短期报告上下文，容量64、过期30分�
 #### 接手位置与状态
 
 - 用户因 Codex 额度不足要求交给 Claude，接手时停止在只读问题诊断；三个问题已在本计划末尾「三处证据缺口最小修复」完成修复与验收。本节保留接手时的诊断状态，不再作为当前未修复依据。
-- 必须继续使用工作树 `C:/Users/25618/.codex/worktrees/industry-comparison/stock_robot`，分支 `codex/industry-comparison`。原仓 `D:/code/stock_robot` 存在其他事项改动，不直接在原仓修改、不覆盖其文档、不自动合并或推送。交接记录写入前工作树干净。
+- 必须继续使用工作树 `industry-comparison 工作树`，分支 `codex/industry-comparison`。原仓 `仓库根目录` 存在其他事项改动，不直接在原仓修改、不覆盖其文档、不自动合并或推送。交接记录写入前工作树干净。
 - 最近业务提交：`d16f15a` 五维评分、`2e9936d` 多风格观察并入第四节、`c647d7e` 缺失操作信号占位。后续交接提交仅补本文，不改变业务。未建立新设计/实施文档，同主题只维护原spec与本plan。
-- 当前工作树无 `.codegraph`，可直接使用rg/源码；原仓索引不能代表工作树的新源码。先遵守根AGENTS及 `C:/Users/25618/.codex/skills/design-before-implementation/SKILL.md`。已确认方案无需重复确认，但本节尚未确认的新修复路线或规则变更须先说明具体方案，不能直接放松信号条件。
+- 当前工作树无 `.codegraph`，可直接使用rg/源码；原仓索引不能代表工作树的新源码。先遵守根AGENTS及 `design-before-implementation 技能`。已确认方案无需重复确认，但本节尚未确认的新修复路线或规则变更须先说明具体方案，不能直接放松信号条件。
 
 #### 用户已确认的关键边界
 
@@ -1287,7 +1287,7 @@ Expected: Ruff/Pyright/pytest 通过，无未映射文件。若脚本提示未�
 使用项目标准路径启动隔离 cwd/config：
 
 ```powershell
-$root = "D:\code\stock_robot"
+$root = "仓库根目录"
 $instance = Join-Path $root "tmp\valuation-acceptance\instance"
 New-Item -ItemType Directory -Force $instance | Out-Null
 $env:PYTHONPATH = Join-Path $root "src"
@@ -1370,7 +1370,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/api/v1/analyze `
 - A/HK 行情在来源选择前检查有限值、OHLC、日期及重复冲突，沿用现有备用源及请求预算。最新截止日期与完整窗口覆盖分别约束后续结果，拒绝倒退或覆盖骤减，不跨源拼接。
 - 历史参考只在数据覆盖与时效区展示，并标记 `reference_only`。批量解读排除参考；ReAct 使用实际 LangChain `content_and_artifact` 接口，模型 content 过滤参考，用户 artifact 保留完整报告。历史工具消息与工具选择摘要同样过滤，原始存档不改写。解析失败且含参考标记的旧消息不向模型暴露原值。
 - 测试先行及独立规格、质量审查均已完成；最终两项审查无剩余 P1/P2。新增回归覆盖原采集时间、参考年龄、等待/强刷、正常空结果、永久 TTL 降级上限、并发及模型/存档隔离。
-- 执行 `scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv`：Ruff/Pyright 通过，所选 pytest 首轮 **1750 通过、3 失败**，13 条既有依赖警告。失败均为既有行情测试使用固定 2026 年 1 月样本却未指定请求窗口；新增日期校验正确拒绝窗口外数据，测试已显式设置对应起止日期。修正后相关范围 **45 通过**，最终 provenance/类型回归 **34 通过**；另有模型隔离相关 **51 通过**、核心兼容 **88 通过**。批次有重叠，不相加；最终全部改动 Python 文件 Ruff/Pyright 零错误。未运行 Full，也未将首轮门禁表述为全部通过。详细日志为 `tmp/reliability-verify.log` 及 `tmp/pytest/` 对应独立目录。
+- 执行 `scripts/verify.ps1 -Scope Changed -VenvPath ./.venv`：Ruff/Pyright 通过，所选 pytest 首轮 **1750 通过、3 失败**，13 条既有依赖警告。失败均为既有行情测试使用固定 2026 年 1 月样本却未指定请求窗口；新增日期校验正确拒绝窗口外数据，测试已显式设置对应起止日期。修正后相关范围 **45 通过**，最终 provenance/类型回归 **34 通过**；另有模型隔离相关 **51 通过**、核心兼容 **88 通过**。批次有重叠，不相加；最终全部改动 Python 文件 Ruff/Pyright 零错误。未运行 Full，也未将首轮门禁表述为全部通过。详细日志为 `tmp/reliability-verify.log` 及 `tmp/pytest/` 对应独立目录。
 - 按真实启动路径运行隔离服务，先正常联网生成 `600519` 与 `00700.HK` 报告，再仅对验证服务进程配置不可达代理，触发实际数据源失败。两市场财务/技术评分均为空、操作信号为空，旧值只作历史参考；仍有事实的其他维度按原规则继续计分。逐项对比成功与失败报告，财务/行情参考原采集时间完全一致，未被失败时间或报告生成时间改写。
 - Edge 在真实服务完成报告库查看、Markdown 下载、1440/390 宽屏检查及真实 AI 发送/工具响应，无水平溢出或页面脚本错误；人工查看窄屏截图确认参考标签、来源、日期与指标可读。真实工具 artifact 保留参考，重新打开归档、切换新会话后返回均能恢复完整研报。完整响应、脚本、下载和截图留在忽略目录 `tmp/reliability-acceptance/`，验收结果为 `browser-result.json`、`reopen-result.json`；模型输入隔离另由实际 LangChain ToolMessage 回归验证，不仅凭最终 AI 文案判断。
 - 验收脚本最初按股票代码查找实际被截短的会话标题导致超时，后改按真实 session_id；PowerShell 自动将 ISO 时间解析为日期造成字符串断言误报，后用原始 JSON 字段逐项对比通过。这两项为验收脚本问题，没有据此修改产品代码。

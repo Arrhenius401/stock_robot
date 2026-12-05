@@ -2,7 +2,7 @@
 
 ## 基线与验证运行约定
 
-工作树 codex/stock-report-refinement，基线 fbd9513。设计见同月2026-10-28-stock-report-refinement.md。复用 D:/code/stock_robot/.venv/Scripts/python.exe，显式设置 PYTHONPATH 为本工作树 src，禁止裸python；pytest每次唯一 tmp/pytest/<范围>-<PID>-<GUID>，失败保留，成功后仅清理本次目录。无新依赖。
+工作树 codex/stock-report-refinement，基线 fbd9513。设计见同月2026-10-28-stock-report-refinement.md。复用 ./.venv/Scripts/python.exe，显式设置 PYTHONPATH 为本工作树 src，禁止裸python；pytest每次唯一 tmp/pytest/<范围>-<PID>-<GUID>，失败保留，成功后仅清理本次目录。无新依赖。
 
 ## 接口与任务划分
 

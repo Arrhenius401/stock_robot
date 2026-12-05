@@ -36,9 +36,9 @@
 
 ### 验证证据
 
-工作树：`C:\Users\25618\.codex\worktrees\index-data-efficiency\stock_robot`；运行时：`D:\code\stock_robot\.venv`。执行输出及实际 import 均确认工作树源码。
+工作树：`index-data-efficiency 工作树`；运行时：`.\.venv`。执行输出及实际 import 均确认工作树源码。
 
-- `verify.ps1 -VenvPath D:\code\stock_robot\.venv -Files scripts/verify-runtime.py,tests/test_verify_script.py`：Ruff/Pyright 通过，13 个测试通过。包含嵌套临时配置检出实际类型错误、运行时路径计划、目录创建失败恢复 PYTHONPATH。
+- `verify.ps1 -VenvPath .\.venv -Files scripts/verify-runtime.py,tests/test_verify_script.py`：Ruff/Pyright 通过，13 个测试通过。包含嵌套临时配置检出实际类型错误、运行时路径计划、目录创建失败恢复 PYTHONPATH。
 - 数据层初次定向四文件测试：56 通过。两个审查修复后，仅复核 `test_official_history.py`：13 通过；Ruff/Pyright 通过。覆盖跨实例和真实采集器共用请求、来源失败隔离与 TTL 恢复、修订删除、未来数据、成立日期、周期校准和旧失败状态恢复。
 - 稳定版组合检查选择指数模块、API 应用与验证入口：Ruff/Pyright 通过；210 通过、3 跳过、4 失败。失败均为报告测试使用旧接口替身，已改为名义继承真实 Provider；随后仅复核 `test_strategy_valuation_reports.py`，8 通过，Ruff/Pyright 通过。没有将该次失败描述为全通过。
 - 探针修复后定向检查：Ruff/Pyright 通过，20 个测试通过，耗时 6.41 秒。覆盖本地持续滴流四秒预算终止、进程回收、正常响应传输、临时文件清理、PB 错误结构与合法空列表。
@@ -98,8 +98,8 @@
 在工作树内显式传入已准备好的运行时，不必重复同步依赖或修改主仓库的 editable 安装。
 
 ```powershell
-.\scripts\verify.ps1 -Scope Changed -VenvPath D:\code\stock_robot\.venv -PlanOnly
-.\scripts\verify.ps1 -Scope Changed -VenvPath D:\code\stock_robot\.venv
+.\scripts\verify.ps1 -Scope Changed -VenvPath .\.venv -PlanOnly
+.\scripts\verify.ps1 -Scope Changed -VenvPath .\.venv
 ```
 
 计划显示 `SourceRoot` 与 `RuntimeRoot`。实际执行先核验各源码包来自当前工作树，再生成沿用 `pyproject.toml` 的 Pyright 配置；pytest 同样使用工作树源码。运行结束恢复调用者的 `PYTHONPATH`。每次检查采用唯一临时目录，成功后清理，失败保留。

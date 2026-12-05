@@ -120,7 +120,7 @@ API 已核对：SQLite 有逐日在池信号和三维分、无调出后分数；
 
 ### 基准与验证记录
 
-执行入口：`.venv/Scripts/python -m backtest.daily_research --dataset D:/code/stock-robot-datasets/local/builds/optimization-acceptance/warm/build-tlfkisq_ --output tmp/<新的研究目录>`，可加 `--baseline-only`。当前完整研究目录为 `tmp/single-stock-model-20261203/`。留出开始前的中断可用 `--resume` 重跑，复用调出后评分缓存；写入留出参数锁之后禁止恢复时重新拟合。
+在 PowerShell 中将 `$datasetDir` 设为已验收数据集的构建目录，`$outputDir` 设为本次研究的输出目录，再运行 `.venv/Scripts/python -m backtest.daily_research --dataset "$datasetDir" --output "$outputDir"`，可加 `--baseline-only`。当前完整研究目录为 `tmp/single-stock-model-20261203/`。留出开始前的中断可用 `--resume` 重跑，复用调出后评分缓存；写入留出参数锁之后禁止恢复时重新拟合。
 
 2018–2024 基准共 543 个独立测试账户，493 只发生交易，1,338 笔成交，922,557 条逐日净值。全部股票的平均净收益 -6.97%、平均最大回撤 -50.29%、平均累计双边换手 2.4563 倍（年化 0.3643 倍）。这些是逐股独立统计，不是投资组合回报。价格回报未计分红送转，全部标的在相同日历起点为空仓。
 

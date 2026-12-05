@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Python 测试使用 D:\code\stock_robot\.venv\Scripts\python.exe -m pytest；Ruff 使用 VS Code 扩展 bundled 的通配符路径。
+- Python 测试使用 .\.venv\Scripts\python.exe -m pytest；Ruff 使用 VS Code 扩展 bundled 的通配符路径。
 - analyze、index 与 run 只显示 Spinner、阶段描述和横向条；transient=True 清理，绝不显示完成计数。
 - 临时会话绝不写 SQLite；真实 ID 由服务端生成；历史空会话、清空会话 UI/API/测试一并删除。
 - 仅允许配置白名单字段；密钥默认脱敏，空密钥更新保留原值；host/port 只提示重启。
@@ -127,7 +127,7 @@ def test_create_cli_progress_matches_run_style():
 
 - [ ] **Step 2: 运行失败测试**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/test_cli.py tests/test_cli_index.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/test_cli.py tests/test_cli_index.py -q
 
 Expected: FAIL，无法导入工厂。
 
@@ -150,7 +150,7 @@ def _create_cli_progress():
 
 - [ ] **Step 4: 验证**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/test_cli.py tests/test_cli_index.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/test_cli.py tests/test_cli_index.py -q
 
 Expected: PASS。
 
@@ -198,7 +198,7 @@ def test_draft_id_creates_server_uuid(store, facts_path):
 
 - [ ] **Step 2: 运行失败测试**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_sessions.py tests/api/test_app.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_sessions.py tests/api/test_app.py -q
 
 Expected: FAIL，空会话仍存在、草稿 ID 被直接写入，或旧路由仍返回 200。
 
@@ -221,7 +221,7 @@ def purge_empty_sessions(self) -> int:
 
 - [ ] **Step 4: 验证**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_sessions.py tests/api/test_app.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_sessions.py tests/api/test_app.py -q
 
 Expected: PASS。
 
@@ -261,7 +261,7 @@ if (store.currentSessionId !== draftId || document.getElementById("chatInput").v
 
 - [ ] **Step 2: 运行失败测试**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_static.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_static.py -q
 
 Expected: FAIL，当前实现会创建会话、不能迁移草稿且仍有清空按钮。
 
@@ -285,7 +285,7 @@ ensureSession 仅创建 draft- 加随机 UUID 的 ID 和空缓存。新建按钮
 
 - [ ] **Step 4: 验证**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_static.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_static.py -q
 
 Expected: PASS。
 
@@ -320,7 +320,7 @@ async def test_config_update_keeps_blank_secret_and_flags_restart(client):
 
 - [ ] **Step 2: 运行失败测试**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_configuration.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_configuration.py -q
 
 Expected: FAIL，模块和路由尚不存在。
 
@@ -342,7 +342,7 @@ configuration.py 定义嵌套白名单和纯函数校验。新增 Config.update(
 
 - [ ] **Step 4: 验证**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_configuration.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_configuration.py -q
 
 Expected: PASS。
 
@@ -376,7 +376,7 @@ git commit -m "feat(配置): 提供受控的配置管理接口"
 
 - [ ] **Step 2: 运行失败测试**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_static.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_static.py -q
 
 Expected: FAIL，设置模块和页面不存在。
 
@@ -388,7 +388,7 @@ settings.js 由字段元数据数组渲染 LLM、数据与缓存、服务、推�
 
 - [ ] **Step 4: 验证**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/api/test_static.py tests/api/test_app.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/api/test_static.py tests/api/test_app.py -q
 
 Expected: PASS。
 
@@ -411,13 +411,13 @@ git commit -m "feat(界面): 添加可视化配置管理页"
 
 - [ ] **Step 2: 运行针对性回归**
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest tests/test_cli.py tests/test_cli_index.py tests/api/test_sessions.py tests/api/test_app.py tests/api/test_configuration.py tests/api/test_static.py -q
+Run: .\.venv\Scripts\python.exe -m pytest tests/test_cli.py tests/test_cli_index.py tests/api/test_sessions.py tests/api/test_app.py tests/api/test_configuration.py tests/api/test_static.py -q
 
 Expected: PASS。
 
 - [ ] **Step 3: 使用真实启动路径验收**
 
-Run: D:\code\stock_robot\.venv\Scripts\stock-robot.exe run
+Run: .\.venv\Scripts\stock-robot.exe run
 
 在浏览器检查：启动进度结束后消失；空会话刷新后不恢复、连续新建仅清空输入；发送后真实会话可恢复；配置可保存，host/port 有重启提示，眼睛开关显示/隐藏完整密钥。
 
@@ -431,7 +431,7 @@ Run: pyright
 
 Expected: 0 errors。
 
-Run: D:\code\stock_robot\.venv\Scripts\python.exe -m pytest -q
+Run: .\.venv\Scripts\python.exe -m pytest -q
 
 Expected: 全部通过。
 

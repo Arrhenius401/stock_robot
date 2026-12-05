@@ -1839,7 +1839,7 @@ if os.path.isdir(static_dir):
 
 - [ ] **Step 3: 验证 Uvicorn 启动**
 
-Run: `cd d:/code/stock_robot && PYTHONPATH=src python -m uvicorn api.app:app --host 127.0.0.1 --port 8000 &`
+Run: `PYTHONPATH=src python -m uvicorn api.app:app --host 127.0.0.1 --port 8000 &`
 Then: `curl http://127.0.0.1:8000/health`
 Expected: `{"status":"ok","version":"0.1.0"}`
 

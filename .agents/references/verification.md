@@ -20,7 +20,7 @@
 
 ## 环境事实
 
-- `python`/`pip` 裸命令指向 Anaconda（`D:\Private File\Anaconda`）——**所有 Python 命令显式用 `.venv/Scripts/python`**；Anaconda 缺 pytest-asyncio，用它跑 async 测试会误报失败
+- `python`/`pip` 裸命令可能指向系统 Python 或 Anaconda——**所有 Python 命令显式用 `.venv/Scripts/python`**；Anaconda 缺 pytest-asyncio，用它跑 async 测试会误报失败
 - 首次开发环境同步执行 `.\scripts\bootstrap-dev.ps1`；它将 Ruff、Pyright、pytest 固定到 `.venv`，不依赖 VS Code 扩展或用户目录中的全局工具。
 - 环境探测合并为一条命令（`which python ruff pyright`），不要逐个探测
 

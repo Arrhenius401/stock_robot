@@ -90,7 +90,7 @@ data:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/utils/test_config.py -v
+.venv/Scripts/python -m pytest tests/utils/test_config.py -v
 ```
 Expected: FAIL — `ModuleNotFoundError: No module named 'src.utils.config'`
 
@@ -230,7 +230,7 @@ class Config:
 - [ ] **Step 6: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/utils/test_config.py -v
+.venv/Scripts/python -m pytest tests/utils/test_config.py -v
 ```
 Expected: PASS (6 tests)
 
@@ -257,7 +257,7 @@ stock-robot analyze 000001
 - [ ] **Step 8: 安装项目和开发依赖**
 
 ```bash
-cd D:/code/stock_robot && pip install -e ".[dev]"
+.venv/Scripts/python -m pip install -e ".[dev]"
 ```
 Expected: 无错误安装成功
 
@@ -492,7 +492,7 @@ class TestAnalysisContext:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_schemas.py -v
+.venv/Scripts/python -m pytest tests/data/test_schemas.py -v
 ```
 Expected: FAIL
 
@@ -571,7 +571,7 @@ class AnalysisContext(BaseModel):
 - [ ] **Step 4: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_schemas.py -v
+.venv/Scripts/python -m pytest tests/data/test_schemas.py -v
 ```
 Expected: PASS (12 tests)
 
@@ -707,7 +707,7 @@ class TestLLMBackend:
 - [ ] **Step 4: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_base.py tests/analysis/test_base.py tests/llm/test_base.py -v
+.venv/Scripts/python -m pytest tests/data/test_base.py tests/analysis/test_base.py tests/llm/test_base.py -v
 ```
 Expected: FAIL (import errors)
 
@@ -758,7 +758,7 @@ class LLMBackend(ABC):
 - [ ] **Step 6: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_base.py tests/analysis/test_base.py tests/llm/test_base.py -v
+.venv/Scripts/python -m pytest tests/data/test_base.py tests/analysis/test_base.py tests/llm/test_base.py -v
 ```
 Expected: PASS (6 tests)
 
@@ -860,7 +860,7 @@ class TestCacheManager:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_cache.py -v
+.venv/Scripts/python -m pytest tests/data/test_cache.py -v
 ```
 Expected: FAIL
 
@@ -954,7 +954,7 @@ class CacheManager:
 - [ ] **Step 4: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_cache.py -v
+.venv/Scripts/python -m pytest tests/data/test_cache.py -v
 ```
 Expected: PASS (8 tests)
 
@@ -1058,7 +1058,7 @@ class TestAkShareAdapter:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_akshare.py -v
+.venv/Scripts/python -m pytest tests/data/test_akshare.py -v
 ```
 Expected: FAIL
 
@@ -1207,7 +1207,7 @@ class AkShareAdapter(DataSource):
 - [ ] **Step 4: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/data/test_akshare.py -v
+.venv/Scripts/python -m pytest tests/data/test_akshare.py -v
 ```
 Expected: PASS (7 tests)
 
@@ -1332,7 +1332,7 @@ class TestTechnicalAnalyzer:
 - [ ] **Step 3: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/analysis/test_financial.py tests/analysis/test_technical.py -v
+.venv/Scripts/python -m pytest tests/analysis/test_financial.py tests/analysis/test_technical.py -v
 ```
 Expected: FAIL
 
@@ -1494,7 +1494,7 @@ class TechnicalAnalyzer(AnalysisModule):
 - [ ] **Step 6: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/analysis/test_financial.py tests/analysis/test_technical.py -v
+.venv/Scripts/python -m pytest tests/analysis/test_financial.py tests/analysis/test_technical.py -v
 ```
 Expected: PASS (7 tests)
 
@@ -1610,7 +1610,7 @@ class TestSentimentAnalyzer:
 - [ ] **Step 4: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/analysis/test_valuation.py tests/analysis/test_industry.py tests/analysis/test_sentiment.py -v
+.venv/Scripts/python -m pytest tests/analysis/test_valuation.py tests/analysis/test_industry.py tests/analysis/test_sentiment.py -v
 ```
 Expected: FAIL
 
@@ -1737,7 +1737,7 @@ class SentimentAnalyzer(AnalysisModule):
 - [ ] **Step 6: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/analysis/test_valuation.py tests/analysis/test_industry.py tests/analysis/test_sentiment.py -v
+.venv/Scripts/python -m pytest tests/analysis/test_valuation.py tests/analysis/test_industry.py tests/analysis/test_sentiment.py -v
 ```
 Expected: PASS (10 tests)
 
@@ -1888,7 +1888,7 @@ class TestClaudeAdapter:
 - [ ] **Step 4: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/llm/ -v
+.venv/Scripts/python -m pytest tests/llm/ -v
 ```
 Expected: FAIL
 
@@ -2105,7 +2105,7 @@ ROE 趋势（近几个季度）：
 - [ ] **Step 9: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/llm/ -v
+.venv/Scripts/python -m pytest tests/llm/ -v
 ```
 Expected: PASS (7 tests)
 
@@ -2223,7 +2223,7 @@ class TestReportFormatter:
 - [ ] **Step 3: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/report/ -v
+.venv/Scripts/python -m pytest tests/report/ -v
 ```
 Expected: FAIL
 
@@ -2399,7 +2399,7 @@ class ReportFormatter:
 - [ ] **Step 7: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/report/ -v
+.venv/Scripts/python -m pytest tests/report/ -v
 ```
 Expected: PASS (6 tests)
 
@@ -2461,7 +2461,7 @@ class TestValidateSymbol:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/utils/test_symbols.py -v
+.venv/Scripts/python -m pytest tests/utils/test_symbols.py -v
 ```
 Expected: FAIL
 
@@ -2506,7 +2506,7 @@ def resolve_name(symbol: str) -> str:
 - [ ] **Step 4: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/utils/test_symbols.py -v
+.venv/Scripts/python -m pytest tests/utils/test_symbols.py -v
 ```
 Expected: PASS (8 tests)
 
@@ -2709,7 +2709,7 @@ class TestPipeline:
 - [ ] **Step 3: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/core/ -v
+.venv/Scripts/python -m pytest tests/core/ -v
 ```
 Expected: FAIL
 
@@ -2948,7 +2948,7 @@ class Pipeline:
 - [ ] **Step 6: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/core/ -v
+.venv/Scripts/python -m pytest tests/core/ -v
 ```
 Expected: PASS (10 tests)
 
@@ -3031,7 +3031,7 @@ class TestCLI:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/test_cli.py -v
+.venv/Scripts/python -m pytest tests/test_cli.py -v
 ```
 Expected: FAIL
 
@@ -3261,7 +3261,7 @@ if __name__ == "__main__":
 - [ ] **Step 4: 运行测试确认通过**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/test_cli.py -v
+.venv/Scripts/python -m pytest tests/test_cli.py -v
 ```
 Expected: PASS (6 tests)
 
@@ -3400,14 +3400,14 @@ class TestPipelineIntegration:
 - [ ] **Step 2: 运行集成测试**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest tests/integration/ -v
+.venv/Scripts/python -m pytest tests/integration/ -v
 ```
 Expected: PASS (3 tests)
 
 - [ ] **Step 3: 运行全部测试确认**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest -v
+.venv/Scripts/python -m pytest -v
 ```
 Expected: ALL tests pass
 
@@ -3425,21 +3425,21 @@ git commit -m "test: add integration tests for pipeline and report builder"
 - [ ] **Step 1: 运行全部测试**
 
 ```bash
-cd D:/code/stock_robot && python -m pytest -v --tb=short
+.venv/Scripts/python -m pytest -v --tb=short
 ```
 Expected: 所有测试通过，无失败
 
 - [ ] **Step 2: 验证 CLI 帮助信息**
 
 ```bash
-cd D:/code/stock_robot && python cli.py --help && python cli.py analyze --help
+.venv/Scripts/python cli.py --help && python cli.py analyze --help
 ```
 Expected: 显示完整帮助信息
 
 - [ ] **Step 3: 验证文件结构完整性**
 
 ```bash
-cd D:/code/stock_robot && find . -name "*.py" -not -path "./.venv/*" -not -path "./__pycache__/*" | sort
+find . -name "*.py" -not -path "./.venv/*" -not -path "./__pycache__/*" | sort
 ```
 Expected: 所有计划文件均已创建
 

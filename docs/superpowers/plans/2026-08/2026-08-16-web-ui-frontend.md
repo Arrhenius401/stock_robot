@@ -12,7 +12,7 @@
 
 **相对 spec 的一处微调：** 新增 `js/state.js`（store/bus/switchView 独立成模块），避免入口模块 app.js 与组件模块的循环导入（ESM 循环引用在子代理实现时易踩 TDZ 陷阱）。
 
-**测试命令约定（项目 CLAUDE.md）：** pytest 必须用 `.venv/Scripts/python -m pytest`；ruff 用 VS Code 捆绑版 `"/c/Users/25618/.vscode/extensions/charliermarsh.ruff-2026.72.0-win32-x64/bundled/libs/bin/ruff.exe"`；pyright 直接 `pyright`。前端 JS/CSS 无静态检查工具，以浏览器手工验证为准。
+**测试命令约定（项目 CLAUDE.md）：** pytest 必须用 `.venv/Scripts/python -m pytest`；ruff 和 pyright 分别使用项目虚拟环境中的 `.venv/Scripts/ruff` 和 `.venv/Scripts/pyright`。前端 JS/CSS 无静态检查工具，以浏览器手工验证为准。
 
 ---
 

@@ -35,7 +35,7 @@
 
 ## 改动清单与交付位置
 
-主仓独立工作树：`C:/Users/25618/.codex/worktrees/fa27/stock_robot`。
+主仓独立工作树：`fa27 工作树`。
 
 - API：`src/api/app.py`。
 - 采集与上下文：`src/core/pipeline.py`、`src/data/akshare.py`、`src/data/collection_state.py`、`src/data/schemas.py`、`src/data/us_stock.py`。
@@ -43,7 +43,7 @@
 - Web：`src/api/static/js/report-renderer.js`；缓存版本同步于 `src/api/static/index.html` 及 `js/app.js`、`chat.js`、`indexview.js`、`report-drawer.js`、`report-library.js`、`report.js`。
 - 回归：`tests/api/test_app.py`、`tests/core/test_us_commentary_fallback.py`、`tests/data/test_us_quote.py`、`tests/report/test_scoring.py`、`test_us_c_scoring.py`、`test_short_history_scope.py`；文档仅本计划。
 
-插件独立工作树：`C:/Users/25618/.codex/worktrees/short-history-fonts/astrbot_plugin_stock_robot`。
+插件独立工作树：`short-history-fonts 工作树`。
 
 - 代码：`client.py`、`font_support.py`、`main.py`、`report_renderer.py`。
 - 字体：`assets/fonts/StockRobotCJK-Regular.otf`、`StockRobotCJK-Bold.otf`、`superscript-hashes.json`、`NOTICE.txt`，原 OFL 和常规源字体保留。

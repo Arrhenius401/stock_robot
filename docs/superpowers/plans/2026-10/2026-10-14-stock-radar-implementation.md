@@ -210,13 +210,13 @@
 
 ```powershell
 $env:PYTHONPATH = "$PWD/src;$PWD"
-D:/code/stock_robot/.venv/Scripts/stock-robot.exe radar dividend-research --input tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-research/results.json --as-of 2026-10-14 --cache-dir tmp/dividend-research/cache
+./.venv/Scripts/stock-robot.exe radar dividend-research --input tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-research/results.json --as-of 2026-10-14 --cache-dir tmp/dividend-research/cache
 ```
 
 也可使用同一实现的脚本入口：
 
 ```powershell
-D:/code/stock_robot/.venv/Scripts/python.exe scripts/research-stock-dividends.py --input tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-research/results.json --as-of 2026-10-14
+./.venv/Scripts/python.exe scripts/research-stock-dividends.py --input tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-research/results.json --as-of 2026-10-14
 ```
 
 截止日必须显式提供，研究年度为此前三个完整年度。例如2026-10-14研究2023、2024、2025年，而非过去36个月。脚本从环境导入模块，开发工作树须设置上述PYTHONPATH；安装好的CLI无需自行复制计算代码。
@@ -452,7 +452,7 @@ stock-robot radar stock-style-evaluate --db PATH --as-of 2026-10-15 --output sty
 
 ```powershell
 $env:PYTHONPATH="$PWD/src;$PWD"
-& D:/code/stock_robot/.venv/Scripts/stock-robot.exe radar stock-capital-history `
+& ./.venv/Scripts/stock-robot.exe radar stock-capital-history `
   --input tmp/companies.json --as-of 2026-10-15 --start-date 1990-01-01 `
   --cache-dir tmp/stock-capital-history-cache --output tmp/capital-history.json
 ```
@@ -758,9 +758,9 @@ SQLite使用stocks_专表和独立迁移版本，不更改ETF表或数据库全�
 
 ```powershell
 $env:PYTHONPATH="$PWD/src;$PWD"
-& D:/code/stock_robot/.venv/Scripts/stock-robot.exe radar stock-update-enqueue --db tmp/research.db --input tmp/request.json
-& D:/code/stock_robot/.venv/Scripts/stock-robot.exe radar stock-update-run-one --db tmp/research.db --cache-dir tmp/updates/cache --artifact-dir tmp/updates/artifacts --output tmp/update-result.json
-& D:/code/stock_robot/.venv/Scripts/stock-robot.exe radar stock-update-list --db tmp/research.db
+& ./.venv/Scripts/stock-robot.exe radar stock-update-enqueue --db tmp/research.db --input tmp/request.json
+& ./.venv/Scripts/stock-robot.exe radar stock-update-run-one --db tmp/research.db --cache-dir tmp/updates/cache --artifact-dir tmp/updates/artifacts --output tmp/update-result.json
+& ./.venv/Scripts/stock-robot.exe radar stock-update-list --db tmp/research.db
 ```
 
 研究库须先存在；股票池定义默认从`config/radar_stock_pools`读取。目标日期不能在未来；历史名录只能使用当日抓取缓存，不能用今天的名录冒充过去。规则版本是本次任务的标识，写入`unconfigured`不会启用尚未确认的数值门槛。
@@ -1066,7 +1066,7 @@ stock-robot radar financial-extract --archive-result tmp/annual-financial-workfl
 
 真实文本资源来自计划列出的官方公司PDF，采样2026-10-14，封面及PDF索引0／5／6原始文本包含追溯表头、说明与季度数字。`.gitattributes`仅对年报文本样本保留原始行尾空白，源码正常检查。初次年报模式测试先行确认缺少mode参数失败，再实现并验证原分红兼容。
 
-最终命令：`.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`。17个暂存文件，Ruff通过、Pyright为0 errors／0 warnings／0 informations，272个相关pytest用例通过（30.31秒）。唯一测试临时目录已清理；补充本验收文档后仅做`git diff --cached --check`，复用同状态业务检查。没有运行全量回归或重复无关浏览器验收。
+最终命令：`.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`。17个暂存文件，Ruff通过、Pyright为0 errors／0 warnings／0 informations，272个相关pytest用例通过（30.31秒）。唯一测试临时目录已清理；补充本验收文档后仅做`git diff --cached --check`，复用同状态业务检查。没有运行全量回归或重复无关浏览器验收。
 
 #### 尚未覆盖
 
@@ -1166,7 +1166,7 @@ PDF金额字段建议不能作为“机器已核实”证据。元数据或原�
 最终命令：
 
 ```powershell
-.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv
+.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv
 ```
 
 结果：23个暂存文件，Ruff通过，Pyright为0 errors、0 warnings、0 informations，165个相关pytest用例通过（32.89秒）。唯一测试临时目录运行结束后已清理。`git diff --cached --check` 通过。补充本验收文档后仅复核暂存差异格式，不重复业务测试。
@@ -1228,7 +1228,7 @@ PDF金额字段建议不能作为“机器已核实”证据。元数据或原�
 
 > 2026-11-24 文档整理：本节合并自 `2026-10-14-stock-radar-dividend-materials-validation.md`，保留原历史记录；以下结果仅适用于所述日期和代码状态，不代表当前验收结果。
 
-日期：2026-10-14。实施工作树 `C:/Users/25618/.codex/worktrees/stock-radar-pools/stock_robot`，分支codex/stock-radar-pools。承接通用评估阶段提交65673b2，按用户要求作为独立阶段本地提交，不推送、合并或发布。
+日期：2026-10-14。实施工作树 `stock-radar-pools 工作树`，分支codex/stock-radar-pools。承接通用评估阶段提交65673b2，按用户要求作为独立阶段本地提交，不推送、合并或发布。
 
 #### 实际结果
 
@@ -1240,14 +1240,14 @@ PDF金额字段建议不能作为“机器已核实”证据。元数据或原�
 
 共享.venv及工作树PYTHONPATH下执行以下真实命令：
 
-1. `radar dividend-prepare --candidates D:/code/stock_robot/tmp/stock-radar-market-20261013/market-candidates.json --style-cache D:/code/stock_robot/tmp/stock-radar-market-20261013/style-candidates.json --evidence tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-materials/prepared.json`：685家公司，保留2580条分红事件线索。
+1. `radar dividend-prepare --candidates ./tmp/stock-radar-market-20261013/market-candidates.json --style-cache ./tmp/stock-radar-market-20261013/style-candidates.json --evidence tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-materials/prepared.json`：685家公司，保留2580条分红事件线索。
 2. `radar dividend-research --input tmp/dividend-materials/prepared.json --output tmp/dividend-materials/research.json --as-of 2026-10-14`：完整1、待核验684。只显式长江样本提供实际金额证据；不是685家公司支付率通过率。
 3. `radar dividend-archive --input tests/resources/radar/stock-dividend-documents.json --archive-dir tmp/dividend-materials/official-archive --output tmp/dividend-materials/archive-result.json`：三份长江电力2023—2025实施公告全部downloaded，字节数739950、218729、150126，记录原始／最终URL、SHA256和抓取时间。
 4. 同一命令再次运行输出archive-resumed.json：三份均cached，SHA长度和final_url断言通过。输出financial_verified=false，未自动将原文转换为财务事实。
 
 #### 检查及审查
 
-最终10个源码／测试／资源／使用说明／计划暂存文件执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff通过、Pyright零错误，115项pytest通过（25.20秒），成功测试目录由入口清理。之后仅添加本验收文档，提交前执行暂存差异空白检查；未再次重复业务测试。
+最终10个源码／测试／资源／使用说明／计划暂存文件执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff通过、Pyright零错误，115项pytest通过（25.20秒），成功测试目录由入口清理。之后仅添加本验收文档，提交前执行暂存差异空白检查；未再次重复业务测试。
 
 S级规格、质量双审查及问题复核通过。修复缓存权限错误可中断批次、流式传输断开未共享重试、响应关闭异常误报成功文件失败等问题；另保留缓存最终URL、验证四个跨来源请求仍最多并发2及软缓存只提醒不删。相应回归纳入最终门禁。
 
@@ -1342,7 +1342,7 @@ S级规格、质量双审查及问题复核通过。修复缓存权限错误可�
 最终范围命令：
 
 ```powershell
-.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv
+.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv
 ```
 
 源码Ruff通过，Pyright为0 errors、0 warnings、0 informations；相关测试150项通过，1项新增验证映射测试失败。失败原因是测试用PowerShell -File传递两个Files参数被错误绑定为Scope；改为分别参数化验证后，只复核这两个用例及测试文件Ruff／Pyright，2项通过。其他150项同一代码状态结果复用，最终相关回归合计152项通过。`git diff --cached --check`通过。不执行全量回归。
@@ -1403,7 +1403,7 @@ S级规格、质量双审查及问题复核通过。修复缓存权限错误可�
 > 来源：`docs/superpowers/plans/2026-10/2026-10-14-stock-radar-generic-dividend-validation.md`；整理前版本 `ad626dc`。
 
 
-日期：2026-10-14。工作树：`C:/Users/25618/.codex/worktrees/stock-radar-pools/stock_robot`，分支`codex/stock-radar-pools`。用户要求阶段成果及时做本地提交，本次不推送、合并或发布。
+日期：2026-10-14。工作树：`stock-radar-pools 工作树`，分支`codex/stock-radar-pools`。用户要求阶段成果及时做本地提交，本次不推送、合并或发布。
 
 ### 实际交付
 
@@ -1414,9 +1414,9 @@ S级规格、质量双审查及问题复核通过。修复缓存权限错误可�
 
 ### 验证命令与结果
 
-共享环境为 `D:/code/stock_robot/.venv`，源码导入指向工作树src及根目录。
+共享环境为 `./.venv`，源码导入指向工作树src及根目录。
 
-1. `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：17个暂存文件的初版定向门禁，Ruff通过、Pyright零错误，134项pytest通过（23.14秒）。成功运行目录已由验证入口清理。
+1. `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：17个暂存文件的初版定向门禁，Ruff通过、Pyright零错误，134项pytest通过（23.14秒）。成功运行目录已由验证入口清理。
 2. 在上述结果之后，审查指出财政年度日期与A/H金额覆盖元数据两项风险，并额外修复NaN证据输出隔离。最终对四个受影响源码／测试文件执行 `verify.ps1 -Scope Changed -Files ... -VenvPath ...`：Ruff通过、Pyright零错误，58项测试通过（0.56秒）。此前未改变的CLI兼容与验证入口测试结果复用，不将两轮数字相加冒充单次测试总数。
 3. 真实CLI：`stock-robot radar dividend-research --input tests/resources/radar/stock-dividend-evidence.json --output tmp/dividend-research/results.json --as-of 2026-10-14 --cache-dir tmp/dividend-research/cache`：3家，完整1、待核验2；脚本入口运行一致，复用3家缓存。
 4. 完整685候选列表离线批量：仅长江公司导入已核验证据，其余只提供代码与名称。结果完整1、待核验684；第二次执行复用685家缓存。计数和rule_enabled=false断言通过。该结果不是685家的财务支付率实测，也不是通过率。
@@ -1451,7 +1451,7 @@ CLI接入首次文本替换误改函数内部导入缩进，静态检查检出�
 > 来源：`docs/superpowers/plans/2026-10/2026-10-14-stock-radar-stage1-validation.md`；整理前版本 `ad626dc`。
 
 
-日期：2026-10-14。分支：`codex/stock-radar-pools`。工作树：`C:/Users/25618/.codex/worktrees/stock-radar-pools/stock_robot`。依据[实施计划](2026-10-14-stock-radar-implementation.md)，仅第一阶段；股票正式筛选及完整成员管理未实施。
+日期：2026-10-14。分支：`codex/stock-radar-pools`。工作树：`stock-radar-pools 工作树`。依据[实施计划](2026-10-14-stock-radar-implementation.md)，仅第一阶段；股票正式筛选及完整成员管理未实施。
 
 ### 1. 实际改动
 
@@ -1472,7 +1472,7 @@ CLI接入首次文本替换误改函数内部导入缩进，静态检查检出�
 最终相关pytest命令：
 
 ```powershell
-D:/code/stock_robot/.venv/Scripts/python.exe -m pytest tests/api/test_radar_pools_ui.py tests/api/test_static.py tests/api/test_radar_update_ui.py tests/api/test_radar_pools.py tests/radar/test_pool_catalog.py tests/radar/test_universe.py tests/api/test_radar.py tests/test_verify_script.py -q --basetemp=<唯一运行目录>/basetemp -o cache_dir=<同运行目录>/cache
+./.venv/Scripts/python.exe -m pytest tests/api/test_radar_pools_ui.py tests/api/test_static.py tests/api/test_radar_update_ui.py tests/api/test_radar_pools.py tests/radar/test_pool_catalog.py tests/radar/test_universe.py tests/api/test_radar.py tests/test_verify_script.py -q --basetemp=<唯一运行目录>/basetemp -o cache_dir=<同运行目录>/cache
 ```
 
 结果：107通过，23.33秒；一个既有Starlette/httpx弃用提示，不修改依赖。先行红态验证了配置及组件漏检映射，修复后通过。初次临时目录未建立导致一个fixture错误，已创建唯一父目录并单独复核通过，未把首轮错误说成测试通过。
@@ -1481,7 +1481,7 @@ Ruff对新增领域与API代码及相关测试全部通过。定向Pyright使用
 
 ### 4. 真实服务验证
 
-用工作树`PYTHONPATH`执行项目规定启动路径`D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`。真实HTTP界面和API验收，不是独立preview。
+用工作树`PYTHONPATH`执行项目规定启动路径`./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`。真实HTTP界面和API验收，不是独立preview。
 
 原项目公开ETF快照、完成回测产物、本地行情和交易日历只读复制到隔离验收目录。不复制原任务队列或自动启动设置，不覆写主库；原快照国内6批、海外5批完成。第一轮隔离环境没有模型配置，仅有会话回退结果；随后仅在忽略的本地状态复用现有模型设置并重启，真实发送“请只回复：已收到。”后出现完整正文“已收到。”，思考与正文分开，返回原会话能读取。凭据不输出、不提交。
 
@@ -1570,7 +1570,7 @@ Ruff对新增领域与API代码及相关测试全部通过。定向Pyright使用
 先写CLI集成用例并确认5失败1通过（新命令及include_styles尚未实现），再接服务。最后执行：
 
 ```powershell
-.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv
+.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv
 ```
 
 Ruff通过、Pyright 0错误、PowerShell语法检查通过，pytest **297项通过（43.82秒）**。映射无未覆盖文件，范围含53项纯风格、6项风格SQLite/CLI测试，原共同准入80项、共同CLI16项、研究存储、检查脚本及CLI相关测试。首次改造后原96项共同引擎/CLI测试也通过；同状态无需重复全量。
@@ -1629,7 +1629,7 @@ CLI stock-capital-history --input companies.json --as-of --start-date(默认1990
 
 数值保真：source_fields保留源JSON数字类型，另附source_numeric_tokens保存源数字token字符串，完整原文bytes按SHA归档；不依浮点转写承担精度审核。规格预审确认count/total如同时存在应分别等过滤前原始records数量。公开文档目录已确认p_stock2215与增量接口，但目录无单位或更正语义，未核实状态不变。
 
-收尾修复：顶层status原先仅按下载/缓存成功判断，现同时要求每家公司解析complete=true；count/total不一致即使HTTP200也只能是partial。已增加回归。真实CLI采集600900 69条、601318 52条，第二次均命中缓存且摘要/采集时间稳定；单位和全部股类覆盖仍为false。最终暂存范围门禁：`.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`，Ruff通过、Pyright 0错误、pytest 189 passed（62.90秒），测试临时目录已清理。
+收尾修复：顶层status原先仅按下载/缓存成功判断，现同时要求每家公司解析complete=true；count/total不一致即使HTTP200也只能是partial。已增加回归。真实CLI采集600900 69条、601318 52条，第二次均命中缓存且摘要/采集时间稳定；单位和全部股类覆盖仍为false。最终暂存范围门禁：`.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`，Ruff通过、Pyright 0错误、pytest 189 passed（62.90秒），测试临时目录已清理。
 
 
 <a id="source-2026-10-15-stock-radar-common-admission"></a>
@@ -1689,7 +1689,7 @@ CLI `stock-admission-evaluate --db PATH --as-of YYYY-MM-DD [--symbol CODE] [--ma
 
 #### 测试与审查
 
-执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff通过、Pyright 0错误、PowerShell语法检查通过、pytest **237项通过（54.36秒）**，临时目录由验证脚本成功清理。检查计划无未映射文件，覆盖：
+执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff通过、Pyright 0错误、PowerShell语法检查通过、pytest **237项通过（54.36秒）**，临时目录由验证脚本成功清理。检查计划无未映射文件，覆盖：
 
 - tests/test_verify_script.py
 - tests/radar/test_stock_admission.py（80项纯引擎断言）
@@ -1705,7 +1705,7 @@ CLI `stock-admission-evaluate --db PATH --as-of YYYY-MM-DD [--symbol CODE] [--ma
 
 ```powershell
 $env:PYTHONPATH="$PWD/src;$PWD"
-D:/code/stock_robot/.venv/Scripts/stock-robot.exe radar stock-admission-evaluate --db tmp/stock-research-acceptance/final.db --as-of 2026-10-15 --output tmp/stock-research-acceptance/common-admission.json
+./.venv/Scripts/stock-robot.exe radar stock-admission-evaluate --db tmp/stock-research-acceptance/final.db --as-of 2026-10-15 --output tmp/stock-research-acceptance/common-admission.json
 ```
 
 前后数据库统计相同：685家公司、772条证据、0条审核、3个导入批次。研究报告：total685、common_passed0、common_failed0、pending_verification685、errors空、eligible_members0、members_published0、formal_screening_enabled=false。公司尚未完成规范事实审核，所以不能把候选提示当合格成员；此结果不是“市场没有公司达标”的统计。
@@ -1780,7 +1780,7 @@ CLI全部是实际SQLite往返，不改网页或会员读取API。本阶段结�
 
 测试先行：草案模块不存在时收集失败；新CLI尚未注册时3失败5通过；实现后补充并发重放、部分失败依据拒绝、未知schema版本、错误路径断言及池配置保护测试。
 
-执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`，Ruff通过、Pyright 0错误、PowerShell语法检查通过，pytest **356项通过（50.85秒）**；验证脚本成功清理本次目录。改动无未映射文件，覆盖：
+执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`，Ruff通过、Pyright 0错误、PowerShell语法检查通过，pytest **356项通过（50.85秒）**；验证脚本成功清理本次目录。改动无未映射文件，覆盖：
 
 - 评估档案25项、成员草案21项、归档CLI10项。
 - 原共同引擎80项、共同CLI16项、风格引擎53项及风格CLI6项。
@@ -1862,7 +1862,7 @@ StockResearchStore新增add_financial_fact_batch。保存事务内CAS、整批�
 
 测试先行：存储新行为11项失败复现缺口，新CLI注册前7失败2通过；实现并增加完整准备到保存、派生金额/TTM/披露/现金scope篡改、冲突值、上游失效及科学计数回归。
 
-执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff通过，Pyright 0错误，PowerShell语法检查通过，pytest **324项通过（56.83秒）**，验证脚本成功清理临时目录。无未映射文件，覆盖新准备器48项、来源存储17项、新CLI10项、年报提取、共享研究存储/CLI、评估档案、成员草案、ETF存储及verify/CLI相关范围；不是全量回归。
+执行 `scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff通过，Pyright 0错误，PowerShell语法检查通过，pytest **324项通过（56.83秒）**，验证脚本成功清理临时目录。无未映射文件，覆盖新准备器48项、来源存储17项、新CLI10项、年报提取、共享研究存储/CLI、评估档案、成员草案、ETF存储及verify/CLI相关范围；不是全量回归。
 
 规格与质量双审查最终PASS。关闭两项实质接通问题：部分年度field_sources=[]可表示未知并正常保存；不再仅检查引用而遗漏规范实值，改为事务内完整重建以拒绝金额/TTM/口径篡改。质量另做348次坏类型动态变异无未捕获异常，并修复1e-100/1e-1000合法源值展开后下游拒绝的问题。使用说明及检查映射已复审，无剩余审查问题。
 
@@ -1941,7 +1941,7 @@ financial_facts.prepare_financial_facts为profit组附prepare_ttm结果：ttm={p
 - 审核包导入本地验收库新增29条，stocks_companies=685、stocks_evidence=801、stocks_reviews=0、stocks_source_batches=4；members_published=0。统计第一次误用无前缀表名失败，已通过sqlite_master确认后重查。
 - 修改测试映射以覆盖解析器、命令、共享wrapper及季度资源。相关检查结果随提交记录补充；未运行全量回归，未重复无改动的UI验收。
 
-第一笔门禁：verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv：Ruff通过，Pyright 0错误，517项相关测试通过（64.60秒），测试目录已清理。独立规格/质量审查发现项已收敛，第一笔复审通过。未运行全量回归。
+第一笔门禁：verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv：Ruff通过，Pyright 0错误，517项相关测试通过（64.60秒），测试目录已清理。独立规格/质量审查发现项已收敛，第一笔复审通过。未运行全量回归。
 
 ### 第二笔真实资料只读探针
 
@@ -1949,7 +1949,7 @@ financial_facts.prepare_financial_facts为profit组附prepare_ttm结果：ttm={p
 
 纯TTM规格审查发现真实失败文档无PDF摘要时会丢新期阻断线索，正在补真实packet→SQLite回归；期间线索与金额来源校验必须分开。季度comparison_basis限定当前/上年同期未调整/上年同期调整后，拒绝单季度等自相矛盾元数据。
 
-第二笔完成：纯模块及SQLite集成158项测试通过；最终verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv：Ruff通过、Pyright 0错误、335项相关测试通过（53.67秒），临时目录已清理。独立规格和质量最终PASS；质量探针2436次坏类型/数值变异无未捕获异常。真实只读探针最终重跑结果相同，利润v2绑定51条上游，financial_verified=false、saved=null。未运行全量回归，正式成员0。
+第二笔完成：纯模块及SQLite集成158项测试通过；最终verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv：Ruff通过、Pyright 0错误、335项相关测试通过（53.67秒），临时目录已清理。独立规格和质量最终PASS；质量探针2436次坏类型/数值变异无未捕获异常。真实只读探针最终重跑结果相同，利润v2绑定51条上游，financial_verified=false、saved=null。未运行全量回归，正式成员0。
 
 ### 2026-10-18全范围推进与短标题修复
 
@@ -2007,7 +2007,7 @@ stock-style-evaluate成功读取envelope，仍为研究上下文；stock-evaluat
 
 SQLite只读边界：命令不更新业务日历、不建表或刷新来源。标准SQLite只读连接在WAL模式下可能创建WAL/SHM辅助文件或维护读锁；不承诺完全零文件变化。保留正常WAL读取，不用immutable忽略尚未checkpoint的已提交更新。新增活动WAL回归验证能读取新source/新交易日/新快照摘要，且读取前后业务行和主库页不变。
 
-最终验证：verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv，Ruff通过、Pyright 0错误、375项相关测试通过（51.94秒）；后补活动WAL测试单独1通过并复核Ruff/Pyright。未因仅新增测试与说明重复门禁，未运行全量。A级独立合并规格质量审查最终通过。直接单文件Pyright虽0错误仍提示工作树无本地.venv，正式门禁已绑定共享虚拟环境；不把环境提示藏掉。
+最终验证：verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv，Ruff通过、Pyright 0错误、375项相关测试通过（51.94秒）；后补活动WAL测试单独1通过并复核Ruff/Pyright。未因仅新增测试与说明重复门禁，未运行全量。A级独立合并规格质量审查最终通过。直接单文件Pyright虽0错误仍提示工作树无本地.venv，正式门禁已绑定共享虚拟环境；不把环境提示藏掉。
 
 
 <a id="source-2026-10-15-stock-radar-market-history"></a>
@@ -2066,7 +2066,7 @@ HTTP requests timeout只限制socket等待，不能限制慢速流整体时长�
 
 质量审查追加实读上限防stat后文件增长，非JSON/NaN辅助字段导致该日未知而不丢其他公司输出，缓存stat/iterdir错误只提醒不推翻已完成采集；修复后70项测试通过，1项Windows符号链接权限跳过，Ruff/Pyright0。CLI11项测试通过。只涉及CLI与数据层，无UI变更，无需重复浏览器验收；不运行全量。
 
-最终门禁：verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv，Ruff通过、Pyright 0错误0警告、255项相关测试通过/1项Windows符号链接权限跳过（51.82秒），成功目录已清理。规格审查通过；质量三项修复定向复审通过，无剩余阻断。不运行全量，不推送或发布。
+最终门禁：verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv，Ruff通过、Pyright 0错误0警告、255项相关测试通过/1项Windows符号链接权限跳过（51.82秒），成功目录已清理。规格审查通过；质量三项修复定向复审通过，无剩余阻断。不运行全量，不推送或发布。
 
 
 <a id="source-2026-10-15-stock-radar-official-roster"></a>
@@ -2126,7 +2126,7 @@ CLI未来日期初测未在调用域函数前拒绝（_cutoff只负责解析）�
 
 源中未来DELIST_DATE及ST/状态代码等原字段完整保留，未把名录普通A候选解释为经营或上市状态风险已核实。业务日期未知不伪造；全股类历史股本与公司市值仍独立待接通。实际SZSE源缺默认样式触发openpyxl已知UserWarning，仅读取值不影响结果；没有修改依赖或隐藏异常。
 
-最终暂存范围门禁：.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv，Ruff通过、Pyright 0错误、pytest 233 passed / 1 skipped（45.86秒）；跳过项为Windows符号链接权限，成功测试临时目录已清理。双审最终均通过。
+最终暂存范围门禁：.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv，Ruff通过、Pyright 0错误、pytest 233 passed / 1 skipped（45.86秒）；跳过项为Windows符号链接权限，成功测试临时目录已清理。双审最终均通过。
 
 
 <a id="source-2026-10-15-stock-radar-research-persistence"></a>
@@ -2198,7 +2198,7 @@ StockPoolRepository检查红利价值池及成长趋势池items均为空；研�
 
 独立规格及质量审查复核通过；修复跨公司entry/origin/fields归属检查、空建议确认、大整数分页、连接PRAGMA初始化失败关闭等边界。最后名称保留缺陷由独立合成数据复现（新包仅代码曾将长江电力名称替换为600900），主会话局部修复并补两类导入／当前名三回归。
 
-范围门禁命令 `.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff通过、Pyright 0 errors／0 warnings／0 informations，149个相关用例通过（29.32秒）。名称修复后仅复核受影响store/CLI，48个用例通过（2.57秒），源及测试Ruff、共享运行时Pyright通过；其余同状态104项复用，最终相关回归合计152项通过。`git diff --cached --check`通过。不运行全量、不重复无关浏览器验收。
+范围门禁命令 `.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff通过、Pyright 0 errors／0 warnings／0 informations，149个相关用例通过（29.32秒）。名称修复后仅复核受影响store/CLI，48个用例通过（2.57秒），源及测试Ruff、共享运行时Pyright通过；其余同状态104项复用，最终相关回归合计152项通过。`git diff --cached --check`通过。不运行全量、不重复无关浏览器验收。
 
 先前检查异常已区分：新增CLI导入排版I001经Ruff修复；首次类型检查暴露可空get_company和故意异常JSON测试推断过窄，使用断言helper和诚实Any标注修复；真实302代码失败未发生部分写入。失败诊断留tmp；成功唯一测试目录按规范清理。无前端／SSE变更，无新运行依赖。
 
@@ -2248,7 +2248,7 @@ StockPoolRepository检查红利价值池及成长趋势池items均为空；研�
 
 CLI注册与任务仓储额外冒烟首次69通过、1失败：上一阶段未完成网页接线引用不存在的api.stock_radar，使服务启动导入失败。撤下该提前接线并恢复原成员路由后，失败用例`tests/test_cli.py::test_run_builds_server_and_reports_ready_url`单独复验通过1项，其他69项结果复用。相应网页能力标记继续关闭，待后端/前端和真实浏览器验收完成后接通。未执行全量门禁或网页验收。
 
-提交前`verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv -PlanOnly`确认无未映射文件且不触发全量；复用上述同代码状态检查，补充`tests/test_cli_index.py`与`tests/radar/test_collector_cli.py`11项通过，`git diff --cached --check`通过。范围计划中其他未修改的成员/名录测试复用前一完整事项1b9194a的相关验证，不因本次提交重复运行。
+提交前`verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv -PlanOnly`确认无未映射文件且不触发全量；复用上述同代码状态检查，补充`tests/test_cli_index.py`与`tests/radar/test_collector_cli.py`11项通过，`git diff --cached --check`通过。范围计划中其他未修改的成员/名录测试复用前一完整事项1b9194a的相关验证，不因本次提交重复运行。
 
 真实`radar stock-index-discover`采集并再次复用同日缓存，修正后产物`tmp/index-scope-acceptance/scope-verified.json`为complete，红利578、成长548、总体626，两个范围排除明示，创业板指源日期仍9月30日。首次真实运行因不识别302及未区分已知范围排除而partial，已保留原失败产物用于诊断，并加入真实样本回归。官方XLSX缺默认样式的openpyxl警告不影响名单解析。
 
@@ -2307,7 +2307,7 @@ S级执行：后端服务/router与API测试代理，前端stock-view/CSS与行�
 - 独立规格和质量审查均发现同一P2：相同request_id重试重新生成含当前时间的评估，导致误报冲突。改为先按请求标识校对symbol/pool/actor/reason/source_revision并回放；并发提交后也可回放。隔离回归验证跨时刻只生成一份草案和评估，不同输入409。按小修复规则主会话复核差异和用例，未再次派发代理。
 - 前端核验项改为中文和默认折叠明细；未保存意见保留，409明确要求重新读取，研究线索不可确认。隐藏股票view后停止界面轮询；后台任务不因切页取消。ETF遗留浮动提示在股票页隐藏，避免390px遮挡切池。
 - 相关检查：父接线/目录/只读仓储70项通过；接口、服务和初版DOM19项通过；最终股票与原有雷达/静态页面回归96通过、1个旧缓存版本断言失败，同步断言后该用例单独通过（不声称一次97项全绿）。Ruff通过，定向Pyright0错误0警告。最终中文标签和样式收敛仅补受影响DOM检查，未重复全量。
-- 真实工作树启动路径为`D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`，PYTHONPATH明确工作树src及根目录。10月16日浏览器真实点击准备后任务完成，离开报告库再返回能恢复终态；红利范围578家、成长548家，每页15。搜索长江电力、分页2、清除恢复页码、返回详情保留意见均验证，未实际保存代理意见或发布成员。
+- 真实工作树启动路径为`./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765`，PYTHONPATH明确工作树src及根目录。10月16日浏览器真实点击准备后任务完成，离开报告库再返回能恢复终态；红利范围578家、成长548家，每页15。搜索长江电力、分页2、清除恢复页码、返回详情保留意见均验证，未实际保存代理意见或发布成员。
 - 同一真实服务发送“你好，请只回复‘已收到’”，先显示加载再显示“已收到”，发送按钮恢复。10月17日复用该会话与已完成指数产物，不重复联网采集或调用模型。
 - 国内及港股ETF仍显示15项榜单，海外ETF显示7项，分别保持10月13日/9月30日行情截点，不冒充当前行情。未修改图表计算或策略语义，原图表验收结果复用。
 - 布局实测覆盖个股/指数分析、雷达、报告库、订阅、日志、配置：1280px标题距view顶部24px，内容左侧24px，标题区到首个主要内容16px；390px标题距顶部16px、内容左侧12px，均只有一个可见h1且无页面水平溢出。外层带padding容器与内部主要组件分别核对。窄屏和宽屏股票截图及布局数据保存在主仓忽略目录`tmp/stock-web-proof/`，不提交。
@@ -2350,7 +2350,7 @@ S级执行：后端服务/router与API测试代理，前端stock-view/CSS与行�
 
 新增成员、池revision、事件与请求幂等四张独立stocks前缀表；草案表保持原样。第一次来源保留回归发现更新路径只读取成员revision，却尝试读取原评估来源字段，导致暂停/退出失败；已改为同次查询三个字段并增加来源保留断言。关联测试、Ruff与Pyright通过；最终暂存范围门禁另记。
 
-最终暂存范围门禁：`.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`，Ruff通过、Pyright 0错误、pytest 264 passed（57.50秒），测试临时目录已清理。此前门禁首次运行的3项失败仅为验证映射预期未包含新增成员测试；更新映射断言后先行3项通过，再完成最终门禁。
+最终暂存范围门禁：`.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`，Ruff通过、Pyright 0错误、pytest 264 passed（57.50秒），测试临时目录已清理。此前门禁首次运行的3项失败仅为验证映射预期未包含新增成员测试；更新映射断言后先行3项通过，再完成最终门禁。
 
 
 <a id="source-2026-10-16-stock-radar-update-runs"></a>
@@ -2392,7 +2392,7 @@ S级执行：后端服务/router与API测试代理，前端stock-view/CSS与行�
 
 集成首轮4项失败为summary接口不一致（执行器结构化对象、仓储要求文本），已改summary文字/统计置artifact，随后98项通过。补齐全来源失败与断点恢复后106项通过；最终新增旧partial续跑全失败按最新scope聚合、3/10秒退避回归将由暂存门禁覆盖。规格与质量独立双审及复审均PASS：全源失败不写空批次；成功scope恢复前重验产物；历史partial不能掩盖新失败。
 
-最终范围验证：`verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`覆盖22个相关测试文件，Ruff通过、Pyright 0错误；pytest 511 passed/1 skipped/1 failed（105.40秒），跳过为Windows符号链接权限。唯一失败为既有财务CLI样本固定2026-10-15截点却使用当前2026-10-16时钟审核，系统正确拒绝历史时点采用未来审核。固定该测试文件所有实例的采集/审核时钟后，单文件10 passed（2.37秒）、Ruff及Pyright通过；其余已通过范围代码未变并复用结果，组合覆盖512项通过、1项跳过，未重复整轮门禁。失败检查目录保留用于追溯。
+最终范围验证：`verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`覆盖22个相关测试文件，Ruff通过、Pyright 0错误；pytest 511 passed/1 skipped/1 failed（105.40秒），跳过为Windows符号链接权限。唯一失败为既有财务CLI样本固定2026-10-15截点却使用当前2026-10-16时钟审核，系统正确拒绝历史时点采用未来审核。固定该测试文件所有实例的采集/审核时钟后，单文件10 passed（2.37秒）、Ruff及Pyright通过；其余已通过范围代码未变并复用结果，组合覆盖512项通过、1项跳过，未重复整轮门禁。失败检查目录保留用于追溯。
 
 
 <a id="source-2026-10-17-stock-annual-batch"></a>
@@ -2621,7 +2621,7 @@ A类独立模块与测试，加CLI/有限集成与一次合并审查；复用现
 #### 阶段2验收记录
 
 - A级合并spec/quality独立审查通过。修复刷新覆盖旧响应的P1问题，改为`content_sha256.raw`保留各版本，当前请求索引独立更新；并修复Python 3.11没有`Path.is_junction`时的兼容，使用`lstat().st_reparse_tag`后备检测，CLI复用相同路径保护。
-- `./scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv`通过：Ruff通过、Pyright零错误零警告、相关200项测试通过（82.13秒），覆盖新三组测试、CLI入口及验证映射；未全量。完整门禁日志在`tmp/pytest/structured-gate-41528-06bdff984d6d41d1a1f4945c6f39f286/verify.log`。
+- `./scripts/verify.ps1 -Scope Changed -VenvPath ./.venv`通过：Ruff通过、Pyright零错误零警告、相关200项测试通过（82.13秒），覆盖新三组测试、CLI入口及验证映射；未全量。完整门禁日志在`tmp/pytest/structured-gate-41528-06bdff984d6d41d1a1f4945c6f39f286/verify.log`。
 - 新CLI真实执行`tmp/structured-live-four-input.json`四家公司，研究截点2026-10-18，工作目录`tmp/structured-live-four-20261018/`。4家均`data_complete`，最新TTM期间2026-06-30；主/辅源金额差异仍为TCL两条、宁德两条，其余零条，全部保留。20份HTTP请求响应的真实SHA256及长度逐一核验通过。二次同CLI运行后20份请求索引、抓取时间和摘要完全未变，验证缓存复用；没有刷新或扩大来源。
 - 一次边界红测试漏注入网络替身，错误进入生产请求路径，实际在测试临时目录保存11份结构化响应，1,845,070字节：非法代码888888/123456/510300各1份，000100配未来截点5份、过早截点3份；另3次类型页尝试未保存状态，不宣称未发出或失败。无业务库写入。已修复入口校验，并用autouse fixture使默认生产请求入口在离线测试中立即失败。保留原失败目录及逐项URL/参数/SHA/长度审计`tmp/pytest/structured-boundaries-red-32320-52aed385-e725-4e73-90c5-13dbfc376bbb/network-incident-audit.json`，不将该次运行称作离线通过。
 - 阶段2完成统一财务采集与字段适配的小样本验收。尚未运行626家采集/财务初筛，未接手动更新，未验证正式入池；没有前端改动，未重复浏览器或LLM调用。数据完整数不能表述为合格公司数。
@@ -2696,12 +2696,12 @@ A类独立模块与测试，加CLI/有限集成与一次合并审查；复用现
 - 共用消息外壳从原ETF组件提取，实际复用同一份拖拽、边界限制、收起手柄和Home复位逻辑；行情、财务、候选任务独立保存状态，正文不常驻进度卡片。财务范围确认展示指数名称及日期，结果15家公司分页，显示研究日期、8项盈利条件、金额和来源日期，尚未处理与资料待补分开。
 - 独立规格及质量审查均完成，发现的旧latest失败覆盖新任务、迟到启动关闭新弹窗、共享候选run跨池显示、来源异常丢失已修复并复审通过。新增5项边界回归先红5失败，修复后关联17项通过；来源诊断仅公开受控code/message，429停止标记保留，不公开本地路径。
 - 定向模块78项通过；Changed门禁曾取得430通过、1跳过、4失败（3项映射断言及1项旧CSS版本断言）。修正后受影响16项通过；按钮组调整后管理/切池13项通过。Ruff通过，定向Pyright通过；最后暂存门禁结果以本次提交记录为准。未执行全量回归。
-- 标准CLI `D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 真实启动。正式页面鼠标实测展开窗口左上由(816,666)移动到(516,452)，收起后手柄也可拖动，Home复位正常。真实财务结果、未通过公司的8项条件、来源链接/披露/抓取时间、第二页及范围确认已查看。1280与390宽查看各功能页截图，均无文档水平溢出，标题桌面x234（侧栏后24）、窄屏x12；手机财务结果窗口宽390、左右0/390。截图保留tmp，不提交。
+- 标准CLI `./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765` 真实启动。正式页面鼠标实测展开窗口左上由(816,666)移动到(516,452)，收起后手柄也可拖动，Home复位正常。真实财务结果、未通过公司的8项条件、来源链接/披露/抓取时间、第二页及范围确认已查看。1280与390宽查看各功能页截图，均无文档水平溢出，标题桌面x234（侧栏后24）、窄屏x12；手机财务结果窗口宽390、左右0/390。截图保留tmp，不提交。
 - 真实会话发送“你好”得到缺少llm.api_key的可见响应，未调用外部模型，不宣称有效模型生成。此次未修改会话/SSE逻辑。
 - 浏览器使用隔离工作树数据：冻结的2026-10-16范围及2026-10-18结构化产物，经逐份SHA/长度校验在真实runner离线重放红利池578家，盈利数值通过463、不满足115、待补0，财务外部请求0。复核日期仍为10月18日，不冒充10月23日新采集。记录在tmp/financial-web-acceptance-20261022.json。没有审核、发布或淘汰正式成员；全626范围此前492/134与此红利子范围统计不可混用。
 - 同主题文档已收敛为现有一份设计和一份实施，移除未提交的阶段文档。后续完整资格、分红价值/成长趋势条件及正式成员验收仍属于后续工作，不能将本次手动财务任务交付表述为全部选股功能完成。
 
-最终暂存门禁：`./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`通过，Ruff通过、Pyright零错误零警告、435 passed、1 skipped（110.97秒），4条既有依赖弃用警告。门禁日志保留`tmp/pytest/financial-final-*/verify.log`；运行临时目录由脚本成功清理。提交前仅追加此验证记录，源码/测试内容与门禁一致，补做暂存diff检查，不重复业务门禁。
+最终暂存门禁：`./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`通过，Ruff通过、Pyright零错误零警告、435 passed、1 skipped（110.97秒），4条既有依赖弃用警告。门禁日志保留`tmp/pytest/financial-final-*/verify.log`；运行临时目录由脚本成功清理。提交前仅追加此验证记录，源码/测试内容与门禁一致，补做暂存diff检查，不重复业务门禁。
 
 
 ### 完整资格接入前的数据缺口核对
@@ -2789,7 +2789,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 | 成员生命周期、管理与后台 | c0640bd已实现新增/暂停/退出/恢复、事件、CAS/幂等和双池独立；d3b8d65已有管理/审核/草案/API；1b9194a已有手动队列 | 正式发布门槛有意关闭，成员存储不是自动风险识别或自动轮换；行情任务只更新资料，不能称自动淘汰已完成，也无需重写成员存储 |
 | 主分支集成 | 当前工作树1762611包含上述生命周期实现；git merge-base确认c0640bd是其祖先 | 1762611尚未合入dev；此为尚未集成，不是实现丢失。未获本次合并授权，不操作主工作区已有其他主题改动 |
 
-历史资产核对：`D:/code/stock_robot/tmp/stock-radar-market-20261013/manifest.json`含1435条记录。本次选取研究表/摘要/行业表/相关脚本及prices-20261012、valuations-20261012目录原响应，共966份，逐文件长度及SHA256与原清单全部一致；并非对1435项全部声明通过。脚本`tmp/audit-existing-stock-work.py`及结果`tmp/stock-existing-work-audit.json`保留。执行中首次查看manifest误按字典访问触发AttributeError，修正为实际list结构后完成核对；无业务库写入及网络请求。
+历史资产核对：`./tmp/stock-radar-market-20261013/manifest.json`含1435条记录。本次选取研究表/摘要/行业表/相关脚本及prices-20261012、valuations-20261012目录原响应，共966份，逐文件长度及SHA256与原清单全部一致；并非对1435项全部声明通过。脚本`tmp/audit-existing-stock-work.py`及结果`tmp/stock-existing-work-audit.json`保留。执行中首次查看manifest误按字典访问触发AttributeError，修正为实际list结构后完成核对；无业务库写入及网络请求。
 
 定向复核命令：共享venv Python以当前工作树PYTHONPATH执行`-m pytest tests/radar/test_stock_membership_store.py tests/radar/test_stock_style.py tests/radar/test_stock_structured_admission.py tests/api/test_stock_radar_management.py -q`，使用独立`tmp/pytest/progress-audit-7a26aadb636a4aff91518ffa7c116cd2/base`与同次cache。105 passed（7.18秒），1条既有Starlette/httpx弃用警告。未修改业务代码，未运行全量或重复真实浏览器验收；本次测试不代替全流程真实发布验收。
 
@@ -2823,11 +2823,11 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 测试先红缺模块后完成加载器/合并/API/档案/UI覆盖。初版关联组228通过、3条验证映射精确断言失败，修正映射后复核通过；最后独立审查发现P2：在完整冻结范围验证前按公司归属跳过，BROKEN字符串或空列表可能回退旧通过。将完整_financial_snapshot验证前移，加入空范围、非法代码、缺名与合法无关范围正例。真实浏览器发现历史行泛称资料待补，改为逐项保留reference_as_of/reference_check，显示历史日期及当时结论仅供参考；本次outcome仍pending，历史failed亦不冒充本次失败。两类补强先红7项，修后相关152项通过，追加API精确断言1项通过。规格与质量双审及修后复审均PASS，质量复审9个定向探针通过。
 
-最终暂存门禁：`./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`，Ruff通过、Pyright零错误零警告，702 passed（102.45秒）、4条既有依赖弃用警告；不是全仓回归。日志`tmp/pytest/bridge-gate-0fc67921fe314c9e97d5e8630d83958c/verify.log`，该门禁本次运行目录自动清理成功。源码及测试与门禁一致，随后仅追加本验证说明，补暂存diff检查。
+最终暂存门禁：`./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`，Ruff通过、Pyright零错误零警告，702 passed（102.45秒）、4条既有依赖弃用警告；不是全仓回归。日志`tmp/pytest/bridge-gate-0fc67921fe314c9e97d5e8630d83958c/verify.log`，该门禁本次运行目录自动清理成功。源码及测试与门禁一致，随后仅追加本验证说明，补暂存diff检查。
 
 真实标准CLI服务在隔离工作树启动，当前监听8765。旧离线验收财务任务使用browser-acceptance-structured-v1专用版本标签，保留不改；通过临时脚本`tmp/replay-financial-bridge-live.py`在同一隔离验收库用当前正常规则版本、原冻结2026-10-16范围与已校验的2026-10-18原始产物离线重放两池，不新增行情/财务HTTP请求。红利578家463通过/115不满足，成长548家421通过/127不满足，共1126池内条目（公司重叠），并非1126家去重公司。网络请求0；重放前后stocks_reviews、stocks_memberships、stocks_evaluations均0。记录`tmp/financial-bridge-live-replay-20261024.json`；未修改审核或正式成员，不将其当10月24日新采集。
 
-真实API与浏览器验证600900/300750的财务来源status=historical、实际财务日期10月18日；详情评估日10月24日、公司资料日10月23日、冻结范围日10月16日分别保留。长江电力8项显示10月18日当时通过，仅供参考，本次资格仍待核验。原消息窗财务结果仍显示578处理完成、463/115/0及分页。1280宽标题x234、页面scrollWidth1280；390宽标题x12、scrollWidth390，日期说明宽321.33px、左右26.67/348，无水平溢出，查看实际截图并恢复正常视口。截图`D:/code/stock_robot/tmp/stock-financial-bridge-wide.png`及`stock-financial-bridge-mobile.png`保留，不提交；前端error日志为空。
+真实API与浏览器验证600900/300750的财务来源status=historical、实际财务日期10月18日；详情评估日10月24日、公司资料日10月23日、冻结范围日10月16日分别保留。长江电力8项显示10月18日当时通过，仅供参考，本次资格仍待核验。原消息窗财务结果仍显示578处理完成、463/115/0及分页。1280宽标题x234、页面scrollWidth1280；390宽标题x12、scrollWidth390，日期说明宽321.33px、左右26.67/348，无水平溢出，查看实际截图并恢复正常视口。截图`./tmp/stock-financial-bridge-wide.png`及`stock-financial-bridge-mobile.png`保留，不提交；前端error日志为空。
 
 真实会话发送“你好，请只回复‘已收到’”得到可见计划摘要“完成0/1步骤”；服务日志说明LangChain模型未注入、降级计划，历史消息记无候选工具。此项只证明真实发送及可见降级响应，不宣称有效模型生成；本事项未修改会话/SSE实现。保留原会话未发送草稿，另开正式页面标签验收。
 
@@ -2849,7 +2849,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 用户授权同步本地dev，以merge保留双方历史。同步前本分支6f10f39、dev a55a4c0，双方独有37/122提交。合入统一采集Phase 0–3、分析模式及版本0.3.2等dev既有成果，不在此次顺带迁移股票池专用采集。冲突共6文件：历史实施记录采用dev整理版并补历史适用范围与后续记录链接；CSS保留双方独立作用域；HTML缓存链统一20261101-dev-sync-1；CLI合并双方导入与命令；静态页及验证映射测试保留双方覆盖。自动合并的API、任务映射及入口差异由主会话复核，未派发子代理。
 
-合并前显式运行 .\scripts\verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv：全量Ruff通过、Pyright零错误零警告、数据取数入口检查通过；pytest4901通过、7跳过、2失败（389.73秒）。完整输出tmp/dev-sync-20261101/full-check.log和同次唯一pytest目录保留。两个失败为dev既有test_hk_live_regression参数用例与新分析模式不一致：仍默认要求评分，且预期旧信号文案。本次仅在测试显式开启analysis.extra_enabled并更新为当前“模型信号：暂未生成”，保留原始事实、评分、结构化signal为空及归档断言；不改变生产默认行为。第一次定向复核确认评分通过后暴露旧文案，最终tests/test_hk_live_regression.py、tests/core/test_analysis_mode.py、tests/report/test_hk_live_report.py合计28通过（4.05秒）；改动测试Ruff及使用同次门禁配置的Pyright通过。未变代码复用全量结果，不宣称最后整套重新全绿。
+合并前显式运行 .\scripts\verify.ps1 -Scope Full -VenvPath ./.venv：全量Ruff通过、Pyright零错误零警告、数据取数入口检查通过；pytest4901通过、7跳过、2失败（389.73秒）。完整输出tmp/dev-sync-20261101/full-check.log和同次唯一pytest目录保留。两个失败为dev既有test_hk_live_regression参数用例与新分析模式不一致：仍默认要求评分，且预期旧信号文案。本次仅在测试显式开启analysis.extra_enabled并更新为当前“模型信号：暂未生成”，保留原始事实、评分、结构化signal为空及归档断言；不改变生产默认行为。第一次定向复核确认评分通过后暴露旧文案，最终tests/test_hk_live_regression.py、tests/core/test_analysis_mode.py、tests/report/test_hk_live_report.py合计28通过（4.05秒）；改动测试Ruff及使用同次门禁配置的Pyright通过。未变代码复用全量结果，不宣称最后整套重新全绿。
 
 真实venv stock-robot run --host 127.0.0.1 --port 8765在隔离验收目录启动。浏览器验证四池选择器、成长候选548项、平安银行详情和成长研究折叠：研究截点10月18日及历史参考说明保留，成员仍为空、正式发布关闭；实际渲染截图已检查，前端error为空。真实发送“你好，分支同步验收，请回复已收到”，得到可见目标与完成0/1步骤降级摘要，未注入模型，不称有效模型生成；服务日志确认新CSS、app入口及成长模块加载。未新增布局或业务行为，未重做全功能页布局/图表验收。
 
@@ -2872,7 +2872,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 抽出SavedFinancialTask/load_financial_task供盈利和成长共用选择、范围和产物校验。成长读取该任务完整main原文，不依赖裁切的5期；其他表缺失不阻断可独立计算的成长。已有适用的新任务未处理、损坏、版本异常或main失败时阻断旧登记；无适用任务才读旧登记。归档支持显式数据库名，自定义CLI数据库不再误查radar.db；风格版本升为styles-research-2026-11-01-v3。原折叠区补渠道和受控原因，不增加控件/布局，缓存链更新20261101-stock-task-source-1。未新增数据源、依赖、表、规则或调度。
 
-测试先红：新增结果契约测试因模块缺失失败；实现后45项通过。相关组初次83通过/2失败，失败为旧成员刷新测试桩无数据却称complete，补最小合法数据后范围组247通过/1跳过。Changed检查先发现测试.value缺判空3处，补显式断言后879通过/2跳过。规格、质量各一次独立审查发现3项P2：校验失败后空行误变正常empty、成长加载固定数据库名、页面不显示失败原因/渠道；均修复并新增回归，主会话定向65项通过，无重复审查派发。最终 .\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv：Ruff通过、Pyright零错误零警告、数据入口检查通过，982 passed、2 skipped、1条既有依赖弃用警告（108.06秒）。日志tmp/collection-staged-gate.log；通过目录自动清理。最终业务源码与此门禁一致，随后仅补文档与暂存差异检查；不重复全量。
+测试先红：新增结果契约测试因模块缺失失败；实现后45项通过。相关组初次83通过/2失败，失败为旧成员刷新测试桩无数据却称complete，补最小合法数据后范围组247通过/1跳过。Changed检查先发现测试.value缺判空3处，补显式断言后879通过/2跳过。规格、质量各一次独立审查发现3项P2：校验失败后空行误变正常empty、成长加载固定数据库名、页面不显示失败原因/渠道；均修复并新增回归，主会话定向65项通过，无重复审查派发。最终 .\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv：Ruff通过、Pyright零错误零警告、数据入口检查通过，982 passed、2 skipped、1条既有依赖弃用警告（108.06秒）。日志tmp/collection-staged-gate.log；通过目录自动清理。最终业务源码与此门禁一致，随后仅补文档与暂存差异检查；不重复全量。
 
 626家公司原产物经过长度/SHA校验，复制原字节到新隔离任务缓存，仅重绑隔离产物自身路径；两池按冻结范围离线任务回放578+548条，共626家公司，不审核或发布成员。实际task加载器626家均可读，持续成长118达到/398未达到/110待核验，经营改善122达到/405未达到/99待核验，与旧登记重放完全一致。网络请求被阻断且计数0；结果tmp/collection-growth-replay-20261101.json，研究截点仍为2026-10-18。新原文、缓存、脚本与完整输出均在tmp，不提交。
 
@@ -2922,7 +2922,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 财务投影保留三年现金流及归母利润金额与原来源信息；风格结果仅在已审核普通企业、人民币、合并现金流及归母口径有效，且人工与同截点任务逐年金额一致、主辅源无差异时使用。金额冲突、资料不足、历史或失效任务保留待核验及原因；银行、证券、保险继续类型匹配专项。未有适用财务任务的原人工路径保留。风格版本v5使旧风格归档重新评估；任务来源、日期和摘要继续由现有归档绑定及复读。没有修改页面或行业映射。
 
-先红灯：新增接线测试6失败、1通过，修复后相关三文件109通过；补充非正分母、金融专项、真实任务投影及阈值两池差异。首次集成运行因未预建pytest临时父目录造成22项setup错误、87项通过，使用新目录重跑恢复；一次清理命令被自动执行检查拒绝，未修改ACL，测试目录保留。最终暂存范围门禁 `.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff、Pyright（0错误0警告）、数据入口通过，pytest 280通过；日志`tmp/cash-staged-20261102.log`。主会话核对差异、来源绑定和原详情展示，无独立代理审查。
+先红灯：新增接线测试6失败、1通过，修复后相关三文件109通过；补充非正分母、金融专项、真实任务投影及阈值两池差异。首次集成运行因未预建pytest临时父目录造成22项setup错误、87项通过，使用新目录重跑恢复；一次清理命令被自动执行检查拒绝，未修改ACL，测试目录保留。最终暂存范围门禁 `.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff、Pyright（0错误0警告）、数据入口通过，pytest 280通过；日志`tmp/cash-staged-20261102.log`。主会话核对差异、来源绑定和原详情展示，无独立代理审查。
 
 626家公司使用2026-10-18历史财务任务离线回放；两个池现金比率分别578/548条全部待核验，原因均为缺少有效可追溯审核事实。脚本最初沿用旧缺项说明，核对其结论来自真实风格计算后修正临时脚本说明及来源标记，再完整重跑；结果`tmp/stock-pool-cash-replay-20261102.json`及同名CSV，日志`tmp/stock-pool-cash-replay-verified-20261102.log`。网络0、业务写入0；正式库前后均为626公司、1252证据、0审核、0成员、0评估。历史截点不是当前资格，逐年金额审核要求意味着仅有结构化数值不会自动产生通过或失败；不采用旧试算469/109。未推送、合并dev、发布成员或开启调度。
 
@@ -2953,7 +2953,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 2026-11-02小批量真实验证招商银行600036与美的000333，查询各发现5条、每家抽2份归档；招商两份保留A股近似金额待核验，美的两份匹配原有模板；请求10次、正式radar.db前后SHA一致。原始产物及日志`tmp/dividend-a-live-20261102/`、`tmp/dividend-a-live-20261102.log`；均为抽样，不证明年度覆盖。未查询或汇总H股，未自动确认、发布、启动定时任务或采集578家。
 
-最终暂存门禁 `.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff、Pyright零错误零警告、数据入口通过，pytest 366通过，日志`tmp/dividend-a-staged-20261102.log`。主会话复核旧口径失效、A股约数与审核状态，无独立代理审查；无UI代码修改。暂存门禁后仅补本记录并复核暂存差异。
+最终暂存门禁 `.\scripts\verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff、Pyright零错误零警告、数据入口通过，pytest 366通过，日志`tmp/dividend-a-staged-20261102.log`。主会话复核旧口径失效、A股约数与审核状态，无独立代理审查；无UI代码修改。暂存门禁后仅补本记录并复核暂存差异。
 
 #### A股多样本补充与提取修正
 
@@ -2976,7 +2976,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 用户要求本阶段先不进行真实服务及浏览器验收；该验收尚未执行，最终交付前须补做。未进行全池采集、发布或调度。
 
-范围门禁`verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv`：Ruff、Pyright、数据入口通过，pytest 811通过、1跳过；随后收紧逐年状态，相关分红、风格与接口测试106通过，相关Ruff和Pyright通过。巨潮原文探测仍未跑通，真实来源身份字段和双来源端到端结果尚待验证；不能据此声称分红接口已在真实数据完成替代。
+范围门禁`verify.ps1 -Scope Changed -Source Staged -VenvPath ./.venv`：Ruff、Pyright、数据入口通过，pytest 811通过、1跳过；随后收紧逐年状态，相关分红、风格与接口测试106通过，相关Ruff和Pyright通过。巨潮原文探测仍未跑通，真实来源身份字段和双来源端到端结果尚待验证；不能据此声称分红接口已在真实数据完成替代。
 
 ### 已确认：候选成交额资料接线
 
@@ -3216,7 +3216,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 - 深交所上市公司监管措施与纪律处分页面分别为 `/disclosure/supervision/measure/measure/index.html` 和 `/disclosure/supervision/measure/pushish/index.html`，页面对应报表目录 `1800_jgxxgk_snapshot` 与 `1800_jgxxgk_cf_snapshot`；报表接口小样本HTTP 500，页面本身HTTP 200，故不能判定无记录或覆盖完成。证监会行政处罚与各派出机构监管措施分散公开，尚未验证统一完整查询；金融许可证系统存在验证码，未绕过。
 - 依据既有隔离库只读重算并合并来源索引626家，财务来源在2026-11-03截点均current，发行人适用性均unverified。索引保留审计来源摘要、供应商原始类型代码、现金流参考、市场身份差异和上交所命中；发行人类型、行业地位、财务质量、治理及现金专项保持待核验。详见 `tmp/sse-all-measures-20261106/evidence-index-20261103.csv`，并非当日资格。
 - 2026-11-06独立候选发现完成626家，红利578、成长548；与11月3日逐代码及所属池完全一致。四个指数成分日期11月5日，创业板10月30日；正式数据库摘要未变。盘中无法将当日未收盘交易日作为完整窗口，当前全流程收盘复核尚未完成。
-- 用户要求全量检查：`verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv` 中 Ruff、Pyright和数据取数入口通过；pytest 5098通过、7跳过、1失败，完整日志 `tmp/full-check-20261106.log`，失败目录保留。唯一失败为静态页面测试硬编码旧JS缓存版本，页面和模块使用 `20261104-audit-clues-2`；同步测试断言后单用例1通过、测试文件Ruff通过。未重跑修正后的完整测试套件，不称全量重跑通过；审批拒绝了含递归清理的测试命令，移除清理后测试通过，临时目录保留。
+- 用户要求全量检查：`verify.ps1 -Scope Full -VenvPath ./.venv` 中 Ruff、Pyright和数据取数入口通过；pytest 5098通过、7跳过、1失败，完整日志 `tmp/full-check-20261106.log`，失败目录保留。唯一失败为静态页面测试硬编码旧JS缓存版本，页面和模块使用 `20261104-audit-clues-2`；同步测试断言后单用例1通过、测试文件Ruff通过。未重跑修正后的完整测试套件，不称全量重跑通过；审批拒绝了含递归清理的测试命令，移除清理后测试通过，临时目录保留。
 
 #### 继续核查（2026-11-07）
 
@@ -3264,7 +3264,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 
 真实规模读取：正式快照 240 个分页全部复核约 0.85 秒，轻量登记身份约 0.03 秒，单公司 `load` 约 1.5—1.9 秒；50 次连续单公司读取约 93.6 秒，折算 626 家约 19—20 分钟，包含逐公司评估的完整复核约 25 分钟。每个请求都重新读取并校验全部分页摘要，仅按原文摘要复用解析结果；详情请求一次完整复读加一次轻量身份复核，不保留跨请求快照缓存。
 
-定向验证：监管来源 32 项、财务状态列 1 项、新闻固定时钟 2 项，共 35 项通过。全量门禁 `verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv` 通过：Ruff、Pyright、数据取数入口通过，pytest 5139 通过、7 跳过、0 失败，耗时 6 分 0 秒，日志 `tmp/acceptance-fix-testcoverage-full-20261108.log`。修复后重跑的 `company-conditions.csv` 626 家、0 错误；`financial_numeric` 219 行改变（旧 passed 431/pending 98/failed 97，新 passed 486/failed 139/pending 1），治理分类改变 12 家展示类别，`attention.csv` 仍 406 家，`summary.json` 条件计数不变，正式库不变标记为 true。
+定向验证：监管来源 32 项、财务状态列 1 项、新闻固定时钟 2 项，共 35 项通过。全量门禁 `verify.ps1 -Scope Full -VenvPath ./.venv` 通过：Ruff、Pyright、数据取数入口通过，pytest 5139 通过、7 跳过、0 失败，耗时 6 分 0 秒，日志 `tmp/acceptance-fix-testcoverage-full-20261108.log`。修复后重跑的 `company-conditions.csv` 626 家、0 错误；`financial_numeric` 219 行改变（旧 passed 431/pending 98/failed 97，新 passed 486/failed 139/pending 1），治理分类改变 12 家展示类别，`attention.csv` 仍 406 家，`summary.json` 条件计数不变，正式库不变标记为 true。
 
 回归测试样本已进一步修正：漏页用例同步 `index.sources` 和 `date_range`，错页码用例同步来源引用、索引来源及该页记录的 `page_sha256`，使登记、索引和记录内部一致，只由原文声明触发失败。已在临时 `e94abec` 工作树验证：两个测试在旧实现上均返回 `current` 并失败，在当前实现上均通过。
 
@@ -3279,7 +3279,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 5. 新增测试：发行人分类边界、治理对象/期间/严重事项、财务质量各分支、普通企业结构化现金比率和文档/审核分离；相关准入、档案、API 测试已通过。
 6. 2026-11-07 隔离快照按新口径重跑 626 家、0 错误、零联网，正式库不变。发行人类型：银行 30、保险 4、证券 2、其他金融 2、普通 582、未分类 6（000415、000617、300033、300059、300803、600864）。证券条件通过 608、待核验 18（10 家名称原样匹配差异、6 家未分类、2 家其他金融；中国人保同时受名称差异影响）。治理条件失败 10、待核验 616；近三年公司对象纪律处分 9 家、公司对象监管措施 11 家，另有资金占用工作函 1 家触发严重事项；211 家有观察记录，415 家未命中仍待核验。财务质量通过 469、失败 134、待核验 23：银行 28/30 通过、2 失败（华夏银行、民生银行拨备覆盖率不足，资本充足率全部达标），证券 2/2 通过，保险 3/4 通过（中国人保证券身份未过），其他金融 2 家待核验，普通企业 436 通过、132 失败、14 待核验。成长池共同失败由 254 降至 190：63 家仅因现金比率被间接硬失败的成长候选恢复，另 1 家来自银行总资本充足率字段修正。红利池普通企业现金比率 369 通过、78 失败、96 待核验、35 不适用；现金专项 626 家仍全部待核验；行业地位 626 家仍全部待核验。关注线索由 406 降至 339，仍无法形成正式通过闭环，成员发布 0。
 7. 明细在 `tmp/current-scope-20261107-7d3c1a9e5b6f4c2d8e0a1b3c5d7f9e11/` 的 `company-conditions.csv`、`attention.csv`、`evaluation-details.csv`、`summary.json`；全流程日志 `tmp/current-scope-20261107-formal3-20261108.log`。该结果只代表 2026-11-07 截点，不冒充后续日期资格。
-8. 最终稳定状态全量门禁 `verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv` 通过：Ruff、Pyright、数据取数入口通过；pytest 5152 通过、7 跳过、0 失败，耗时 7 分 52 秒，日志 `tmp/fix958-full3-20261108.log`。全流程 626 家、0 错误、零联网、正式库不变；`attention.csv` 339 家，common 通过 0 家，成员发布 0。治理失败 10 家、待核验 616 家；财务质量通过 469、失败 134、待核验 23；现金专项和行业地位仍 626 家全部待核验。真实服务和内置浏览器未因本轮无页面改动而重复运行，交回 Codex 独立验收。
+8. 最终稳定状态全量门禁 `verify.ps1 -Scope Full -VenvPath ./.venv` 通过：Ruff、Pyright、数据取数入口通过；pytest 5152 通过、7 跳过、0 失败，耗时 7 分 52 秒，日志 `tmp/fix958-full3-20261108.log`。全流程 626 家、0 错误、零联网、正式库不变；`attention.csv` 339 家，common 通过 0 家，成员发布 0。治理失败 10 家、待核验 616 家；财务质量通过 469、失败 134、待核验 23；现金专项和行业地位仍 626 家全部待核验。真实服务和内置浏览器未因本轮无页面改动而重复运行，交回 Codex 独立验收。
 
 ### 验收缺陷修正（2026-11-08）
 
@@ -3299,7 +3299,7 @@ A类独立合并规格/质量审查发现2项P2：研究库默认按运行日判
 5. 财务和数据例外：财务质量 474 通过/139 失败/13 待核验（8 家发行人未分类/其他金融、4 家审计待核验、1 家缺财务数值）；审计 615/11；分红 partial 126、成交额 partial 4 保留原因。
 6. 626 家全流程 0 错误、零联网、正式库不变；关注线索 327，common 通过 0，成员发布 0。产物在 `tmp/formal-final-20261108/`，日志 `tmp/current-scope-20261107-complete3-20261108.log`。
 
-7. 最终稳定状态全量门禁 `verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv` 通过：pytest 5171 通过、7 跳过、0 失败，耗时 7 分 20 秒，日志 `tmp/complete-closure-full3-20261109.log`；Ruff、Pyright 通过。逐公司例外清单在 `tmp/formal-final-20261108/exceptions.csv`，与 `company-conditions.csv` 同源。治理正向来源仍未取得可批量复核结论，项目不宣称完整闭环。
+7. 最终稳定状态全量门禁 `verify.ps1 -Scope Full -VenvPath ./.venv` 通过：pytest 5171 通过、7 跳过、0 失败，耗时 7 分 20 秒，日志 `tmp/complete-closure-full3-20261109.log`；Ruff、Pyright 通过。逐公司例外清单在 `tmp/formal-final-20261108/exceptions.csv`，与 `company-conditions.csv` 同源。治理正向来源仍未取得可批量复核结论，项目不宣称完整闭环。
 
 ### 证据链复核与治理评价接入（2026-11-09）
 
