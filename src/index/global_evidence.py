@@ -29,6 +29,7 @@ BIS = "https://stats.bis.org/api/v2/data/dataflow/BIS"
 BIS_CPI = "https://data.bis.org/topics/CPI"
 BIS_RATE = "https://data.bis.org/topics/CBPOL"
 JP_STATISTICS = "https://www.stat.go.jp/english/index.htm"
+EU_HICP = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr"
 BOK = "https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200643"
 BOK_POLICY = "https://www.bok.or.kr/portal/singl/baseRate/list.do?dataSeCd=01&menuNo=200656"
 NIKKEI = "https://indexes.nikkei.co.jp/nkave/archives/data"
@@ -510,6 +511,30 @@ def _macro_reference(cache: CacheManager, area: str, label: str, today: date) ->
     return _bok_reference(today) if area == "KR" and label == "政策利率" else None
 
 
+def _euro_hicp(today: date) -> tuple[str, float, str, str] | None:
+    params = {"geo": "EA", "unit": "RCH_A", "coicop18": "TOTAL", "freq": "M", "lastTimePeriod": "3"}
+    response = _get(EU_HICP, params, timeout=(2, 4))
+    payload = response.json()
+    dimensions = payload["dimension"]
+    if payload.get("source") != "ESTAT" or payload["id"] != ["freq", "unit", "coicop18", "geo", "time"]:
+        raise ValueError("欧盟统计局 HICP 数据维度不符")
+    for key in ("freq", "unit", "coicop18", "geo"):
+        if dimensions[key]["category"]["index"] != {params[key]: 0}:
+            raise ValueError("欧盟统计局 HICP 数据口径不符")
+    periods = dimensions["time"]["category"]["index"]
+    for period in sorted(periods, reverse=True):
+        day = date.fromisoformat(period + "-01")
+        position = str(periods[period])
+        if not 0 <= (today - day).days <= 62 or position not in payload["value"]:
+            continue
+        value = payload["value"][position]
+        flag = payload.get("status", {}).get(position, "")
+        if flag in ("", "e", "p") and is_finite_number(value):
+            return period, float(value), response.url, {"e": "（估计值）", "p": "（初步值）"}.get(flag, "")
+        break
+    return None
+
+
 def fetch_study_macro(symbol: str, today: date) -> CollectionResult:
     area = {"000300": "CN", "SPX": "US", "N225": "JP", "KOSPI": "KR", "FTSE": "GB", "SX5E": "XM"}[symbol]
     jobs = {
@@ -518,6 +543,7 @@ def fetch_study_macro(symbol: str, today: date) -> CollectionResult:
             lambda: _bok_rate(today) if area == "KR" else _bis(area, False, today), name="market-rate"),
     }
     macro = MacroContext(symbol=symbol, fetch_date=today)
+    hicp_job = start_network_request(lambda: _euro_hicp(today), name="euro-hicp") if area == "XM" else None
     cache = evidence_cache()
     used_reference = False
     for label, job in jobs.items():
@@ -544,9 +570,20 @@ def fetch_study_macro(symbol: str, today: date) -> CollectionResult:
         macro.local_evidence.append({"label": label, "value": value, "as_of": period, "source_url": source,
                                      "source": f"{label_source}历史缓存" if cached else label_source})
     count = len(macro.local_evidence)
+    if hicp_job is not None:
+        try:
+            hicp = hicp_job.result(timeout=7)
+            last_cpi = next((str(item["as_of"]) for item in macro.local_evidence if item["label"] == "当地CPI同比"), "")
+            if hicp and hicp[0] > last_cpi:
+                macro.local_evidence.append({"label": "欧元区 HICP 同比" + hicp[3], "as_of": hicp[0],
+                                             "value": hicp[1], "source_url": hicp[2], "source": "欧盟统计局"})
+        except (requests.RequestException, KeyError, TypeError, ValueError, TimeoutError) as error:
+            logger.info("欧元区 HICP 未取得：%s", error)
     state = "complete" if count == 2 and not used_reference else "partial" if count else "failed"
     source = "／".join(dict.fromkeys(str(item["source"]).removesuffix("历史缓存") for item in macro.local_evidence)) or "BIS"
-    return CollectionResult([macro] if count else [], make_record(source, state, error_message="；".join(macro.notes),
+    if macro.local_evidence and not count:
+        state = "partial"
+    return CollectionResult([macro] if macro.local_evidence else [], make_record(source, state, error_message="；".join(macro.notes),
                                                                   error_kind="fetch_failed" if not count or used_reference else ""))
 
 
