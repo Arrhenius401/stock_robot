@@ -5,14 +5,14 @@ from dataclasses import replace
 import pandas as pd
 import pytest
 
-from backtest.daily import DailyBar, TradingCosts, simulate_single_stock
+from backtest.daily import DailyBar, ShareExchange, TradingCosts, simulate_single_stock
 from backtest.daily_dataset import load_training
 from backtest.daily_research import Parameters, score_values, signal_values
 from data.schemas import AnalysisResult
 from report.scoring import compute_score_summary
 
 
-def bar(day, *, signal=None, member=True, opening=10.0, close=10.0, tradable=True):
+def bar(day, *, signal=None, member=True, opening: float | None = 10.0, close: float | None = 10.0, tradable=True):
     return DailyBar(f"2024-01-{day:02}", opening, close, tradable, member, signal)
 
 
@@ -125,3 +125,38 @@ def test_nitori_blocked_open_uses_latest_close_for_next_fill():
     result = simulate_single_stock("000001", bars, TradingCosts(),
                                    decision=lambda day, held, recent: action(strong, held, recent))
     assert [(t["day"], t["signal_day"]) for t in result["trades"]] == [("2025-01-06", "2025-01-03")]
+
+
+def test_share_exchange_preserves_holdings_and_rechecks_signal():
+    days = [bar(2, signal="attack"), bar(3, signal="defend"),
+            bar(4, signal="defend", opening=None, close=None, tradable=False),
+            bar(5, member=False, opening=None, close=None, tradable=False),
+            bar(8, member=False, opening=None, close=None, tradable=False),
+            bar(9, member=False, opening=None, close=None, tradable=False)]
+    successor = [bar(8, member=False, opening=2.7, close=2.7),
+                 bar(9, member=False, opening=2.8, close=2.8)]
+    exchange = ShareExchange("601598", "2024-01-04", "2024-01-05", "2024-01-08", 38225, 10000)
+    costs = TradingCosts(0, 0, 0, 0, 0)
+    result = simulate_single_stock("600270", days, costs, initial_cash=10000,
+                                   share_exchange=exchange, successor_bar={b.day: b for b in successor}.get,
+                                   successor_signal=lambda day: "defend")
+    assert [(t["day"], t["side"], t["quantity"]) for t in result["trades"]] == [
+        ("2024-01-03", "buy", 1000), ("2024-01-09", "sell", 3822)]
+    assert result["trades"][-1]["security_code"] == "601598"
+    assert result["trades"][-1]["signal_day"] == "2024-01-08"
+    assert result["curve"][2]["equity"] == 1
+    assert result["curve"][3]["shares"] == 3822
+    assert result["curve"][3]["equity"] == 1
+    assert result["metrics"]["unresolved_shares"] == 0
+    assert [e["event"] for e in result["events"]] == [
+        "cancelled_share_exchange", "share_exchange", "successor_trade"]
+    assert result["events"][1]["possible_additional_shares"] == 1
+
+    def unavailable(day):
+        pytest.fail(f"空仓不应读取继承证券行情 {day}")
+
+    flat = simulate_single_stock("600270", [replace(b, signal=None) for b in days],
+                                 costs, share_exchange=exchange, successor_bar=unavailable,
+                                 successor_signal=lambda day: "attack")
+    assert not flat["trades"] and not flat["events"]
+    assert all(row["equity"] == 1 for row in flat["curve"])
