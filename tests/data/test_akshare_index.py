@@ -385,6 +385,8 @@ def test_nasdaq_index_history_uses_identity_and_closed_sessions(mocker):
     adapter = AkShareAdapter()
     result = adapter.fetch_result("XNDX", data_type="index_price", market="us", nasdaq_symbol="XNDX")
     assert all(isinstance(point, IndexClosePriceData) for point in result.rows)
+    assert [(point.low, point.high) for point in result.rows] == [(90, 130), (90, 130)]
+    assert all(not hasattr(point, "open") for point in result.rows)
     assert [(point.trade_date, point.close) for point in result.rows] == [
         (date(2026, 12, 2), 100), (date(2026, 12, 3), 110),
     ]

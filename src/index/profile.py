@@ -51,8 +51,9 @@ class IndexProfile:
 def profile_for(market: str, style: str | None, *, symbol: str = "") -> IndexProfile:
     if market in GLOBAL_INDEX_MARKETS:
         return IndexProfile("global", GLOBAL_INDEX_MARKETS[market].label, market, style,
-                            _BASE | {"macro", "sentiment"}, (*_FACTS, "macro"),
-                            macro_kind="study", valuation_kind="index", limitation="本币价格指数，分红和汇率变动不计入收益。")
+                            _BASE | {"macro", "sentiment"}, (*_FACTS, "macro", "sentiment"),
+                            macro_kind="study", news_kind="market_search", valuation_kind="index",
+                            limitation="本币价格指数，分红和汇率变动不计入收益。")
     if market == "hk":
         return IndexProfile("hk", "港股指数", market, style, _BASE | {"capital", "macro", "sentiment"},
                             (*_FACTS, "capital", "macro", "sentiment"),

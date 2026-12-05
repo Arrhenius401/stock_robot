@@ -8,7 +8,7 @@ import requests
 from data.base import CollectionResult
 from data.collection_state import make_record
 from data.global_index import STUDY_CLOSE_MARKETS, market_now
-from data.schemas import IndexClosePriceData
+from data.schemas import IndexClosePriceData, IndexPriceData, IndexRangePriceData
 from data.us_stock import US_TZ, us_market_holidays, us_market_session
 from utils.numbers import is_positive_finite
 
@@ -18,6 +18,8 @@ _HISTORY_URL = "https://indexes.nasdaq.com/Index/HistoryChartData"
 _HISTORY_PAGE = "https://indexes.nasdaq.com/Index/History"
 NASDAQ_PRICE_SOURCE = "Nasdaq 官方指数收盘（USD）"
 US_INDEX_MARKET = STUDY_CLOSE_MARKETS["SPX"]
+_SINA_SYMBOLS = frozenset({"NDX", "SOX", "NBI", "NDXT", "NDXX", "IXCO", "IXTC", "CELS"})
+_SINA_HISTORY = "https://stock.finance.sina.com.cn/usstock/api/json.php/US_MinKService.getDailyK"
 
 
 def is_nasdaq_trading_day(day: date) -> bool:
@@ -38,6 +40,7 @@ def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePrice
     if not isinstance(payload, list):
         raise TypeError("Nasdaq 指数历史响应格式无效")
     closes: dict[date, float] = {}
+    ranges: dict[date, tuple[float, float]] = {}
     for item in payload:
         if not isinstance(item, dict) or item.get("FPSymbol") != symbol:
             raise ValueError("Nasdaq 指数历史身份不匹配")
@@ -52,15 +55,47 @@ def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePrice
         if day in closes and closes[day] != close:
             raise ValueError("Nasdaq 指数历史存在同日点位冲突")
         closes[day] = close
+        high, low = item.get("High"), item.get("Low")
+        if (high is not None and low is not None and is_positive_finite(high)
+                and is_positive_finite(low) and low <= close <= high and low < high):
+            ranges[day] = (high, low)
     if len(closes) < 2:
         raise ValueError("Nasdaq 指数历史不足两个有效交易日")
     rows = []
     previous = None
     for day, close in sorted(closes.items()):
-        rows.append(IndexClosePriceData(symbol=symbol, trade_date=day, close=close,
-                                        change_pct=(close / previous - 1) * 100 if previous else None))
+        change = (close / previous - 1) * 100 if previous else None
+        if day in ranges:
+            high, low = ranges[day]
+            rows.append(IndexRangePriceData(symbol=symbol, trade_date=day, close=close,
+                                           high=high, low=low, change_pct=change))
+        else:
+            rows.append(IndexClosePriceData(symbol=symbol, trade_date=day, close=close, change_pct=change))
         previous = close
     return rows
+
+
+def _with_open(symbol: str, rows: list[IndexClosePriceData]) -> list[IndexPriceData | IndexClosePriceData]:
+    response = requests.get(_SINA_HISTORY, params={"symbol": f".{symbol}"}, timeout=(2, 4))
+    response.raise_for_status()
+    quotes = {q["d"]: q for q in response.json()}
+    result: list[IndexPriceData | IndexClosePriceData] = []
+    for row in rows:
+        quote = quotes.get(row.trade_date.isoformat())
+        if quote and isinstance(row, IndexRangePriceData):
+            try:
+                opening = float(quote["o"])
+                # 新浪点位按两位小数发布，逐日核验收盘及区间身份。
+                if row.low <= opening <= row.high and all(
+                    abs(float(quote[k]) - value) <= 0.01
+                    for k, value in (("h", row.high), ("l", row.low), ("c", row.close))
+                ):
+                    result.append(IndexPriceData(**row.model_dump(), open=opening, volume=int(quote["v"])))
+                    continue
+            except (KeyError, TypeError, ValueError, OverflowError) as error:
+                logger.debug("新浪 %s %s 日线字段无效：%s", symbol, row.trade_date, error)
+        result.append(row)
+    return result
 
 
 def fetch_history(symbol: str) -> CollectionResult:
@@ -80,4 +115,13 @@ def fetch_history(symbol: str) -> CollectionResult:
         logger.warning("Nasdaq %s 收盘历史不可用：%s", symbol, error)
         return CollectionResult([], make_record(NASDAQ_PRICE_SOURCE, "failed", collected_at=now,
                                 error_kind="fetch_failed", error_message="Nasdaq 官方收盘历史未取得或响应无效"))
+    if symbol in _SINA_SYMBOLS:
+        try:
+            supplemented = _with_open(symbol, rows)
+            if any(isinstance(row, IndexPriceData) for row in supplemented):
+                return CollectionResult(supplemented, make_record(
+                    NASDAQ_PRICE_SOURCE + "；新浪美股日线补充经同日核验的开盘点位",
+                    "complete", collected_at=now))
+        except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+            logger.debug("新浪 %s 补充日线不可用：%s", symbol, error)
     return CollectionResult(rows, make_record(NASDAQ_PRICE_SOURCE, "complete", collected_at=now))

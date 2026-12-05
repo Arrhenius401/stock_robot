@@ -10,6 +10,7 @@ from data.schemas import (
     AnalysisResult,
     IndexAnalysisContext,
     IndexPriceData,
+    IndexRangePriceData,
     SufficiencyLevel,
 )
 from index.enricher import tag_technical
@@ -66,9 +67,9 @@ class IndexTechnicalAnalyzer(AnalysisModule):
         ohlc = {
             p.trade_date: p
             for p in sorted_prices
-            if isinstance(p, IndexPriceData)
-            and all(math.isfinite(v) and v > 0 for v in (p.high, p.low, p.open))
-            and p.low <= min(p.open, p.close) <= max(p.open, p.close) <= p.high
+            if isinstance(p, (IndexPriceData, IndexRangePriceData))
+            and math.isfinite(p.high) and 0 < p.low <= p.close <= p.high
+            and (not isinstance(p, IndexPriceData) or p.low <= p.open <= p.high)
         }
         year_ohlc = [p for day, p in ohlc.items() if day >= start]
         valid_range = len(year_ohlc) == len(year_prices) and bool(year_ohlc)
@@ -149,8 +150,8 @@ class IndexTechnicalAnalyzer(AnalysisModule):
             if adx >= 20
             else "趋势强度不足",
             "methodology": "ADX14与ATR20采用Wilder平滑；ADX不表示方向；价格位置为近12个月高低区间位置，不是历史分位",
-            "notes": (["连续有效OHLC样本不足，部分趋势或波动指标不可用"] if adx is None or atr is None else [])
-            + (["近12个月OHLC不完整，区间高低及价格位置不可用"] if not valid_range else [])
+            "notes": (["连续有效日高低点样本不足，部分趋势或波动指标不可用"] if adx is None or atr is None else [])
+            + (["近12个月日高低点不完整，区间高低及价格位置不可用"] if not valid_range else [])
             + (["样本不足完整12个月"] if sorted_prices[0].trade_date > start else []),
         }
 

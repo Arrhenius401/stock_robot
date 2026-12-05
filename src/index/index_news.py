@@ -11,6 +11,10 @@ NEWS_DISCLAIMER = "市场新闻，不等于指数专属事件"
 _MARKET_TERMS = {
     "hk": ("港股", "香港股市", "恒生", "恒科", "hstech", "hscei"),
     "us": ("美股", "美国股市", "华尔街", "标普", "纳指", "纳斯达克", "道指", "道琼斯", "s&p 500"),
+    "jp": ("日本股市", "日经指数", "日经225", "东京股市"),
+    "kr": ("韩国股市", "韩国综合指数", "首尔综指", "kospi"),
+    "uk": ("英国股市", "富时100", "富时指数", "伦敦股市"),
+    "eurozone": ("欧洲斯托克50", "欧元区股市", "斯托克50", "euro stoxx 50"),
 }
 _ALIAS = {
     "SPX": "标普500", "IXIC": "纳斯达克指数", "DJI": "道琼斯指数",
@@ -39,6 +43,13 @@ def search_index_news(symbol: str, name: str, market: str) -> list[dict[str, str
     if not keyword:
         return []
     aliases = (*terms, keyword, _ALIAS.get(symbol, ""), symbol if symbol.isalpha() else "")
+    items = _search_items(keyword, aliases)
+    if not items and keyword != terms[0]:
+        items = _search_items(terms[0], terms)
+    return items
+
+
+def _search_items(keyword: str, aliases: tuple[str, ...]) -> list[dict[str, str]]:
     candidates = []
     now = datetime.now(_HK_TZ)
     for row in search_news(keyword):

@@ -486,6 +486,12 @@ class IndexClosePriceData(BaseModel):
     change_pct: float | None = None
 
 
+class IndexRangePriceData(IndexClosePriceData):
+    """官方披露日高、日低与收盘点位，开盘点位未知。"""
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+
+
 class IndexValuationData(BaseModel):
     """指数估值快照"""
     symbol: str
@@ -594,7 +600,7 @@ class IndexAnalysisContext(BaseModel):
     target: AnalysisTarget
     extra_analysis_enabled: bool = True
     collection_records: dict[str, DataCollectionRecord] = Field(default_factory=dict)
-    price_data: list[IndexPriceData | IndexClosePriceData] = Field(default_factory=list)
+    price_data: list[IndexPriceData | IndexRangePriceData | IndexClosePriceData] = Field(default_factory=list)
     valuation_data: IndexValuationData | None = None
     capital_flow: CapitalFlowData | None = None
     macro: MacroContext | None = None

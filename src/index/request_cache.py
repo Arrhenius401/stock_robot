@@ -19,6 +19,7 @@ from data.schemas import (
     DataCollectionRecord,
     IndexClosePriceData,
     IndexPriceData,
+    IndexRangePriceData,
     IndexValuationData,
     MacroContext,
     NewsData,
@@ -28,10 +29,12 @@ _MODELS = {'index_price': IndexPriceData, 'index_valuation': IndexValuationData,
 
 
 def _cached_rows(kind: str, raw: dict, *, nasdaq_price: bool = False) -> list:
-    rows = [
-        (IndexClosePriceData if kind == "index_price" and "open" not in row else _MODELS[kind]).model_validate(row)
-        for row in raw["rows"]
-    ]
+    rows = []
+    for row in raw["rows"]:
+        model = _MODELS[kind]
+        if kind == "index_price" and "open" not in row:
+            model = IndexRangePriceData if "high" in row and "low" in row else IndexClosePriceData
+        rows.append(model.model_validate(row))
     if nasdaq_price:
         valid = [row for row in rows if is_nasdaq_trading_day(row.trade_date)]
         if len(valid) != len(rows):

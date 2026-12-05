@@ -125,7 +125,7 @@ class IndexReportBuilder:
             row["note"] = overview["price_date"]
         price_record = ctx.collection_records.get("index_price")
         market = GLOBAL_INDEX_MARKETS.get(ctx.target.market)
-        if price_record and price_record.source == NASDAQ_PRICE_SOURCE:
+        if price_record and price_record.source.startswith(NASDAQ_PRICE_SOURCE):
             market = US_INDEX_MARKET
         if market:
             if overview["latest_close"] is not None:

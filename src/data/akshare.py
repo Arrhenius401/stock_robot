@@ -420,7 +420,7 @@ class AkShareAdapter(DataSource):
         from data.global_index import GLOBAL_INDEX_MARKETS
 
         if market in GLOBAL_INDEX_MARKETS:
-            return data_type == "index_price"
+            return data_type in {"index_price", "index_sentiment"}
         if market == "a-shares" and data_type in (
             "price", "financial", "valuation", "industry", "news"
         ):
@@ -2207,7 +2207,9 @@ class AkShareAdapter(DataSource):
 
     @retry_on_network_error()
     def _fetch_index_sentiment(self, symbol: str, market: str = "a-shares", name: str = "") -> list[NewsData]:
-        if market in {"hk", "us"}:
+        from data.global_index import GLOBAL_INDEX_MARKETS
+
+        if market in {"hk", "us"} or market in GLOBAL_INDEX_MARKETS:
             from data.hk_news import SOURCE
             from index.index_news import search_index_news
 

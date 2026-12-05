@@ -111,7 +111,7 @@ class IndexPipeline:
                 applicable_modules = [
                     m for m in self._analysis_modules
                     if (target.market == "hk" and m.dimension != "index_strategy")
-                    or (target.market in GLOBAL_INDEX_MARKETS and m.dimension in {"index_technical", "index_performance", "index_macro", "index_valuation"})
+                    or (target.market in GLOBAL_INDEX_MARKETS and m.dimension in {"index_technical", "index_performance", "index_macro", "index_valuation", "index_sentiment"})
                     or (target.market not in {"hk", *GLOBAL_INDEX_MARKETS}
                         and target.index_style in INDEX_DIMENSION_STYLES.get(m.dimension, ()))
                 ]
