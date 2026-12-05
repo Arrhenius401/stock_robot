@@ -33,10 +33,27 @@ class DailyBar:
     bonus: float = 0.0
 
 
+@dataclass(frozen=True)
+class ShareExchange:
+    successor: str
+    suspended_from: str
+    issued_day: str
+    tradable_from: str
+    numerator: int
+    denominator: int
+
+    def __post_init__(self) -> None:
+        if not self.suspended_from < self.issued_day <= self.tradable_from or min(self.numerator, self.denominator) <= 0:
+            raise ValueError("换股日期或比例无效")
+
+
 def simulate_single_stock(
     code: str, bars: list[DailyBar], costs: TradingCosts, *, initial_cash: float = 1000000,
     decision: Callable[[str, bool, bool], str | None] | None = None,
     outside_signal: Callable[[str], Signal | None] | None = None,
+    share_exchange: ShareExchange | None = None,
+    successor_bar: Callable[[str], DailyBar | None] | None = None,
+    successor_signal: Callable[[str], Signal | None] | None = None,
 ) -> dict:
     """仅用前收信号成交，全买全卖；费用、停牌和调出均进入逐日账本。"""
     dates = [b.day for b in bars]
@@ -48,6 +65,7 @@ def simulate_single_stock(
         raise ValueError("交易成本无效")
     if any(v is not None and (not isfinite(v) or v <= 0) for b in bars for v in (b.open, b.close)):
         raise ValueError("行情必须为正有限数或明确缺失")
+    exchanged = False
     cash, shares, last_close = initial_cash, 0, None
     peak, drawdown, turnover = initial_cash, 0.0, 0.0
     pending: tuple[str, str] | None = None
@@ -56,6 +74,34 @@ def simulate_single_stock(
     previous_equity = initial_cash
     last_sale = None
     for i, bar in enumerate(bars):
+        old_security_closed = share_exchange is not None and bar.day >= share_exchange.suspended_from
+        if old_security_closed and not exchanged:
+            if pending is not None:
+                events.append({"day": bar.day, "event": "cancelled_share_exchange", "signal_day": pending[1]})
+                pending = None
+            if share_exchange is not None and shares and bar.day >= share_exchange.issued_day:
+                old_shares = shares
+                shares, remainder = divmod(old_shares * share_exchange.numerator, share_exchange.denominator)
+                if shares == 0:
+                    raise ValueError("换股不足一股，无法估算证券账户交割结果")
+                # 新股尚无可用收盘价时，仅沿用账户估值，不生成成交价。
+                if last_close is not None:
+                    last_close *= old_shares / shares
+                events.append({"day": bar.day, "event": "share_exchange", "old_code": code,
+                               "new_code": share_exchange.successor, "old_shares": old_shares,
+                               "new_shares": shares, "issued_day": share_exchange.issued_day,
+                               "tradable_from": share_exchange.tradable_from,
+                               "possible_additional_shares": int(bool(remainder))})
+                exchanged = True
+        if exchanged and shares and share_exchange is not None and bar.day >= share_exchange.tradable_from:
+            quote = successor_bar(bar.day) if successor_bar else None
+            if quote and (quote.day != bar.day or any(v is not None and (not isfinite(v) or v <= 0)
+                                                       for v in (quote.open, quote.close))):
+                raise ValueError("继承证券行情日期或价格无效")
+            bar = quote or DailyBar(bar.day, None, None, False, False, None, True)
+        elif old_security_closed:
+            bar = DailyBar(bar.day, None, None, False, bar.member, None,
+                           outside_lifetime=bar.outside_lifetime)
         if bar.dividend or bar.bonus:
             cash += shares * bar.dividend
             shares += int(shares * bar.bonus + 0.5)
@@ -91,16 +137,25 @@ def simulate_single_stock(
                         shares += qty if buy else -qty
                         trades.append({"day": bar.day, "signal_day": signal_day, "side": side,
                                        "price": price, "quantity": qty, "notional": notional, "fees": fees})
+                        if exchanged and share_exchange is not None:
+                            trades[-1]["security_code"] = share_exchange.successor
+                            events.append({"day": bar.day, "event": "successor_trade",
+                                           "side": side, "security_code": share_exchange.successor})
                         turnover += notional / previous_equity
                         pending = None
                     else:
                         events.append({"day": bar.day, "event": "insufficient_cash", "signal_day": signal_day})
                 else:
                     events.append({"day": bar.day, "event": "gap_blocked", "signal_day": signal_day})
-        signal = outside_signal(bar.day) if shares and not bar.member and outside_signal else bar.signal
+        if exchanged:
+            signal = successor_signal(bar.day) if shares and bar.tradable and bar.close is not None and successor_signal else None
+        elif old_security_closed:
+            signal = None
+        else:
+            signal = outside_signal(bar.day) if shares and not bar.member and outside_signal else bar.signal
         desired = "buy" if shares == 0 and bar.member and signal == "attack" else (
             "sell" if shares > 0 and signal == "defend" else None)
-        if decision is not None:
+        if decision is not None and not old_security_closed:
             desired = decision(bar.day, shares > 0, last_sale is not None and i - last_sale < 10)
         if pending is not None and pending[0] != desired:
             events.append({"day": bar.day, "event": "cancelled", "signal_day": pending[1]})
