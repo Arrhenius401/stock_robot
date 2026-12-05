@@ -1,63 +1,160 @@
-symbol,name,index_style,market,provider,strategy_kind,aliases,source_url,price_symbol,base_index,return_type
-000001,上证指数,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000001factsheet.pdf,,,
-000016,上证50,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000016factsheet.pdf,,,
-000300,沪深300,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000300factsheet.pdf,,,
-000688,科创50,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000688factsheet.pdf,,,
-000905,中证500,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000905factsheet.pdf,,,
-000852,中证1000,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000852factsheet.pdf,,,
-399001,深证成指,broad,a-shares,cni,,,https://www.cnindex.com.cn/html2pdf/preview/jj_399001.pdf,,,
-399006,创业板指,broad,a-shares,cni,,,https://www.cnindex.com.cn/html2pdf/preview/jj_399006.pdf,,,
-399673,创业板50,broad,a-shares,cni,,,https://www.cnindex.com.cn/html2pdf/preview/jj_399673.pdf,,,
-801010,农林牧渔,sector,a-shares,,,,,,,
-801020,采掘,sector,a-shares,,,,,,,
-801030,化工,sector,a-shares,,,,,,,
-801040,钢铁,sector,a-shares,,,,,,,
-801050,有色金属,sector,a-shares,,,,,,,
-801080,电子,sector,a-shares,,,,,,,
-801110,家用电器,sector,a-shares,,,,,,,
-801120,食品饮料,sector,a-shares,,,,,,,
-801150,医药生物,sector,a-shares,,,,,,,
-801180,房地产,sector,a-shares,,,,,,,
-801200,商业贸易,sector,a-shares,,,,,,,
-801230,综合,sector,a-shares,,,,,,,
-801750,计算机,sector,a-shares,,,,,,,
-801760,传媒,sector,a-shares,,,,,,,
-801770,通信,sector,a-shares,,,,,,,
-801780,银行,sector,a-shares,,,,,,,
-801790,非银金融,sector,a-shares,,,,,,,
-801880,汽车,sector,a-shares,,,,,,,
-801890,机械设备,sector,a-shares,,,,,,,
-801950,电气设备,sector,a-shares,,,,,,,
-801960,国防军工,sector,a-shares,,,,,,,
-801970,交通运输,sector,a-shares,,,,,,,
-801980,建筑材料,sector,a-shares,,,,,,,
-801990,建筑装饰,sector,a-shares,,,,,,,
-802000,轻工制造,sector,a-shares,,,,,,,
-802010,纺织服装,sector,a-shares,,,,,,,
-802030,休闲服务,sector,a-shares,,,,,,,
-802040,公用事业,sector,a-shares,,,,,,,
-HSI,恒生指数,overseas,hk,,,,,,,
-HSCEI,恒生中国企业指数,overseas,hk,,,,,,,
-SPX,标普500,overseas,us,,,,,,,
-IXIC,纳斯达克综合,overseas,us,,,,,,,
-DJI,道琼斯工业平均,overseas,us,,,,,,,
-NDX,纳斯达克100,overseas,us,nasdaq,,纳斯达克100指数|纳指100|Nasdaq-100,https://indexes.nasdaq.com/Index/Overview/NDX,NDX,,price
-NDXE,纳斯达克100等权,overseas,us,nasdaq,,纳斯达克100等权指数|Nasdaq-100 Equal Weighted,https://indexes.nasdaq.com/Index/Overview/NDXE,NDXE,,price
-XNDX,纳斯达克100总收益,overseas,us,nasdaq,,纳斯达克100总收益指数|纳指100全收益|Nasdaq-100 Total Return,https://indexes.nasdaq.com/Index/Overview/XNDX,XNDX,,gross_total_return
-SOX,费城半导体指数,overseas,us,nasdaq,,费城半导体|PHLX Semiconductor,https://indexes.nasdaq.com/Index/Overview/SOX,SOX,,price
-NBI,纳斯达克生物科技指数,overseas,us,nasdaq,,纳斯达克生物科技|Nasdaq Biotechnology,https://indexes.nasdaq.com/Index/Overview/NBI,NBI,,price
-BKX,KBW纳斯达克银行指数,overseas,us,nasdaq,,KBW银行指数|KBW Nasdaq Bank,https://indexes.nasdaq.com/Index/Overview/BKX,BKX,,price
-HGX,费城住房指数,overseas,us,nasdaq,,费城住房|PHLX Housing,https://indexes.nasdaq.com/Index/Overview/HGX,HGX,,price
-UTY,费城公用事业指数,overseas,us,nasdaq,,费城公用事业|PHLX Utility,https://indexes.nasdaq.com/Index/Overview/UTY,UTY,,price
-OSX,费城油服指数,overseas,us,nasdaq,,费城油服|PHLX Oil Service Sector,https://indexes.nasdaq.com/Index/Overview/OSX,OSX,,price
-000015,上证红利,strategy,a-shares,sse,dividend,上证红利指数,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000015factsheet.pdf,000015,000300,
-000922,中证红利,strategy,a-shares,csi,dividend,中证红利指数,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000922factsheet.pdf,000922,000300,
-H30269,中证红利低波动,strategy,a-shares,csi,dividend_low_volatility,中证红利低波动指数|红利低波50,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/H30269factsheet.pdf,H30269,000300,
-930955,中证红利低波动100,strategy,a-shares,csi,dividend_low_volatility,中证红利低波动100指数|红利低波100,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/930955factsheet.pdf,930955,000300,
-930740,沪深300红利低波动,strategy,a-shares,csi,dividend_low_volatility,沪深300红利低波动指数|300红利低波|红利300,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/930740factsheet.pdf,930740,000300,
-980092,国证自由现金流,strategy,a-shares,cni,free_cash_flow,国证自由现金流指数,https://www.cnindex.com.cn/html2pdf/preview/jj_980092.pdf,980092,000300,
-932365,中证全指自由现金流,strategy,a-shares,csi,free_cash_flow,中证全指自由现金流指数|中证现金流,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/932365factsheet.pdf,932365,000300,
-N225,日经225,overseas,jp,sina_global,,日经225指数|日经指数|Nikkei 225|NKY,https://indexes.nikkei.co.jp/en/nkave/index/profile?idx=nk225,日经225指数,,
-KOSPI,韩国KOSPI,overseas,kr,sina_global,,韩国综合指数|韩国KOSPI指数|首尔综合指数|KS11,,首尔综合指数,,
-FTSE,富时100,overseas,uk,sina_global,,英国富时100|英国富时100指数|富时100指数|FTSE 100|UKX,https://www.lseg.com/en/ftse-russell/indices/ftse-100,英国富时100指数,,
-SX5E,欧元区斯托克50,overseas,eurozone,sina_global,,欧洲斯托克50|欧洲斯托克50指数|欧元区斯托克50指数|EURO STOXX 50,https://stoxx.com/index/sx5e/,欧洲Stoxx50指数,,
+symbol,name,index_style,market,provider,strategy_kind,aliases,source_url,price_symbol,base_index,return_type,capability,verified_at
+000001,上证指数,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000001factsheet.pdf,,,,,
+000016,上证50,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000016factsheet.pdf,,,,,
+000300,沪深300,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000300factsheet.pdf,,,,,
+000688,科创50,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000688factsheet.pdf,,,,,
+000905,中证500,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000905factsheet.pdf,,,,,
+000852,中证1000,broad,a-shares,csi,,,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000852factsheet.pdf,,,,,
+399001,深证成指,broad,a-shares,cni,,,https://www.cnindex.com.cn/html2pdf/preview/jj_399001.pdf,,,,,
+399006,创业板指,broad,a-shares,cni,,,https://www.cnindex.com.cn/html2pdf/preview/jj_399006.pdf,,,,,
+399673,创业板50,broad,a-shares,cni,,,https://www.cnindex.com.cn/html2pdf/preview/jj_399673.pdf,,,,,
+801010,农林牧渔,sector,a-shares,,,,,,,,,
+801020,采掘,sector,a-shares,,,,,,,,,
+801030,化工,sector,a-shares,,,,,,,,,
+801040,钢铁,sector,a-shares,,,,,,,,,
+801050,有色金属,sector,a-shares,,,,,,,,,
+801080,电子,sector,a-shares,,,,,,,,,
+801110,家用电器,sector,a-shares,,,,,,,,,
+801120,食品饮料,sector,a-shares,,,,,,,,,
+801150,医药生物,sector,a-shares,,,,,,,,,
+801180,房地产,sector,a-shares,,,,,,,,,
+801200,商业贸易,sector,a-shares,,,,,,,,,
+801230,综合,sector,a-shares,,,,,,,,,
+801750,计算机,sector,a-shares,,,,,,,,,
+801760,传媒,sector,a-shares,,,,,,,,,
+801770,通信,sector,a-shares,,,,,,,,,
+801780,银行,sector,a-shares,,,,,,,,,
+801790,非银金融,sector,a-shares,,,,,,,,,
+801880,汽车,sector,a-shares,,,,,,,,,
+801890,机械设备,sector,a-shares,,,,,,,,,
+801950,电气设备,sector,a-shares,,,,,,,,,
+801960,国防军工,sector,a-shares,,,,,,,,,
+801970,交通运输,sector,a-shares,,,,,,,,,
+801980,建筑材料,sector,a-shares,,,,,,,,,
+801990,建筑装饰,sector,a-shares,,,,,,,,,
+802000,轻工制造,sector,a-shares,,,,,,,,,
+802010,纺织服装,sector,a-shares,,,,,,,,,
+802030,休闲服务,sector,a-shares,,,,,,,,,
+802040,公用事业,sector,a-shares,,,,,,,,,
+HSI,恒生指数,overseas,hk,,,,,,,,,
+HSCEI,恒生中国企业指数,overseas,hk,,,,,,,,,
+SPX,标普500,overseas,us,,,,,,,,,
+IXIC,纳斯达克综合,overseas,us,,,,,,,,,
+DJI,道琼斯工业平均,overseas,us,,,,,,,,,
+NDX,纳斯达克100,overseas,us,nasdaq,,NASDAQ-100|纳斯达克100指数|纳指100|Nasdaq-100,https://indexes.nasdaq.com/Index/Overview/NDX,NDX,,price,complete,2026-12-05
+NDXE,纳斯达克100等权,overseas,us,nasdaq,,NASDAQ-100 Equal Weighted|纳斯达克100等权指数|Nasdaq-100 Equal Weighted,https://indexes.nasdaq.com/Index/Overview/NDXE,NDXE,,price,complete,2026-12-05
+XNDX,纳斯达克100总收益,overseas,us,nasdaq,,NASDAQ-100 Total Return|纳斯达克100总收益指数|纳指100全收益|Nasdaq-100 Total Return,https://indexes.nasdaq.com/Index/Overview/XNDX,XNDX,,gross_total_return,complete,2026-12-05
+SOX,费城半导体指数,overseas,us,nasdaq,,PHLX Semiconductor|费城半导体,https://indexes.nasdaq.com/Index/Overview/SOX,SOX,,price,complete,2026-12-05
+NBI,纳斯达克生物科技指数,overseas,us,nasdaq,,NASDAQ Biotechnology|纳斯达克生物科技|Nasdaq Biotechnology,https://indexes.nasdaq.com/Index/Overview/NBI,NBI,,price,complete,2026-12-05
+BKX,KBW纳斯达克银行指数,overseas,us,nasdaq,,KBW Nasdaq Bank Index|KBW银行指数|KBW Nasdaq Bank,https://indexes.nasdaq.com/Index/Overview/BKX,BKX,,price,complete,2026-12-05
+HGX,费城住房指数,overseas,us,nasdaq,,PHLX Housing Sector|费城住房|PHLX Housing,https://indexes.nasdaq.com/Index/Overview/HGX,HGX,,price,complete,2026-12-05
+UTY,费城公用事业指数,overseas,us,nasdaq,,PHLX Utility Sector|费城公用事业|PHLX Utility,https://indexes.nasdaq.com/Index/Overview/UTY,UTY,,price,complete,2026-12-05
+OSX,费城油服指数,overseas,us,nasdaq,,PHLX Oil Service Sector|费城油服,https://indexes.nasdaq.com/Index/Overview/OSX,OSX,,price,complete,2026-12-05
+NQUSB,NASDAQ US Benchmark Index,overseas,us,nasdaq,,NASDAQ US Benchmark Index|纳斯达克美国基准指数,https://indexes.nasdaq.com/Index/Overview/NQUSB,NQUSB,,price,complete,2026-12-05
+NQUS500LC,Nasdaq US 500 Large Cap Index,overseas,us,nasdaq,,Nasdaq US 500 Large Cap Index|纳斯达克美国大型股500指数,https://indexes.nasdaq.com/Index/Overview/NQUS500LC,NQUS500LC,,price,complete,2026-12-05
+NQUSLG,Nasdaq US Large Cap Growth Index,overseas,us,nasdaq,,Nasdaq US Large Cap Growth Index|纳斯达克美国大盘成长指数,https://indexes.nasdaq.com/Index/Overview/NQUSLG,NQUSLG,,price,complete,2026-12-05
+NQUSLV,Nasdaq US Large Cap Value Index,overseas,us,nasdaq,,Nasdaq US Large Cap Value Index|纳斯达克美国大盘价值指数,https://indexes.nasdaq.com/Index/Overview/NQUSLV,NQUSLV,,price,complete,2026-12-05
+NDXSE,Nasdaq-100 Select Equal Weight Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NDXSE,NDXSE,,price,partial,2026-12-05
+NDXSEN,Nasdaq-100 Select Equal Weight Notional Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NDXSEN,NDXSEN,,net_total_return,partial,2026-12-05
+NDXSET,Nasdaq-100 Select Equal Weight Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NDXSET,NDXSET,,gross_total_return,partial,2026-12-05
+NETR,NASDAQ-100 Equal Weighted Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NETR,NETR,,gross_total_return,complete,2026-12-05
+NETRNNR,NASDAQ-100 Equal Weighted Net Notional Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NETRNNR,NETRNNR,,net_total_return,complete,2026-12-05
+XNDXNNR,NASDAQ-100 Notional Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XNDXNNR,XNDXNNR,,net_total_return,complete,2026-12-05
+NDXT,NASDAQ-100 Technology Sector,overseas,us,nasdaq,,NASDAQ-100 Technology Sector|纳斯达克100科技指数,https://indexes.nasdaq.com/Index/Overview/NDXT,NDXT,,price,complete,2026-12-05
+NTTR,NASDAQ-100 Technology Sector Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NTTR,NTTR,,gross_total_return,complete,2026-12-05
+NDXX,NASDAQ-100 Ex-Tech Sector,overseas,us,nasdaq,,NASDAQ-100 Ex-Tech Sector|纳斯达克100非科技指数,https://indexes.nasdaq.com/Index/Overview/NDXX,NDXX,,price,complete,2026-12-05
+NXTR,NASDAQ-100 Ex-Tech Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NXTR,NXTR,,gross_total_return,complete,2026-12-05
+NGX,Nasdaq Next Generation 100 Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NGX,NGX,,price,complete,2026-12-05
+NGXN,Nasdaq Next Generation 100 Notional Net Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NGXN,NGXN,,net_total_return,complete,2026-12-05
+NGXT,Nasdaq Next Generation 100 Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NGXT,NGXT,,gross_total_return,complete,2026-12-05
+NTQX,NASDAQ Q-50 Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NTQX,NTQX,,gross_total_return,complete,2026-12-05
+NXTQ,NASDAQ Q-50,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NXTQ,NXTQ,,price,complete,2026-12-05
+NXTQNNR,Nasdaq Q-50 Notional Net Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NXTQNNR,NXTQNNR,,net_total_return,complete,2026-12-05
+XCMP,NASDAQ Composite Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XCMP,XCMP,,gross_total_return,complete,2026-12-05
+XCMPNNR,NASDAQ Composite Net Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XCMPNNR,XCMPNNR,,net_total_return,complete,2026-12-05
+XNBI,NASDAQ Biotechnology Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XNBI,XNBI,,gross_total_return,complete,2026-12-05
+XNBINNR,NASDAQ Biotechnology NTR,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XNBINNR,XNBINNR,,net_total_return,complete,2026-12-05
+BANK,Nasdaq Bank,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/BANK,BANK,,price,complete,2026-12-05
+INDS,Nasdaq Industrial,overseas,us,nasdaq,,Nasdaq Industrial|纳斯达克工业指数,https://indexes.nasdaq.com/Index/Overview/INDS,INDS,,price,complete,2026-12-05
+INSR,Nasdaq Insurance,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/INSR,INSR,,price,complete,2026-12-05
+IXCO,Nasdaq Computer,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/IXCO,IXCO,,price,complete,2026-12-05
+IXF,NASDAQ Financial 100,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/IXF,IXF,,price,complete,2026-12-05
+IXFTR,NASDAQ Financial 100 Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/IXFTR,IXFTR,,gross_total_return,complete,2026-12-05
+IXHC,Nasdaq Health Care,overseas,us,nasdaq,,Nasdaq Health Care|纳斯达克医疗保健指数,https://indexes.nasdaq.com/Index/Overview/IXHC,IXHC,,price,complete,2026-12-05
+IXTC,Nasdaq Telecommunications,overseas,us,nasdaq,,Nasdaq Telecommunications|纳斯达克电信指数,https://indexes.nasdaq.com/Index/Overview/IXTC,IXTC,,price,complete,2026-12-05
+OFIN,Nasdaq Real Estate and Other Financial Services,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/OFIN,OFIN,,price,complete,2026-12-05
+RCMP,NASDAQ Capital Market Composite,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/RCMP,RCMP,,price,complete,2026-12-05
+TRAN,Nasdaq Transportation,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/TRAN,TRAN,,price,complete,2026-12-05
+DAA,NASDAQ US Broad Dividend Achievers Index,overseas,us,nasdaq,,NASDAQ US Broad Dividend Achievers Index|纳斯达克美国广义红利指数,https://indexes.nasdaq.com/Index/Overview/DAA,DAA,,price,complete,2026-12-05
+DAATR,NASDAQ US Broad Dividend Achievers Index TR,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/DAATR,DAATR,,gross_total_return,complete,2026-12-05
+NQDVRIS,NASDAQ US Rising Dividend Achievers Index,overseas,us,nasdaq,,NASDAQ US Rising Dividend Achievers Index|纳斯达克美国股息增长指数,https://indexes.nasdaq.com/Index/Overview/NQDVRIS,NQDVRIS,,price,complete,2026-12-05
+NQDVRISN,Nasdaq US Rising Dividend Achievers Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQDVRISN,NQDVRISN,,net_total_return,partial,2026-12-05
+NQDVRIST,NASDAQ US Rising Dividend Achievers TR,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQDVRIST,NQDVRIST,,gross_total_return,complete,2026-12-05
+LVDA,Nasdaq US Low Volatility Dividend Achievers Index,overseas,us,nasdaq,,Nasdaq US Low Volatility Dividend Achievers Index|纳斯达克美国低波红利指数,https://indexes.nasdaq.com/Index/Overview/LVDA,LVDA,,price,complete,2026-12-05
+LVDAN,Nasdaq US Low Volatility Dividend Achievers Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/LVDAN,LVDAN,,net_total_return,complete,2026-12-05
+LVDAT,Nasdaq US Low Volatility Dividend Achievers Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/LVDAT,LVDAT,,gross_total_return,complete,2026-12-05
+NQSSBA,Nasdaq US Smart Banks Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSBA,NQSSBA,,price,complete,2026-12-05
+NQSSBAN,Nasdaq US Smart Banks Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSBAN,NQSSBAN,,net_total_return,complete,2026-12-05
+NQSSBAT,Nasdaq US Smart Banks Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSBAT,NQSSBAT,,gross_total_return,complete,2026-12-05
+NQSSFB,Nasdaq US Smart Food & Beverage Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSFB,NQSSFB,,price,complete,2026-12-05
+NQSSFBN,Nasdaq US Smart Food & Beverage Net Total Return I,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSFBN,NQSSFBN,,net_total_return,complete,2026-12-05
+NQSSFBT,Nasdaq US Smart Food & Beverage Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSFBT,NQSSFBT,,gross_total_return,complete,2026-12-05
+NQSSOG,Nasdaq US Smart Oil & Gas  Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSOG,NQSSOG,,price,complete,2026-12-05
+NQSSOGN,Nasdaq US Smart Oil & Gas  Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSOGN,NQSSOGN,,net_total_return,complete,2026-12-05
+NQSSOGT,Nasdaq US Smart Oil & Gas  Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSOGT,NQSSOGT,,gross_total_return,complete,2026-12-05
+NQSSPH,Nasdaq US Smart Pharmaceuticals Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSPH,NQSSPH,,price,complete,2026-12-05
+NQSSPHN,Nasdaq US Smart Pharmaceuticals Net Total Return I,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSPHN,NQSSPHN,,net_total_return,complete,2026-12-05
+NQSSPHT,Nasdaq US Smart Pharmaceuticals Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSPHT,NQSSPHT,,gross_total_return,complete,2026-12-05
+NQSSRE,Nasdaq US Smart Retail Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSRE,NQSSRE,,price,complete,2026-12-05
+NQSSREN,Nasdaq US Smart Retail Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSREN,NQSSREN,,net_total_return,complete,2026-12-05
+NQSSRET,Nasdaq US Smart Retail Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSRET,NQSSRET,,gross_total_return,complete,2026-12-05
+NQSSSE,Nasdaq US Smart Semiconductor Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSSE,NQSSSE,,price,complete,2026-12-05
+NQSSSEN,Nasdaq US Smart Semiconductor Net Total Return Ind,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSSEN,NQSSSEN,,net_total_return,complete,2026-12-05
+NQSSSET,Nasdaq US Smart Semiconductor Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSSET,NQSSSET,,gross_total_return,complete,2026-12-05
+NQSSTR,Nasdaq US Smart Transportation Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSTR,NQSSTR,,price,complete,2026-12-05
+NQSSTRN,Nasdaq US Smart Transportation Net Total Return In,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSTRN,NQSSTRN,,net_total_return,complete,2026-12-05
+NQSSTRT,Nasdaq US Smart Transportation Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQSSTRT,NQSSTRT,,gross_total_return,complete,2026-12-05
+NQROBOUS,Nasdaq CTA US AI & Robotics,overseas,us,nasdaq,,Nasdaq CTA US AI & Robotics|纳斯达克美国人工智能与机器人指数,https://indexes.nasdaq.com/Index/Overview/NQROBOUS,NQROBOUS,,price,complete,2026-12-05
+NQROBOUSN,Nasdaq CTA US AI & Robotics NTR,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQROBOUSN,NQROBOUSN,,net_total_return,complete,2026-12-05
+NQROBOUST,Nasdaq CTA US AI & Robotics TR,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQROBOUST,NQROBOUST,,gross_total_return,complete,2026-12-05
+NQPRCE,Nasdaq US Price Setters Index,overseas,us,nasdaq,,Nasdaq US Price Setters Index|纳斯达克美国定价权指数,https://indexes.nasdaq.com/Index/Overview/NQPRCE,NQPRCE,,price,complete,2026-12-05
+NQPRCEN,Nasdaq US Price Setters Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQPRCEN,NQPRCEN,,net_total_return,complete,2026-12-05
+NQPRCET,Nasdaq US Price Setters Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQPRCET,NQPRCET,,gross_total_return,complete,2026-12-05
+CELS,NASDAQ Clean Edge Green Energy,overseas,us,nasdaq,,NASDAQ Clean Edge Green Energy|纳斯达克清洁能源指数,https://indexes.nasdaq.com/Index/Overview/CELS,CELS,,price,complete,2026-12-05
+CELSN,Nasdaq Clean Edge Green Energy Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CELSN,CELSN,,net_total_return,complete,2026-12-05
+CEXX,NASDAQ Clean Edge Green Energy Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CEXX,CEXX,,gross_total_return,complete,2026-12-05
+CELSE,Nasdaq Clean Edge Green Energy Exclusions Index,overseas,us,nasdaq,,Nasdaq Clean Edge Green Energy Exclusions Index|纳斯达克清洁能源筛选指数,https://indexes.nasdaq.com/Index/Overview/CELSE,CELSE,,price,partial,2026-12-05
+CELSEN,Nasdaq Clean Edge Green Energy Exclusions Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CELSEN,CELSEN,,net_total_return,partial,2026-12-05
+CELSET,Nasdaq Clean Edge Green Energy Exclusions Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CELSET,CELSET,,gross_total_return,partial,2026-12-05
+CELSEW,Nasdaq Clean Edge Green Energy EW Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CELSEW,CELSEW,,price,complete,2026-12-05
+CELSEWN,Nasdaq Clean Edge Green Energy EW NTR Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CELSEWN,CELSEWN,,net_total_return,complete,2026-12-05
+CELSEWT,Nasdaq Clean Edge Green Energy EW TR Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/CELSEWT,CELSEWT,,gross_total_return,complete,2026-12-05
+XHGX,PHLX Housing Sector Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XHGX,XHGX,,gross_total_return,complete,2026-12-05
+XOSX,PHLX Oil Service Sector Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XOSX,XOSX,,gross_total_return,complete,2026-12-05
+XSOX,PHLX Semiconductor Sector Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XSOX,XSOX,,gross_total_return,complete,2026-12-05
+ESOX,PHLX Semiconductor Equal Weighted Index,overseas,us,nasdaq,,PHLX Semiconductor Equal Weighted Index|费城半导体等权指数,https://indexes.nasdaq.com/Index/Overview/ESOX,ESOX,,price,complete,2026-12-05
+ESOXTR,PHLX Semiconductor Equal Weighted Total Return Index,overseas,us,nasdaq,,PHLX Semiconductor Equal Weighted Total Return Index|费城半导体等权总收益指数,https://indexes.nasdaq.com/Index/Overview/ESOXTR,ESOXTR,,gross_total_return,complete,2026-12-05
+ESOXNR,PHLX Semiconductor Equal Weighted Net Total Return Index,overseas,us,nasdaq,,PHLX Semiconductor Equal Weighted Net Total Return Index|费城半导体等权净总收益指数,https://indexes.nasdaq.com/Index/Overview/ESOXNR,ESOXNR,,net_total_return,complete,2026-12-05
+ASOX,PHLX US AI Semiconductor Index,overseas,us,nasdaq,,PHLX US AI Semiconductor Index|费城美国AI半导体指数,https://indexes.nasdaq.com/Index/Overview/ASOX,ASOX,,price,partial,2026-12-05
+XUTY,PHLX Utility Sector Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XUTY,XUTY,,gross_total_return,complete,2026-12-05
+ABAQ,ABA NASDAQ Community Bank,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/ABAQ,ABAQ,,price,complete,2026-12-05
+ABQI,NASDAQ OMX ABA Community Bank,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/ABQI,ABQI,,price,complete,2026-12-05
+ABQX,NASDAQ OMX ABA Community Bank Total Rtn,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/ABQX,ABQX,,gross_total_return,complete,2026-12-05
+XABQ,ABA NASDAQ Community Bank Total Return,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/XABQ,XABQ,,gross_total_return,complete,2026-12-05
+NQCAPSG,The Growth Strength Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQCAPSG,NQCAPSG,,price,partial,2026-12-05
+NQCAPSGN,The Growth Strength Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQCAPSGN,NQCAPSGN,,net_total_return,partial,2026-12-05
+NQCAPSGT,The Growth Strength Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQCAPSGT,NQCAPSGT,,gross_total_return,partial,2026-12-05
+NQCAPST,The Capital Strength Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQCAPST,NQCAPST,,price,complete,2026-12-05
+NQCAPSTN,The Capital Strength Net Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQCAPSTN,NQCAPSTN,,net_total_return,complete,2026-12-05
+NQCAPSTT,The Capital Strength Total Return Index,overseas,us,nasdaq,,,https://indexes.nasdaq.com/Index/Overview/NQCAPSTT,NQCAPSTT,,gross_total_return,complete,2026-12-05
+000015,上证红利,strategy,a-shares,sse,dividend,上证红利指数,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000015factsheet.pdf,000015,000300,,,
+000922,中证红利,strategy,a-shares,csi,dividend,中证红利指数,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/000922factsheet.pdf,000922,000300,,,
+H30269,中证红利低波动,strategy,a-shares,csi,dividend_low_volatility,中证红利低波动指数|红利低波50,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/H30269factsheet.pdf,H30269,000300,,,
+930955,中证红利低波动100,strategy,a-shares,csi,dividend_low_volatility,中证红利低波动100指数|红利低波100,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/930955factsheet.pdf,930955,000300,,,
+930740,沪深300红利低波动,strategy,a-shares,csi,dividend_low_volatility,沪深300红利低波动指数|300红利低波|红利300,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/930740factsheet.pdf,930740,000300,,,
+980092,国证自由现金流,strategy,a-shares,cni,free_cash_flow,国证自由现金流指数,https://www.cnindex.com.cn/html2pdf/preview/jj_980092.pdf,980092,000300,,,
+932365,中证全指自由现金流,strategy,a-shares,csi,free_cash_flow,中证全指自由现金流指数|中证现金流,https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/indices/detail/files/zh_CN/932365factsheet.pdf,932365,000300,,,
+N225,日经225,overseas,jp,sina_global,,日经225指数|日经指数|Nikkei 225|NKY,https://indexes.nikkei.co.jp/en/nkave/index/profile?idx=nk225,日经225指数,,,,
+KOSPI,韩国KOSPI,overseas,kr,sina_global,,韩国综合指数|韩国KOSPI指数|首尔综合指数|KS11,,首尔综合指数,,,,
+FTSE,富时100,overseas,uk,sina_global,,英国富时100|英国富时100指数|富时100指数|FTSE 100|UKX,https://www.lseg.com/en/ftse-russell/indices/ftse-100,英国富时100指数,,,,
+SX5E,欧元区斯托克50,overseas,eurozone,sina_global,,欧洲斯托克50|欧洲斯托克50指数|欧元区斯托克50指数|EURO STOXX 50,https://stoxx.com/index/sx5e/,欧洲Stoxx50指数,,,,

@@ -197,3 +197,18 @@ def test_hsi_price_alias_is_not_duplicate_but_total_return_is_distinct(tmp_path)
     save_catalog_snapshot(path, parse_hsi_catalog({'code': '0', 'data': [price, total]}))
     with pytest.raises(ValueError, match='多个指数'):
         IndexMapping(snapshot_path=path).resolve('恒生指数')
+
+
+def test_nasdaq_catalog_uses_verified_seed_and_rejects_identity_changes(monkeypatch):
+    from data import nasdaq_catalog
+    from data.index_mapping import IndexMapping
+
+    verified = nasdaq_catalog.load_verified_catalog()
+    selected = IndexMapping(csv_path=IndexMapping.bundled_path()).resolve("NASDAQ:ESOXNR")
+    assert selected and selected.symbol == "ESOXNR" and selected.return_type == "net_total_return"
+    rows = [{"Symbol": item.code, "Name": item.name, "Currency": "USD"} for item in verified]
+    monkeypatch.setattr(nasdaq_catalog, "_fetch_directory_rows", lambda: rows)
+    assert nasdaq_catalog.fetch_nasdaq_catalog() == verified
+    rows[0]["Name"] = "Unrelated Index"
+    with pytest.raises(ValueError, match="身份"):
+        nasdaq_catalog.fetch_nasdaq_catalog()

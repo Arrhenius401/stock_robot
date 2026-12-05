@@ -894,9 +894,11 @@ def create_app(
             fetch_hsi_catalog,
             sync_catalog,
         )
+        from data.nasdaq_catalog import fetch_nasdaq_catalog
 
         fetchers = {"hsi": fetch_hsi_catalog, "cni": fetch_cni_catalog,
-                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2")}
+                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2"),
+                    "nasdaq": fetch_nasdaq_catalog}
         fetch = fetchers.get(source)
         if fetch is None:
             raise HTTPException(status_code=422, detail="不支持的指数目录来源")

@@ -9,6 +9,7 @@ from data.base import CollectionResult
 from data.collection_state import make_record
 from data.global_index import STUDY_CLOSE_MARKETS, market_now
 from data.schemas import IndexClosePriceData
+from data.us_stock import US_TZ, us_market_holidays, us_market_session
 from utils.numbers import is_positive_finite
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,20 @@ _HISTORY_URL = "https://indexes.nasdaq.com/Index/HistoryChartData"
 _HISTORY_PAGE = "https://indexes.nasdaq.com/Index/History"
 NASDAQ_PRICE_SOURCE = "Nasdaq 官方指数收盘（USD）"
 US_INDEX_MARKET = STUDY_CLOSE_MARKETS["SPX"]
+
+
+def is_nasdaq_trading_day(day: date) -> bool:
+    return day.weekday() < 5 and day not in us_market_holidays(day.year)
+
+
+def latest_nasdaq_close(now: datetime) -> date:
+    local = now.astimezone(US_TZ)
+    day = local.date()
+    if us_market_session(local) != "closed":
+        day -= timedelta(days=1)
+    while not is_nasdaq_trading_day(day):
+        day -= timedelta(days=1)
+    return day
 
 
 def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePriceData]:
@@ -32,7 +47,7 @@ def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePrice
             continue
         # x 是 UTC 零点编码的交易日标签，不是美国当地的成交时间。
         day = datetime.fromtimestamp(timestamp / 1000, tz=UTC).date()
-        if day > end or day.weekday() >= 5:
+        if day > end or not is_nasdaq_trading_day(day):
             continue
         if day in closes and closes[day] != close:
             raise ValueError("Nasdaq 指数历史存在同日点位冲突")
@@ -50,7 +65,7 @@ def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePrice
 
 def fetch_history(symbol: str) -> CollectionResult:
     now = market_now()
-    end = US_INDEX_MARKET.latest_possible_close(now)
+    end = latest_nasdaq_close(now)
     start = end - timedelta(days=1835)
     try:
         response = requests.post(

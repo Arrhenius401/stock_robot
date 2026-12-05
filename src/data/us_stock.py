@@ -96,18 +96,24 @@ def _observed(day: date) -> date:
 @lru_cache(maxsize=8)
 def us_market_holidays(year: int) -> frozenset[date]:
     """NYSE 全日休市日；不含仅提前收盘的日期。"""
-    return frozenset({
-        _observed(date(year, 1, 1)),
+    new_year = date(year, 1, 1)
+    holidays = {
         _nth_weekday(year, 1, 0, 3),      # MLK
         _nth_weekday(year, 2, 0, 3),      # Washington's Birthday
         _easter(year) - timedelta(days=2),  # Good Friday
         _last_weekday(year, 5, 0),        # Memorial Day
-        _observed(date(year, 6, 19)),     # Juneteenth
         _observed(date(year, 7, 4)),      # Independence Day
         _nth_weekday(year, 9, 0, 1),      # Labor Day
         _nth_weekday(year, 11, 3, 4),     # Thanksgiving
         _observed(date(year, 12, 25)),    # Christmas
-    })
+    }
+    if new_year.weekday() != 5:  # 元旦逢周六时，交易所不在上一年周五补休。
+        holidays.add(_observed(new_year))
+    if year >= 2022:
+        holidays.add(_observed(date(year, 6, 19)))
+    if year == 2025:
+        holidays.add(date(2025, 1, 9))  # 卡特全国哀悼日。
+    return frozenset(holidays)
 
 
 @lru_cache(maxsize=8)

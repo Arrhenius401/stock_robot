@@ -13,6 +13,7 @@ from data.cache import CacheManager
 from data.collection_policies import index_policy_for
 from data.collection_state import make_record
 from data.global_index import GLOBAL_INDEX_MARKETS, STOXX_PRICE_SOURCE
+from data.nasdaq_index import is_nasdaq_trading_day
 from data.schemas import (
     CapitalFlowData,
     DataCollectionRecord,
@@ -26,17 +27,26 @@ from data.schemas import (
 _MODELS = {'index_price': IndexPriceData, 'index_valuation': IndexValuationData, 'index_capital_flow': CapitalFlowData, 'index_macro': MacroContext, 'index_sentiment': NewsData}
 
 
-def _cached_rows(kind: str, raw: dict) -> list:
-    return [
+def _cached_rows(kind: str, raw: dict, *, nasdaq_price: bool = False) -> list:
+    rows = [
         (IndexClosePriceData if kind == "index_price" and "open" not in row else _MODELS[kind]).model_validate(row)
         for row in raw["rows"]
     ]
+    if nasdaq_price:
+        valid = [row for row in rows if is_nasdaq_trading_day(row.trade_date)]
+        if len(valid) != len(rows):
+            if valid:
+                valid[0].change_pct = None
+            for previous, current in pairwise(valid):
+                current.change_pct = (current.close / previous.close - 1) * 100
+        return valid if len(valid) >= 2 else []
+    return rows
 
 
 def _extend_global_history(
     current: CollectionResult, saved: dict, *, preserve_newer: bool = False,
 ) -> tuple[CollectionResult, bool]:
-    previous = {r.trade_date: r for r in _cached_rows("index_price", saved)}
+    previous = {r.trade_date: r for r in _cached_rows("index_price", saved, nasdaq_price=preserve_newer)}
     fresh = {r.trade_date: r for r in current.rows}
     if not previous or not fresh:
         return current, True
@@ -99,7 +109,7 @@ class IndexRequestCache:
             record = DataCollectionRecord.model_validate(raw['record']) if raw.get('record') else None
             if record and record.cache_status != 'stale':
                 record = record.model_copy(update={'cache_status': 'cache'})
-            rows = _cached_rows(kind, raw)
+            rows = _cached_rows(kind, raw, nasdaq_price=nasdaq_price)
             if record and record.source in {"", "来源未记录", "未记录"}:
                 source = "AkShare宏观PMI／银行间利率接口" if kind == "index_macro" else ""
                 if kind == "index_sentiment":
@@ -112,7 +122,8 @@ class IndexRequestCache:
                         source = "财新要闻（缓存原始链接）"
                 if source:
                     record = record.model_copy(update={"source": source})
-            return CollectionResult(rows, record, raw.get('errors', []))
+            if not nasdaq_price or rows or record is None or record.result_state == "failed":
+                return CollectionResult(rows, record, raw.get('errors', []))
         if refresh and kind == "index_valuation":
             from data.akshare import AkShareAdapter
 
@@ -143,15 +154,16 @@ class IndexRequestCache:
                     old = legacy
             if old is not None:
                 raw = json.loads(old.value)
-                rows = _cached_rows(kind, raw)
-                previous = DataCollectionRecord.model_validate(raw['record']) if raw.get('record') else None
-                if previous is not None:
-                    previous = previous.model_copy(update={'result_state': 'partial', 'cache_status': 'stale',
-                        'error_kind': 'fetch_failed', 'error_message': '刷新失败，保留原日期成功快照'})
-                if global_price and previous:
-                    raw.update(record=previous.model_dump(mode='json'), errors=['刷新失败，保留原日期成功快照'])
-                    self.cache.put(kind, key, 'status', json.dumps(raw, ensure_ascii=False), 300)
-                return CollectionResult(rows, previous, ['刷新失败，保留原日期成功快照'])
+                rows = _cached_rows(kind, raw, nasdaq_price=nasdaq_price)
+                if rows:
+                    previous = DataCollectionRecord.model_validate(raw['record']) if raw.get('record') else None
+                    if previous is not None:
+                        previous = previous.model_copy(update={'result_state': 'partial', 'cache_state': 'degraded', 'cache_status': 'stale',
+                            'error_kind': 'fetch_failed', 'error_message': '刷新失败，保留原日期成功快照'})
+                    if global_price and previous:
+                        raw.update(record=previous.model_dump(mode='json'), errors=['刷新失败，保留原日期成功快照'])
+                        self.cache.put(kind, key, 'status', json.dumps(raw, ensure_ascii=False), 300)
+                    return CollectionResult(rows, previous, ['刷新失败，保留原日期成功快照'])
         save_history = successful
         if global_price and successful:
             old = self.cache.get_entry(kind, key, 'last-success')

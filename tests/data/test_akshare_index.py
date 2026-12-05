@@ -395,3 +395,19 @@ def test_nasdaq_index_history_uses_identity_and_closed_sessions(mocker):
     failed = adapter.fetch_result("XNDX", data_type="index_price", market="us", nasdaq_symbol="XNDX")
     assert not failed.rows
     assert failed.record and failed.record.result_state == "failed"
+
+
+def test_nasdaq_history_filters_real_exchange_holidays():
+    from datetime import UTC, datetime
+
+    from data.nasdaq_index import _parse_history
+
+    days = [date(2021, 12, 31), date(2022, 1, 17), date(2025, 1, 8),
+            date(2025, 1, 9), date(2026, 11, 26), date(2026, 11, 27)]
+    rows = [
+        {"x": datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp() * 1000,
+         "y": 100 + i, "FPSymbol": "NQUSB"}
+        for i, day in enumerate(days)
+    ]
+    result = _parse_history(rows, "NQUSB", days[-1])
+    assert [point.trade_date for point in result] == [days[0], days[2], days[-1]]

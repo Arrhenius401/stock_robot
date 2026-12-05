@@ -16,10 +16,10 @@ from data.collection_state import make_record
 from data.global_index import (
     GLOBAL_INDEX_MARKETS,
     GLOBAL_STUDY_SYMBOLS,
-    STUDY_CLOSE_MARKETS,
     market_now,
 )
 from data.index_mapping import IndexMapping
+from data.nasdaq_index import latest_nasdaq_close
 from data.schemas import (
     AnalysisTarget,
     CapitalFlowData,
@@ -174,12 +174,13 @@ class IndexDataCollector:
                 else:
                     result = CollectionResult(rows, official.record, official.errors)
             price_market = GLOBAL_INDEX_MARKETS.get(target.market)
+            nasdaq_index = False
             if target.market != "hk":
                 entry = IndexMapping().lookup(target.symbol) if target.market == "us" else None
                 scope = {"market": target.market} if target.market in GLOBAL_INDEX_MARKETS else {}
                 if entry and entry.provider == "nasdaq":
                     scope.update(market="us", nasdaq_symbol=entry.price_symbol)
-                    price_market = STUDY_CLOSE_MARKETS["SPX"]
+                    nasdaq_index = True
                 result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style, **scope)
             elif not result.rows and known in {"00001.00", "00014.00"} and official_code == known:
                 fallback = _fetch(target.symbol, data_type="index_price", index_style="overseas")
@@ -188,8 +189,13 @@ class IndexDataCollector:
             price_result = record(ctx, "index_price", result)
             if price_result:
                 ctx.price_data = price_result
-                if price_market is not None:
-                    cutoff = price_market.latest_possible_close(market_now())
+                now = market_now()
+                cutoff = None
+                if nasdaq_index:
+                    cutoff = latest_nasdaq_close(now)
+                elif price_market is not None:
+                    cutoff = price_market.latest_possible_close(now)
+                if cutoff is not None:
                     previous = ctx.collection_records["index_price"]
                     if previous.cache_status != "stale" and max(row.trade_date for row in price_result) < cutoff:
                         note = "行情早于最近的常规工作日收盘，可能因当地休市或数据源延迟"
@@ -382,7 +388,6 @@ class IndexDataCollector:
 
     def _collect_strategy(self, ctx: IndexAnalysisContext, on_progress: ProgressCallback, *, refresh_cache: bool = False) -> IndexAnalysisContext:
         """策略仅访问适配的真实数据源，不走旧宽基估值或资金流接口。"""
-        from data.index_mapping import IndexMapping
         from index.valuation_data import StrategyValuationProvider
 
         provider = StrategyValuationProvider()

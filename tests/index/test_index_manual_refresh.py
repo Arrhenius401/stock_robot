@@ -147,10 +147,10 @@ def test_strategy_financial_refresh_failure_keeps_previous_cache(tmp_path, monke
 ])
 def test_global_close_only_cache_keeps_row_type_and_source_on_failed_refresh(tmp_path, symbol, scope):
     cache = IndexRequestCache(tmp_path / "index.db")
-    row = IndexClosePriceData(symbol=symbol, trade_date=date(2026, 12, 3), close=100)
+    rows = [IndexClosePriceData(symbol=symbol, trade_date=date(2026, 12, day), close=100) for day in (2, 3)]
 
     class Adapter:
-        result = CollectionResult([row], make_record("新浪全球指数历史", "complete"))
+        result = CollectionResult(rows, make_record("新浪全球指数历史", "complete"))
 
         def fetch_result(self, *_args, **_kwargs):
             return self.result
@@ -158,14 +158,14 @@ def test_global_close_only_cache_keeps_row_type_and_source_on_failed_refresh(tmp
     adapter = Adapter()
     cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", **scope)
     cached = cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", **scope)
-    assert cached.rows == [row]
+    assert cached.rows == rows
     assert cached.record is not None and cached.record.source == "新浪全球指数历史"
     adapter.result = CollectionResult([])
     stale = cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", refresh=True, **scope)
-    assert stale.rows == [row]
+    assert stale.rows == rows
     assert stale.record is not None and stale.record.cache_status == "stale"
     repeated = cache.fetch_cached(adapter, symbol, "index_price", index_style="overseas", **scope)
-    assert repeated.rows == [row]
+    assert repeated.rows == rows
     assert repeated.record is not None and repeated.record.cache_status == "stale"
 
 
@@ -237,3 +237,21 @@ def test_nasdaq_delayed_response_preserves_newer_close(tmp_path):
     )
     assert retained.rows == [older, newer]
     assert retained.record and retained.record.cache_status == "stale"
+
+
+def test_nasdaq_cache_without_two_valid_days_refreshes(tmp_path):
+    cache = IndexRequestCache(tmp_path / "index.db")
+
+    class Adapter:
+        rows = [IndexClosePriceData(symbol="NQUSB", trade_date=date(2025, 1, day), close=100)
+                for day in (8, 9)]
+
+        def fetch_result(self, *_args, **_kwargs):
+            return CollectionResult(self.rows, make_record("Nasdaq", "complete"))
+
+    adapter = Adapter()
+    cache.fetch_cached(adapter, "NQUSB", "index_price", market="us", nasdaq_symbol="NQUSB")
+    adapter.rows = [IndexClosePriceData(symbol="NQUSB", trade_date=date(2025, 1, day), close=100)
+                    for day in (8, 10)]
+    result = cache.fetch_cached(adapter, "NQUSB", "index_price", market="us", nasdaq_symbol="NQUSB")
+    assert [row.trade_date.day for row in result.rows] == [8, 10]
