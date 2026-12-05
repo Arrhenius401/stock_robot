@@ -313,10 +313,46 @@ def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
     raise ValueError("近期 Nasdaq 看板未取得可核验的指数行")
 
 
+def _dow_benchmark() -> dict[str, Observation]:
+    from bs4 import BeautifulSoup
+    from curl_cffi import requests as curl_requests
+
+    url = "https://www.ssga.com/us/en/intermediary/etfs/spdr-dow-jones-industrial-average-etf-trust-dia"
+    response = curl_requests.get(url, timeout=7)
+    response.raise_for_status()
+    doc = BeautifulSoup(response.content, "html.parser")
+    if not any([c.get_text(" ", strip=True) for c in row.select("th, td")] ==
+               ["Benchmark", "Dow Jones Industrial Average®"] for row in doc.select("tr")):
+        raise ValueError("道指基准身份未核实")
+    values = {}
+    for section in doc.select("section"):
+        heading = section.find("h2", recursive=False)
+        if heading is None or heading.select_one(".date") is None:
+            continue
+        title = heading.get_text(" ", strip=True).split(" as of ")[0]
+        if title not in {"Index Characteristics", "Yields"}:
+            continue
+        stamp = heading.select_one(".date")
+        if stamp is None:
+            continue
+        day = datetime.strptime(stamp.get_text(strip=True), "as of %b %d %Y").astimezone().date()
+        for row in section.select("tr"):
+            cells = row.select("th, td")
+            if len(cells) != 2:
+                continue
+            label = cells[0].get_text(" ", strip=True)
+            if title == "Index Characteristics" and label == "Price/Earnings":
+                values["pe"] = (_number(cells[1].get_text(strip=True)), day, url)
+            elif title == "Yields" and label.startswith("Index Dividend Yield"):
+                values["dy"] = (_number(cells[1].get_text(strip=True)), day, url)
+    return values
+
+
 def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
     basis = {"N225": "日经官网指数权重口径", "SX5E": "STOXX 滚动估值（PE 含亏损样本）",
              "SPX": "Vanguard 标普500基准快照，PE期限未披露", "FTSE": "Vanguard 富时100基准快照，PE期限未披露",
              "KOSPI": "Maochaedung 转引韩国交易所 KOSPI 指数估值",
+             "DJI": "道富道琼斯工业平均指数基准快照，PE期限未披露",
              "NDX": "Nasdaq 全球指数看板", "SOX": "Nasdaq 全球指数看板"}[symbol]
     observations: dict[str, Observation] = {}
     histories: dict[str, dict[str, str]] = {}
@@ -326,6 +362,8 @@ def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
     if symbol == "N225":
         for key, query in (("pe", "per"), ("pb", "pbr"), ("dy", "dividend")):
             jobs[key] = start_network_request(lambda query=query: _nikkei(query, today), name=f"nikkei-{query}")
+    elif symbol == "DJI":
+        jobs["snapshot"] = start_network_request(_dow_benchmark, name="dow-benchmark")
     elif symbol == "FTSE":
         jobs["snapshot"] = start_network_request(_vanguard_ftse, name="ftse-benchmark")
         jobs["dy"] = start_network_request(_ftse_yield, name="ftse-yield")
@@ -349,7 +387,7 @@ def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
     observations = {key: item for key, item in observations.items() if item[1] <= today and is_finite_number(item[0])}
     if not observations:
         return CollectionResult([], make_record(basis, "failed", error_kind="fetch_failed", error_message="估值来源本次采集失败"))
-    yield_basis = {"SPX": "S&P DJI 指示股息率", "FTSE": "FTSE Russell 单张股息率",
+    yield_basis = {"SPX": "S&P DJI 指示股息率", "DJI": "道富披露的基准指数指示年股息率", "FTSE": "FTSE Russell 单张股息率",
                    "SX5E": "STOXX 净收益指数收益与价格指数收益之差"}
     evidence = {k: {"as_of": str(d), "source_url": url, "basis": yield_basis.get(symbol, basis) if k == "dy" else basis,
                     **histories.get(k, {})}

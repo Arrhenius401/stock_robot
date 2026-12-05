@@ -70,7 +70,7 @@ def profile_for(market: str, style: str | None, *, symbol: str = "") -> IndexPro
     if market == "us":
         return IndexProfile("us", "美股指数", market, style, _BASE | {"macro", "sentiment"},
                             (*_FACTS, "macro", "sentiment"), macro_kind="us",
-                            news_kind="market_search", valuation_kind="index" if symbol in {"SPX", "NDX", "SOX"} else "unsupported")
+                            news_kind="market_search", valuation_kind="index" if symbol in {"SPX", "NDX", "SOX", "DJI"} else "unsupported")
     if style == "overseas":
         return IndexProfile("overseas", "海外指数", market, style, _BASE | {"macro", "sentiment"},
                             _FACTS, valuation_kind="unsupported")
