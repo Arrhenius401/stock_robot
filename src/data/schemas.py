@@ -520,6 +520,7 @@ class IndexValuationData(BaseModel):
     pb_sample_count: int = 0
     monthly_pe: "dict[date, float]" = Field(default_factory=dict)
     monthly_pb: "dict[date, float]" = Field(default_factory=dict)
+    monthly_dividend_yield: "dict[date, float]" = Field(default_factory=dict)
     monthly_valuation_source: str = ""
     valuation_notes: list[str] = Field(default_factory=list)
     external_evidence: dict[str, dict[str, str]] = Field(default_factory=dict)

@@ -194,10 +194,11 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
                                  f"历史完整月 {evidence['history_months']}/60 · {evidence['basis']}"),
                     })
         if include_monthly and val.monthly_valuation_source:
-            for label, series in (("PE", val.monthly_pe), ("PB", val.monthly_pb)):
+            for label, series in (("PE", val.monthly_pe), ("PB", val.monthly_pb), ("股息率", val.monthly_dividend_yield)):
                 if series:
                     days = sorted(series)
-                    values = " · ".join(f"{day:%Y-%m} {series[day]:.2f}" for day in days[-6:])
+                    unit = "%" if label == "股息率" else ""
+                    values = " · ".join(f"{day:%Y-%m} {series[day]:.2f}{unit}" for day in days[-6:])
                     note = f"{days[0]:%Y-%m} 至 {days[-1]:%Y-%m} · {len(days)} 个已取得的月末样本 · {val.monthly_valuation_source}"
                     rows.append({"label": f"{label}月末历史", "value": values, "note": note})
         return rows

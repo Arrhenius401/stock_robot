@@ -20,6 +20,7 @@ from index.hk_official import HISTORY_URL
 _HOME = "https://www.hsi.com.hk"
 _LIST = _HOME + "/content/wpb/hsil/en_hk/home.model.json"
 _SOURCE = "恒生指数公司月报"
+_ARCHIVE = "hsi_roundup_by_month"
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +48,11 @@ def _load_month() -> dict:
     links = set(_report_paths(_get(_LIST).json()))
     if not links:
         raise ValueError("官网未列出月报")
-    url = _HOME + max(links)
+    catalog = _get(HISTORY_URL, data="allIndexes", language="en-hk").json()
+    return _read_month(_HOME + max(links), catalog)
+
+
+def _read_month(url: str, catalog: dict) -> dict:
     pages = [p.extract_text() for p in PdfReader(BytesIO(_get(url).content)).pages]
     dated = re.search(r"All information as at (\d{1,2} [A-Za-z]{3} \d{4})", " ".join(pages))
     if not dated:
@@ -63,7 +68,6 @@ def _load_month() -> dict:
             match = re.fullmatch(r"(.+?)\s+(?:(?:[-+]?\d+(?:\.\d+)?%|-)\s+){4}([\d.]+)\s+([\d.]+)%\s*", line)
             if match:
                 by_name[match[1].strip()] = [float(match[2]), float(match[3])]
-    catalog = _get(HISTORY_URL, data="allIndexes", language="en-hk").json()
     if catalog.get("code") != "0":
         raise ValueError("恒生英文目录响应异常")
     local = [r for r in catalog["data"] if r.get("regionId") == "hongkong" and r.get("indexType") == "PI"]
@@ -103,6 +107,7 @@ def add_monthly_valuation(symbol: str, code: str, cache: CacheManager,
             if saved and saved["date"] > data["date"]:
                 raise ValueError("官网返回的月报早于已保存的观察日")
             cache.put(*key, json.dumps(data), ttl_seconds=86400)
+            store_month(cache, data)
     except (requests.RequestException, PdfReadError, ValueError, TypeError, KeyError, OSError) as error:
         error_message = str(error)
         if not saved:
@@ -133,8 +138,66 @@ def add_monthly_valuation(symbol: str, code: str, cache: CacheManager,
     value.date = max(day, value.date)
     value.dividend_yield = pair[1]
     value.external_evidence["dy"] = evidence.copy()
+    history = monthly_history(cache, code, day)
+    history[day] = pair
+    value.monthly_dividend_yield = {d: v[1] for d, v in history.items()}
+    existing_months = {(d.year, d.month) for d in value.monthly_pe}
+    value.monthly_pe.update({d: v[0] for d, v in history.items() if (d.year, d.month) not in existing_months})
+    value.monthly_valuation_source = "恒生指数公司月报及月末估值表"
     value.valuation_valid = False
     collected = datetime.fromtimestamp(entry.created_at).astimezone() if entry and (fresh or error_message) else now
     return ValueResult(value, make_record(_SOURCE, "partial", collected_at=collected,
                        cache_status="stale" if error_message else "cache" if fresh else "live",
                        error_kind="fetch_failed" if error_message else "", error_message=error_message))
+
+
+def store_month(cache: CacheManager, data: dict) -> None:
+    cache.put(_ARCHIVE, "hk", data["date"][:7], json.dumps(data), ttl_seconds=-1)
+
+
+def monthly_history(cache: CacheManager, code: str, end: date) -> dict[date, list[float]]:
+    result = {}
+    for offset in range(60):
+        year, month = divmod(end.year * 12 + end.month - 1 - offset, 12)
+        period = f"{year:04d}-{month + 1:02d}"
+        raw = cache.get(_ARCHIVE, "hk", period)
+        if raw:
+            try:
+                data = json.loads(raw)
+                day = date.fromisoformat(data["date"])
+                pair = data["values"].get(code)
+                if (day <= end and day.isoformat().startswith(period) and isinstance(pair, list)
+                        and len(pair) == 2 and all(isinstance(n, (int, float)) and math.isfinite(n) and n >= 0 for n in pair)):
+                    result[day] = pair
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                logger.warning("恒生历史月报缓存无效 %s：%s", period, error)
+    return result
+
+
+def backfill() -> int:
+    """按编制方发布日期回填最近五年的月报，各期用 PDF 内观察日归档。"""
+    from index.global_evidence import evidence_cache
+
+    cache = evidence_cache()
+    links = sorted(set(_report_paths(_get(_LIST).json())), reverse=True)
+    if not links:
+        raise ValueError("恒生官网未列出月报")
+    catalog = _get(HISTORY_URL, data="allIndexes", language="en-hk").json()
+    failures = []
+    for path in links[:60]:
+        url = _HOME + path
+        if cache.get("hsi_roundup_download", "hk", path):
+            continue
+        try:
+            data = _read_month(url, catalog)
+            store_month(cache, data)
+            cache.put("hsi_roundup_download", "hk", path, data["date"], ttl_seconds=-1)
+        except (requests.RequestException, PdfReadError, ValueError, KeyError, TypeError, OSError) as error:
+            failures.append(path)
+            logger.warning("月报未入库 %s：%s", url, error)
+    print(f"已核对 {min(60, len(links))} 份公开月报，下载或解析失败 {len(failures)} 份。")
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(backfill())
