@@ -100,12 +100,14 @@ class IndexDataCollector:
 
     def _fetch_hk_pe(self, symbol: str, code: str, *, refresh: bool = False):
         from data.cache import CacheManager
+        from index.hk_daily import add_daily_valuation
         from index.hk_pe import fetch_hsi_pe
         from index.hk_roundup import add_monthly_valuation
         from utils.config import Config
         cache = CacheManager(Config().config_dir / "index_collection_cache.db")
         previous = fetch_hsi_pe(symbol, code, cache, refresh=refresh)
-        return add_monthly_valuation(symbol, code, cache, previous, refresh=refresh)
+        monthly = add_monthly_valuation(symbol, code, cache, previous, refresh=refresh)
+        return add_daily_valuation(symbol, code, cache, monthly, refresh=refresh)
 
     def _checkpoint(self, ctx: IndexAnalysisContext) -> None:
         if self.checkpoint_path is not None:
