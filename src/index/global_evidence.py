@@ -122,14 +122,14 @@ def _nikkei(query: str, today: date) -> tuple[Observation, dict[str, str]]:
     fresh = {day: value for day, value in parse_nikkei_series(_get(url).text).items() if day <= today}
     day = max(fresh)
     observation = fresh[day], day, url
-    if query == "dividend":
-        return observation, {}
     cache = evidence_cache()
     months = nikkei_history_months(day)
     try:
         fill_nikkei_month(cache, query, months[0], timeout=(2, 3))
     except (requests.RequestException, ValueError, StopIteration) as exc:
         logger.warning("日经上月历史估值采集失败 %s：%s", query, exc)
+    if query == "dividend":
+        return observation, {}
     start_year = day.year - 5
     start = date(start_year, day.month, min(day.day, monthrange(start_year, day.month)[1]))
     archived = {}
@@ -148,6 +148,20 @@ def _nikkei(query: str, today: date) -> tuple[Observation, dict[str, str]]:
         "sample_start": str(min(samples)), "sample_end": str(max(samples)),
         "history_months": str(covered_months),
     }
+
+
+def _nikkei_month_ends(value: IndexValuationData, today: date) -> None:
+    cache = evidence_cache()
+    for month in nikkei_history_months(today):
+        for query, series in (("per", value.monthly_pe), ("pbr", value.monthly_pb),
+                              ("dividend", value.monthly_dividend_yield)):
+            raw = cache.get(NIKKEI_CACHE_KIND, query, month)
+            if raw:
+                data = json.loads(raw)
+                last = max(data, default="")
+                if last.startswith(month + "-") and is_positive_finite(data[last]):
+                    series[date.fromisoformat(last)] = data[last]
+    value.monthly_valuation_source = f"日经官网指数权重口径 · {NIKKEI}"
 
 
 def _vanguard_spx() -> dict[str, Observation]:
@@ -410,6 +424,8 @@ def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
         val.pb_basis = basis
     if "dy" in observations:
         val.dividend_yield = observations["dy"][0]
+    if symbol == "N225":
+        _nikkei_month_ends(val, today)
     if symbol == "SX5E":
         val.monthly_pe, val.monthly_pb = _stoxx_history(today, observations)
         if val.monthly_pe:
@@ -594,7 +610,7 @@ def main() -> int:
     failures = []
     filled = 0
     for month in nikkei_history_months(today):
-        for query in ("per", "pbr"):
+        for query in ("per", "pbr", "dividend"):
             try:
                 if fill_nikkei_month(cache, query, month):
                     filled += 1
