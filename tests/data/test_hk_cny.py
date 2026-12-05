@@ -93,13 +93,13 @@ def test_markdown_json_web_contract_and_push_share_fact(fx):
     assert payload["dimensions"]["financial"]["metrics"]["basic_eps"] == 2
     assert payload["currency_conversion"]["financial"][0]["source"]["report_currency"] == "CNY"
     assert "8.80" in markdown and "8.8" in push
-    assert "人民币折算 HKD→CNY 0.8（2025-12-31，ECB）" in markdown
+    assert "| 当前价格 | 8.80（交易中；2025-12-31 14:16 UTC+8；人民币） |" in markdown
     assert "展示 CNY" in push and "源币种 HKD" in push and "2025-12-31" in push
     note = payload["overview"]["current_price"]["note"]
-    assert note == "交易中；2025-12-31 14:16 UTC+8；人民币折算 HKD→CNY 0.8（2025-12-31，ECB）"
+    assert note == "交易中；2025-12-31 14:16 UTC+8；人民币"
     for internal in ("currency_conversion", "行情价格及区间高低价", "当前报价：", "展示 CNY", "源币种 HKD"):
         assert internal not in note
-    assert "| 行情来源 | 腾讯港股快照 |" in markdown
+    assert "| 展示币种 | 人民币 |" in markdown
 
 
 def test_unknown_source_currency_and_missing_period_are_not_converted():
