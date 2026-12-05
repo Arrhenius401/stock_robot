@@ -52,20 +52,21 @@ def test_corrupt_xlsx_has_safe_parse_error():
         parse_hsi_pe(b"PKbroken", "HSI", "Hang Seng Index")
 
 
-def test_corrupt_cached_xlsx_is_refetched(monkeypatch):
+def test_corrupt_cached_xlsx_is_refetched(monkeypatch, tmp_path):
     import base64
-    from types import SimpleNamespace
     from unittest.mock import Mock
 
+    from data.cache import CacheManager
     from index.hk_pe import fetch_hsi_pe
 
-    cache = Mock()
-    cache.get_entry.return_value = SimpleNamespace(value=base64.b64encode(b"PKbroken").decode(), created_at=0, ttl_seconds=86400)
+    cache = CacheManager(tmp_path / "pe.db")
+    cache.put("hsi_pe", "00001.00", "xlsx", base64.b64encode(b"PKbroken").decode())
     response = Mock(content=workbook())
     monkeypatch.setattr("index.hk_pe.requests.get", lambda *args, **kwargs: response)
     result = fetch_hsi_pe("HSI", "00001.00", cache)
     assert result.value is not None and result.value.pe_snapshot == 13.79
-    cache.put.assert_called_once()
+    saved = cache.get_entry("hsi_pe", "00001.00", "xlsx")
+    assert saved and "sha256" in saved.value
 
 
 def test_hstech_title_in_first_header_cell_uses_value_column():

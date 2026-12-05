@@ -22,7 +22,8 @@ def test_real_history_excerpt(tmp_path, monkeypatch):
     assert item["coverage"]["row_count"] == 3
     assert item["coverage"]["last_date"] == "20260930"
     assert "peg" in item["coverage"]["fields"]
-    assert Path(item["raw_path"]).read_bytes() == raw
+    assert "raw_path" not in item
+    assert item["size"] == len(raw)
     assert (tmp_path / "tmp" / "run" / "manifest.json").exists()
 
 
@@ -61,9 +62,10 @@ def test_total_budget_prevents_following_requests(tmp_path, monkeypatch):
     assert result["sources"][1]["attempts"] == 0
 
 
-def test_parse_failure_preserves_original_response(tmp_path, monkeypatch):
+@pytest.mark.parametrize("keep_raw", [False, True])
+def test_parse_failure_preserves_original_response(tmp_path, monkeypatch, keep_raw):
     monkeypatch.setattr(source_probe, "_request_bytes", lambda *_: b"<html>gateway</html>")
-    result = source_probe.run_probe("930740", "history", END, tmp_path / "tmp" / "run", root=tmp_path)
+    result = source_probe.run_probe("930740", "history", END, tmp_path / "tmp" / "run", root=tmp_path, keep_raw=keep_raw)
     item = result["sources"][0]
     assert item["failure"] == "parse"
     assert Path(item["raw_path"]).read_bytes() == b"<html>gateway</html>"

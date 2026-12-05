@@ -128,7 +128,18 @@ def test_fetch_source_real_sample_adapters(monkeypatch, tmp_path):
         assert series['bars'] or series['observations']
         assert series['parser']
     assert sources.fetch_source('dollar',now.isoformat())['published_at'].startswith('2026-10-19')
-    assert len(list(tmp_path.glob('*.xml'))) == 6
+    assert not list(tmp_path.glob('*.xml'))
+    assert (tmp_path / 'treasury.sqlite').is_file()
+    baseline = sources.fetch_source('real_yield', now.isoformat(), str(tmp_path))['observations']
+    import requests
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError('断网')
+    monkeypatch.setattr(sources, '_fetch', offline)
+    year = now.year - 1
+    legacy = tmp_path / f'treasury-real-{year}.xml'
+    legacy.write_bytes((RESOURCES / 'treasury-us10y-real.xml').read_bytes().replace(b'2026-', f'{year}-'.encode()))
+    assert sources.fetch_source('real_yield', now.isoformat(), str(tmp_path))['observations'] == baseline
+    assert not legacy.exists()
 
 
 def test_spdr_read_failure_falls_back_same_bytes(monkeypatch):

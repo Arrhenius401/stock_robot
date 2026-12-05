@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from radar.stocks.research_store import StockResearchError, _sha
+from radar.stocks.source_evidence import artifact_sources
 from radar.stocks.structured_screen import screen_structured_financials
 
 NOTICE = '本任务复核8项盈利数值；审计意见另按同源原文核验，身份、治理、行业地位和金融适用性仍须独立判断，不调整正式成员。'
@@ -76,7 +77,7 @@ def read_financial_artifact(item: dict[str, Any], artifact_root: Path) -> Any:
         raw = stream.read(size + 1)
     if len(raw) != size or hashlib.sha256(raw).hexdigest() != sha:
         raise StockResearchError('财务产物摘要不匹配')
-    return json.loads(raw)
+    return artifact_sources(json.loads(raw), artifact_root, store=False)
 
 
 def financial_results(task: dict[str, Any], artifact_root: Path, page: int) -> dict[str, Any]:

@@ -360,3 +360,31 @@ def test_index_snapshot_resolves_market_and_return_type(monkeypatch):
     assert (seen[0].market, seen[0].return_type, seen[0].official_index_code) == ("hk", "gross_total_return", "10068.00")
     assert pipeline.get_snapshot("UNKNOWN") is None
     assert len(seen) == 1
+
+
+def test_hk_audit_cleanup_rechecks_manifest_and_monthly_data(tmp_path):
+    import json
+
+    from data.cache import CacheManager
+    from index.hk_audit_cleanup import run
+    from index.hk_roundup import store_month
+
+    root = tmp_path / "tmp"
+    reports = root / "hsi-month-audit"
+    reports.mkdir(parents=True)
+    folder = tmp_path / "data"
+    folder.mkdir()
+    cache = CacheManager(folder / "index_collection_cache.db")
+    for month in range(1, 4):
+        data = {"date": f"2026-{month:02}-20", "url": f"https://www.hsi.com.hk/{month}",
+                "values": {"00001.00": [12, 3]}}
+        store_month(cache, data)
+        (reports / f"2026{month:02}21T000000.pdf.json").write_text(json.dumps(data), encoding="utf-8")
+    assert run(root, folder) == {"files": 3, "verified": 3}
+    changed = reports / "20260221T000000.pdf.json"
+    changed.write_text("different", encoding="utf-8")
+    cache.invalidate("hsi_roundup_by_month", "hk", "2026-03")
+    assert run(root, folder, apply=True)["removed"] == 1
+    assert changed.read_text(encoding="utf-8") == "different"
+    assert (reports / "20260321T000000.pdf.json").exists()
+    assert run(root, folder, apply=True)["removed"] == 0

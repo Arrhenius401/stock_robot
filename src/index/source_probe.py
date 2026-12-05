@@ -1,4 +1,5 @@
 """有预算的官方数据探针；原始响应仅写入项目临时目录。"""
+import hashlib
 import json
 import logging
 import math
@@ -142,7 +143,7 @@ def _request_bytes(url: str, params: dict | None, timeout: float, deadline: floa
 
 def run_probe(symbol: str, source: str, end: date, output_dir: Path, *, root: Path,
               provider: str = "csi", timeout: float = 12, budget: float = 30,
-              retries: int = 0) -> dict:
+              retries: int = 0, keep_raw: bool = False) -> dict:
     """逐来源探测，失败分类不影响其余来源；预算耗尽后不再发起请求。"""
     if source not in {"all", "history", "factsheet", "pb"} or provider not in {"csi", "cni", "sse"}:
         raise ValueError("未知来源或指数提供方")
@@ -150,6 +151,10 @@ def run_probe(symbol: str, source: str, end: date, output_dir: Path, *, root: Pa
         raise ValueError("超时和预算必须为正，重试次数必须为0到2")
     if not (len(symbol) == 6 and symbol.isascii() and symbol.isalnum()):
         raise ValueError("指数代码必须为六位ASCII字母数字")
+    from data.source_files import keep_failure, prune_failures
+
+    diagnostic_folder = root / ".stock_robot"
+    prune_failures(diagnostic_folder)
     output_dir = output_dir.resolve()
     if not output_dir.is_relative_to((root / "tmp").resolve()):
         raise ValueError("探针输出必须位于项目tmp目录")
@@ -187,18 +192,17 @@ def run_probe(symbol: str, source: str, end: date, output_dir: Path, *, root: Pa
                 record.update(status="failed", failure="budget", detail="未发起请求：总预算已耗尽")
                 break
             record["attempts"] += 1
+            raw = None
             try:
                 raw = _request_bytes(url, params, timeout, deadline, output_dir)
-                suffix = "pdf" if item == "factsheet" else "json"
-                raw_path = output_dir / f"{symbol}-{item}-{attempt}.{suffix}"
-                raw_path.write_bytes(raw)
-                record["raw_path"] = str(raw_path)
+                record.update(sha256=hashlib.sha256(raw).hexdigest(), size=len(raw))
+                if keep_raw:
+                    path = keep_failure(diagnostic_folder, f"{provider}-{symbol}-{item}", "explicit", raw)
+                    if path:
+                        record["raw_path"] = str(path)
                 if item == "factsheet":
                     reader = PdfReader(BytesIO(raw))
                     payload = "\n".join(page.extract_text(extraction_mode="layout") for page in reader.pages)
-                    text_path = raw_path.with_suffix(".txt")
-                    text_path.write_text(payload, encoding="utf-8")
-                    record["text_path"] = str(text_path)
                 else:
                     payload = json.loads(raw)
                 record.update(status="ok", coverage=_summary(item, payload, symbol, provider, end))
@@ -214,6 +218,10 @@ def run_probe(symbol: str, source: str, end: date, output_dir: Path, *, root: Pa
                 record.update(status="failed", failure="network", detail=str(exc))
             except Exception as exc:  # noqa: BLE001 — PDF SDK与探针来源隔离边界
                 logger.warning("探针解析失败 %s: %s", item, exc)
+                if raw and not keep_raw:
+                    path = keep_failure(diagnostic_folder, f"{provider}-{symbol}-{item}", "parse", raw)
+                    if path:
+                        record["raw_path"] = str(path)
                 record.update(status="failed", failure="parse", detail=str(exc))
                 break
         record["elapsed_seconds"] = round(time.monotonic() - source_started, 3)

@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from gold.models import GoldBar, GoldObservation, GoldRules, GoldSeries, SourceKey
+from gold.treasury_store import clean_legacy, read_year, store_year
 
 logger = logging.getLogger(__name__)
 
@@ -443,24 +444,48 @@ def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *
         for year in range(now.year, now.year - 7, -1):
             path = Path(history_dir) / f'treasury-real-{year}.xml' if history_dir else None
             old_year = year < now.year
-            if path and old_year and path.exists() and now.timestamp() - path.stat().st_mtime < historical_cache_seconds:
-                content = path.read_bytes()
-            else:
-                content = _fetch(f'{url}?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}')
-                if year == now.year:
-                    try:
-                        root = ET.fromstring(content)
-                    except ET.ParseError as exc:
-                        raise SourceParseError('财政部当前年度 XML 无效') from exc
-                    if (root.tag.rsplit('}', 1)[-1] == 'feed'
-                            and not any(node.tag.rsplit('}', 1)[-1] == 'entry' for node in root.iter())):
-                        result.notes.append('当前年度尚无日观察值，继续读取上一年度；仍按原观察日判断新鲜度')
-                        continue
-                parse_treasury(content)
-                if path and old_year:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(content)
-            points.extend(parse_treasury(content))
+            annual_url = f'{url}?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}'
+            if path and path.is_file() and not path.is_symlink() and old_year:
+                try:
+                    fetched = path.stat().st_mtime
+                    legacy = path.read_bytes()
+                    store_year(path.parent, year, legacy, fetched, annual_url, legacy_path=path)
+                    clean_legacy(path.parent, year, apply=True)
+                except (FileNotFoundError, PermissionError, ValueError, ET.ParseError) as exc:
+                    logger.warning("财政部旧缓存迁移未完成 %s：%s", path, exc)
+            saved = read_year(path.parent, year) if path else None
+            if saved and old_year and now.timestamp() - saved[0] < historical_cache_seconds:
+                points.extend(GoldObservation(observation_date=date.fromisoformat(d), value=v["TC_10YEAR"])
+                              for d, v in saved[1].items() if "TC_10YEAR" in v)
+                continue
+            try:
+                content = _fetch(annual_url)
+            except requests.RequestException:
+                if not saved:
+                    raise
+                points.extend(GoldObservation(observation_date=date.fromisoformat(d), value=v["TC_10YEAR"])
+                              for d, v in saved[1].items() if "TC_10YEAR" in v)
+                result.notes.append(f"{year}年财政部数据刷新失败，沿用已入库观测")
+                continue
+            if year == now.year:
+                try:
+                    root = ET.fromstring(content)
+                except ET.ParseError as exc:
+                    raise SourceParseError('财政部当前年度 XML 无效') from exc
+                if (root.tag.rsplit('}', 1)[-1] == 'feed'
+                        and not any(node.tag.rsplit('}', 1)[-1] == 'entry' for node in root.iter())):
+                    result.notes.append('当前年度尚无日观察值，继续读取上一年度；仍按原观察日判断新鲜度')
+                    continue
+            try:
+                observations = parse_treasury(content)
+                if path:
+                    store_year(path.parent, year, content, now.timestamp(), annual_url)
+            except (ValueError, ET.ParseError) as exc:
+                if path:
+                    from data.source_files import keep_failure
+                    keep_failure(path.parents[2] if path.parent.parts[-2:] == ("gold", "history") else path.parent, "treasury-real", "parse", content)
+                raise SourceParseError(f"财政部年度数据无效：{year}") from exc
+            points.extend(observations)
         result.observations = _deduplicate(points, 'observation_date')
         result.parser = 'treasury-xml'
     elif key in ('dollar', 'fx'):

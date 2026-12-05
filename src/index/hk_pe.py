@@ -1,7 +1,11 @@
 """恒生公开月末加权市盈率快照，不推断历史分位。"""
 import base64
 import calendar
+import hashlib
+import json
 import logging
+import sqlite3
+import time
 from datetime import date, datetime
 from io import BytesIO
 from zipfile import BadZipFile
@@ -12,6 +16,7 @@ from openpyxl import load_workbook
 from data.cache import CacheManager
 from data.collection_state import ValueResult, make_record
 from data.schemas import IndexValuationData
+from data.source_files import keep_failure, prune_failures
 from utils.numbers import is_positive_finite
 
 logger = logging.getLogger(__name__)
@@ -20,48 +25,56 @@ SOURCES = {"00001.00": ("hsi", "HSI", "Hang Seng Index"),
            "02083.00": ("hstech", "HSTECH", "Hang Seng TECH Index")}
 
 
-def _parse_hsi_pe_history(content: bytes, sheet_name: str, index_name: str) -> dict[date, float]:
+def _workbook_values(content: bytes, sheet_name: str, index_name: str) -> dict[str, dict[str, float]]:
     if not content.startswith(b"PK"):
         raise ValueError("恒生估值响应不是 XLSX")
     try:
         book = load_workbook(BytesIO(content), read_only=True, data_only=True)
-        if sheet_name not in book.sheetnames:
-            raise ValueError("恒生估值工作表不匹配")
-        rows = list(book[sheet_name].values)
+        try:
+            if sheet_name not in book.sheetnames:
+                raise ValueError("恒生估值工作表不匹配")
+            rows = list(book[sheet_name].values)
+        finally:
+            book.close()
         if not rows or "MONTH-END WEIGHTED AVERAGE P/E RATIO" not in str(rows[0][0]):
             raise ValueError("恒生估值口径不匹配")
         header = rows[2] if len(rows) > 2 else ()
         if index_name not in header:
             raise ValueError("恒生估值指数身份不匹配")
-        # HSTECH 工作表的标题在首列而数值仍在第二列，列号最低取 1。
-        column = header.index(index_name) or 1
-        results = []
+        columns = [(str(name), i or 1) for i, name in enumerate(header) if name]
+        histories: dict[str, dict[str, float]] = {name: {} for name, _ in columns}
         for row in rows[3:]:
-            if len(row) <= column:
+            if not any(isinstance(v, (int, float)) for v in row[1:]):
                 continue
-            ratio = row[column]
-            if not isinstance(ratio, (int, float)) or not is_positive_finite(ratio):
-                continue
-            value = row[0]
-            if isinstance(value, datetime):
-                day = value.date()
-            elif isinstance(value, date):
-                day = value
-            elif isinstance(value, str):
-                try:
-                    month = datetime.strptime(value.strip(), "%b %Y").astimezone()
-                    day = date(month.year, month.month, calendar.monthrange(month.year, month.month)[1])
-                except ValueError:
-                    continue
+            stamp = row[0]
+            if isinstance(stamp, datetime):
+                day = stamp.date()
+            elif isinstance(stamp, date):
+                day = stamp
             else:
+                month = datetime.strptime(str(stamp).strip(), "%b %Y").astimezone()
+                day = date(month.year, month.month, calendar.monthrange(month.year, month.month)[1])
+            if day > datetime.now().astimezone().date():
                 continue
-            if day <= datetime.now().astimezone().date():
-                results.append((day, float(ratio)))
-        if not results:
+            for name, column in columns:
+                ratio = row[column]
+                if ratio is None or ratio in ("-", "N/A"):
+                    continue
+                if not isinstance(ratio, (int, float)) or not is_positive_finite(ratio):
+                    raise ValueError("恒生估值文件无效")
+                key = str(day)
+                if key in histories[name] and histories[name][key] != ratio:
+                    raise ValueError("恒生月末估值存在冲突")
+                histories[name][key] = float(ratio)
+        if not histories[index_name]:
             raise ValueError("恒生估值无有效月末数据")
-        return dict(sorted(results))
+        return histories
     except (KeyError, IndexError, TypeError, OSError, BadZipFile) as exc:
         raise ValueError("恒生估值文件无效") from exc
+
+
+def _parse_hsi_pe_history(content: bytes, sheet_name: str, index_name: str) -> dict[date, float]:
+    return {date.fromisoformat(d): v for d, v in _workbook_values(content, sheet_name, index_name)[index_name].items()}
 
 
 def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date, float]:
@@ -71,14 +84,21 @@ def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date
 
 
 def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool = False) -> ValueResult[IndexValuationData]:
+    if isinstance(cache, CacheManager):
+        prune_failures(cache.folder)
     source = SOURCES.get(code)
     if source is None:
         return ValueResult(None, make_record("恒生官方月末估值", "failed", error_kind="unavailable", error_message="未验证此指数的官方估值文件"))
     series, sheet, name = source
     url = f"https://www.hsi.com.hk/content/dam/wpb/hsil/index_operation/historical_pe/en_hk/{series}/{series}.xlsx"
     entry = cache.get_entry("hsi_pe", code, "xlsx")
-    def parse(raw: bytes) -> IndexValuationData:
-        history = _parse_hsi_pe_history(raw, sheet, name)
+    def parse(saved: str) -> IndexValuationData:
+        payload = json.loads(saved)
+        if payload["source"] != url or payload["version"] != 1:
+            raise ValueError("恒生估值缓存身份无效")
+        history = {date.fromisoformat(d): v for d, v in payload["values"][name].items()}
+        if not history or not all(is_positive_finite(v) for v in history.values()):
+            raise ValueError("恒生估值缓存无有效月末数据")
         day = max(history)
         value = history[day]
         month_only = code == "02083.00"
@@ -88,22 +108,40 @@ def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool =
             monthly_pe=history if code in {"00001.00", "00014.00"} else {},
             monthly_valuation_source="恒生指数公司",
             valuation_notes=["官方月频快照，未提供可用于长期分位的完整历史"])
+    def encode(raw: bytes) -> str:
+        values = _workbook_values(raw, sheet, name)
+        return json.dumps({"version": 1, "source": url, "sha256": hashlib.sha256(raw).hexdigest(),
+                           "unit": "倍", "basis": "月末加权平均市盈率", "values": values}, ensure_ascii=False)
+
     old = None
     if entry:
         try:
-            old = parse(base64.b64decode(entry.value, validate=True))
-        except (ValueError, TypeError):
+            if entry.value.startswith("{"):
+                old = parse(entry.value)
+            else:
+                saved = encode(base64.b64decode(entry.value, validate=True))
+                old = parse(saved)
+                try:
+                    cache.publish_source_snapshot("hsi_pe", code, "xlsx", saved, entry.created_at, entry.ttl_seconds,
+                                                  legacy_value=entry.value)
+                except sqlite3.Error as error:
+                    logger.warning("恒生估值迁移暂未写入，沿用原观测 %s：%s", code, error)
+        except (ValueError, TypeError, KeyError):
             logger.warning("恒生估值缓存无效: %s", code)
-    if old is not None and entry is not None and not refresh:
-        import time
-        if time.time() - entry.created_at <= entry.ttl_seconds:
-            return ValueResult(old, make_record("恒生官方月末估值", "complete", cache_status="cache",
-                collected_at=datetime.fromtimestamp(entry.created_at).astimezone()))
+    if old is not None and entry is not None and not refresh and time.time() - entry.created_at <= entry.ttl_seconds:
+        return ValueResult(old, make_record("恒生官方月末估值", "complete", cache_status="cache",
+            collected_at=datetime.fromtimestamp(entry.created_at).astimezone()))
     try:
+        fetched = time.time()
         response = requests.get(url, timeout=10)
         response.raise_for_status()
-        value = parse(response.content)
-        cache.put("hsi_pe", code, "xlsx", base64.b64encode(response.content).decode("ascii"), ttl_seconds=86400)
+        try:
+            saved = encode(response.content)
+        except ValueError as exc:
+            keep_failure(cache.folder, "hsi_pe/" + code, str(exc), response.content)
+            raise
+        value = parse(saved)
+        cache.publish_source_snapshot("hsi_pe", code, "xlsx", saved, fetched, 86400)
         return ValueResult(value, make_record("恒生官方月末估值", "complete", collected_at=datetime.now().astimezone()))
     except Exception as exc:  # noqa: BLE001 — 官方网络及工作簿解析边界，失败保留旧快照
         logger.warning("恒生估值采集失败 %s: %s", code, exc)

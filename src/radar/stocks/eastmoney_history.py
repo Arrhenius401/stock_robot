@@ -68,9 +68,6 @@ def fetch_eastmoney_turnover(symbol: str, as_of: date, cache_dir: Path, window: 
     if not isinstance(raw, bytes) or not raw:
         raise ValueError('东财日线响应为空')
     sha = hashlib.sha256(raw).hexdigest()
-    root = Path(cache_dir)
-    root.mkdir(parents=True, exist_ok=True)
-    (root / (sha + '.js')).write_bytes(raw)
     amounts = _rows(raw)
     daily = [{'date': day.isoformat(), 'amount_yuan': str(amounts.get(day.isoformat(), Decimal(0)))}
              for day in window]

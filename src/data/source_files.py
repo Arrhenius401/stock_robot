@@ -1,0 +1,80 @@
+"""采集诊断副本只存入专用目录，按来源与错误类型去重。"""
+import hashlib
+import json
+import logging
+import os
+import re
+import tempfile
+import time
+from pathlib import Path
+
+from filelock import FileLock, Timeout
+
+logger = logging.getLogger(__name__)
+RETENTION_SECONDS = 7 * 86400
+MAX_SAMPLE_BYTES = 200 * 1024 * 1024
+
+
+def _owned(path: Path) -> bool:
+    return bool(re.fullmatch(r"[a-f0-9]{64}\.sample", path.name)) and not path.is_symlink() and path.is_file()
+
+
+def _prune(folder: Path, reserve: int, exclude: Path | None = None) -> None:
+    now = time.time()
+    files = []
+    # 调用者持有写锁，独占目录内的未发布临时文件只能来自已中断的写入。
+    for pending in folder.glob("ingest-*.part"):
+        if pending.is_file() and not pending.is_symlink():
+            pending.unlink()
+    for path in folder.glob("*.sample"):
+        if _owned(path) and path != exclude:
+            stat = path.stat()
+            if now - stat.st_mtime >= RETENTION_SECONDS:
+                path.unlink()
+            else:
+                files.append((stat.st_mtime, path, stat.st_size))
+    total = sum(size for _, _, size in files) + reserve
+    for _, path, size in sorted(files):
+        if total <= MAX_SAMPLE_BYTES:
+            break
+        path.unlink()
+        total -= size
+
+
+def keep_failure(folder: Path, source: str, error_kind: str, content: bytes) -> Path | None:
+    """原子发布诊断副本，诊断写入失败不覆盖原采集错误。"""
+    root = folder / "source-diagnostics"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        if root.resolve() != folder.resolve() / "source-diagnostics":
+            raise ValueError("诊断目录指向其他位置")
+        key = hashlib.sha256(json.dumps([source, error_kind]).encode()).hexdigest()
+        target = root / (key + ".sample")
+        with FileLock(str(root / "write.lock"), timeout=5):
+            if len(content) > MAX_SAMPLE_BYTES:
+                _prune(root, 0)
+                return None
+            _prune(root, len(content), target)
+            with tempfile.NamedTemporaryFile(dir=root, prefix="ingest-", suffix=".part", delete=False) as handle:
+                temp = Path(handle.name)
+            try:
+                temp.write_bytes(content)
+                os.replace(temp, target)
+            finally:
+                temp.unlink(missing_ok=True)
+        return target
+    except (OSError, Timeout, ValueError) as error:
+        logger.warning("保留采集诊断失败 %s：%s", source, error)
+        return None
+
+
+def prune_failures(folder: Path) -> None:
+    """在正常采集入口回收上次运行的过期样本和中断写入。"""
+    root = folder / "source-diagnostics"
+    if not root.is_dir() or root.resolve() != folder.resolve() / "source-diagnostics":
+        return
+    try:
+        with FileLock(str(root / "write.lock"), timeout=1):
+            _prune(root, 0)
+    except (OSError, Timeout) as error:
+        logger.warning("诊断目录回收稍后重试：%s", error)
