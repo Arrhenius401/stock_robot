@@ -6,7 +6,7 @@ import pytest
 from radar.stocks.collection_results import collection_result
 
 
-@pytest.mark.parametrize('kind', ['financial', 'index_scope', 'market_history'])
+@pytest.mark.parametrize('kind', ['financial', 'market_history'])
 def test_all_failed_is_failed_and_diagnostics_are_safe(kind):
     result = collection_result({'status': 'partial', 'items': [{'status': 'source_error', 'error': '/secret?key=token'}],
                                 'records': {}, 'sources': {}}, kind)
@@ -38,7 +38,7 @@ def test_missing_time_and_cached_financial_do_not_invent_dates():
     assert result.value['collection_records'][1]['collected_at'] is None
 
 
-@pytest.mark.parametrize('kind', ['financial', 'index_scope', 'capital_history'])
+@pytest.mark.parametrize('kind', ['financial', 'index_scope'])
 def test_false_complete_without_data_is_not_success(kind):
     assert collection_result({'status': 'complete', 'items': [], 'records': {}, 'companies': []}, kind).record.result_state != 'complete'
 

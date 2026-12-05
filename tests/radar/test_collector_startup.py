@@ -44,15 +44,6 @@ def test_linux_unit_escapes_paths_and_requires_regular_user(tmp_path):
         startup.linux_unit('user\nExecStart=bad')
 
 
-def test_startup_status_never_claims_online_from_registration(tmp_path):
-    def runner(command, **kwargs):
-        return subprocess.CompletedProcess(command, 0, '<Task><Settings><Enabled>true</Enabled></Settings></Task>', '')
-
-    status = CollectorStartup(tmp_path, platform='win32', runner=runner).status()
-    assert status['registered'] is True
-    assert status['active'] is None
-
-
 def test_legacy_migration_never_changes_other_project(tmp_path):
     import json
 

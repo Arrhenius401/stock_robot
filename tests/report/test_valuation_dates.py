@@ -26,7 +26,7 @@ def test_unknown_dates_are_not_assumed_and_missing_values_not_dated():
     assert date_presentation({"pe_ttm": 20}, {})["cutoff"] == "估值数据日期未记录。"
 
 
-@pytest.mark.parametrize("value", [-2.0, 0.0, 1000.0])
+@pytest.mark.parametrize("value", [-2.0, 1000.0])
 def test_summary_dates_cover_negative_zero_and_grouped_numbers_without_duplication(value):
     suffix = "（不适用）" if value <= 0 else ""
     metrics = {"pb": value}

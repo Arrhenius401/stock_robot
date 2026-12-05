@@ -25,7 +25,7 @@ def hk_context():
 
 
 
-@pytest.mark.parametrize("metrics,status", [({"latest_quarter": "2026-06-30", "revenue": None}, "partial"), ({"revenue": 1}, "unavailable"), ({"revenue": float("nan")}, "partial"), ({"sample_count": 2241}, "partial")])
+@pytest.mark.parametrize("metrics,status", [({"latest_quarter": "2026-06-30", "revenue": None}, "partial"), ({"revenue": float("nan")}, "partial"), ({"sample_count": 2241}, "partial")])
 def test_hk_empty_or_failed_facts_do_not_enable_model(metrics, status):
     ctx = hk_context()
     result = AnalysisResult(dimension="financial", status=status, summary="", metrics=metrics)

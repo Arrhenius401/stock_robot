@@ -93,9 +93,27 @@ def responses():
 
 
 def test_all_sources_cache_and_candidate_hints_without_approval(tmp_path,monkeypatch):
-    source=responses()
-    refs=list(source)
-    result,calls,waits=download(tmp_path,monkeypatch,source)
+    refs = responses()
+    pending = iter(refs)
+    calls, waits, operations = [], [], []
+
+    def get(url, **options):
+        calls.append((url, options))
+        return next(pending)
+
+    def bounded(module_name, function, *, args, timeout):
+        assert module_name == module.__name__
+        assert timeout == 15
+        operations.append(function)
+        if function == '_download_once':
+            return module._download_once(*args)
+        assert function == '_parse_source'
+        return module._parse_source(*args)
+
+    monkeypatch.setattr(module.requests, 'get', get)
+    monkeypatch.setattr(module, 'bounded_provider_call', bounded)
+    cache = tmp_path / 'cache'
+    result = module.collect_stock_roster(cache, as_of=NOW.date(), sleep=waits.append)
     assert result['universe_complete'] is True
     assert len(result['companies'])==4
     assert result['members_published']==0
@@ -103,12 +121,17 @@ def test_all_sources_cache_and_candidate_hints_without_approval(tmp_path,monkeyp
     assert all(item.closed for item in refs)
     assert waits==[1,1]
     assert all(call[1]['allow_redirects'] is False and call[1]['timeout']==15 and call[1]['stream'] for call in calls)
+    assert operations == ['_download_once', '_parse_source'] * 3
+    headers = {url: options['headers'] for url, options in calls}
+    assert headers[module._url('sse_main')]['Referer'] == 'https://www.sse.com.cn/assortment/stock/list/share/'
+    assert headers[module._url('szse_a')] == {}
     company=next(item for item in result['companies'] if item['symbol']=='601318')
     assert company['admission_status']=='pending_verification'
     assert company['security_proposal']['payload']['issuer_type'] is None
     assert company['security_proposal']['disclosed_on']=='2026-10-15'
     assert company['research_hints'][0]['industry_source_code']=='J'
-    cached,calls,_=download(tmp_path,monkeypatch,[])
+    calls.clear()
+    cached = module.collect_stock_roster(cache, as_of=NOW.date(), sleep=lambda _: None)
     assert calls==[]
     assert all(item['status']=='cached' for item in cached['items'])
     assert cached['companies']==result['companies']
@@ -152,16 +175,3 @@ def test_szse_good_row_and_bad_row_same_code_not_selected(change):
     result=module.parse_szse_roster(xlsx(rows))
     assert result['complete'] is False
     assert result['rows']==[]
-
-
-def test_production_sources_use_their_own_request_contract(monkeypatch):
-    seen={}
-    def get(url,**kwargs):
-        seen[url]=kwargs
-        return Response()
-    monkeypatch.setattr(module.requests,'get',get)
-    for source in ('sse_main','szse_a'):
-        module._download_once(module._url(source))
-    assert seen[module._url('sse_main')]['headers']['Referer']=='https://www.sse.com.cn/assortment/stock/list/share/'
-    assert seen[module._url('szse_a')]['headers']=={}
-    assert all(value['timeout']==15 and value['allow_redirects'] is False for value in seen.values())

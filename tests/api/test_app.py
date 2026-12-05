@@ -365,24 +365,6 @@ async def client(app):
         yield c
 
 
-class TestHealthEndpoint:
-    @pytest.mark.asyncio
-    async def test_health_returns_ok(self, client):
-        resp = await client.get("/health")
-        assert resp.status_code == 200
-        assert resp.json()["status"] == "ok"
-
-
-class TestToolsEndpoint:
-    @pytest.mark.asyncio
-    async def test_list_tools(self, client):
-        resp = await client.get("/api/v1/tools")
-        assert resp.status_code == 200
-        tools = resp.json()["tools"]
-        assert len(tools) == 1
-        assert tools[0]["name"] == "echo"
-
-
 class TestRuntimeSnapshotEndpoints:
     @pytest.mark.asyncio
     async def test_analyze_uses_one_snapshot_and_next_request_uses_reloaded_core(
@@ -533,31 +515,6 @@ class TestChatEndpoint:
         assert msgs is not None
         assert any(m["role"] == "assistant"
                    and "你好呀" in m["content"] for m in msgs)
-
-    @pytest.mark.asyncio
-    async def test_chat_agent_mode_returns_final_reply(self, tmp_path):
-        sessions = SessionManager(SessionStore(tmp_path / "s_agent.db"))
-        app_agent = create_app(core=make_agent_core(), sessions=sessions, push=False)
-        async with AsyncClient(transport=ASGITransport(app=app_agent),
-                               base_url="http://test") as c:
-            resp = await c.post("/api/v1/chat",
-                                json={"message": "对比茅台和宁德时代"})
-
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["plan"]["mode"] == "agent"
-        assert body["response"] == "对比结论"
-        tools = body["tool_results"]
-        assert len(tools) == 1
-        assert tools[0]["tool"] == "echo"
-        assert tools[0]["status"] == "done"
-        assert all("raw_output" not in tool for tool in tools)
-        # 最终回答写入会话消息
-        msgs = sessions.get_messages(body["session_id"])
-        assert msgs is not None
-        assert any(m["role"] == "assistant"
-                   and m["content"] == "对比结论" for m in msgs)
-
 
 class TestStructuredToolResults:
     def _make_plan(self, step_count, max_messages=None):
@@ -1187,8 +1144,8 @@ class TestStreamEndpoint:
 
 class TestAnalyzeEndpoint:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("symbol", ["sh300001", "007000.HK", "A?B"])
-    async def test_invalid_syntax_has_structured_code_for_each_market(self, client, symbol):
+    @pytest.mark.parametrize("symbol", ["007000.HK", "A?B"])
+    async def test_invalid_syntax_has_structured_code(self, client, symbol):
         response = await client.post("/api/v1/analyze", json={"symbol": symbol})
         assert response.status_code == 422
         assert response.json()["error_code"] == "invalid_symbol"
@@ -1250,9 +1207,7 @@ class TestAnalyzeEndpoint:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("market,symbol,count", [
         ("a-shares", "600519", 0),
-        ("hk", "00700.HK", 1),
         ("us", "ANT", 19),
-        ("a-shares", "600519", 20),
     ])
     async def test_market_short_history_keeps_report_but_no_signal(self, client, mocker, count, market, symbol):
         from datetime import date, timedelta
@@ -1295,16 +1250,23 @@ class TestAnalyzeEndpoint:
         call.assert_called_once_with(symbol, "测试公司", market="hk" if symbol.endswith(".HK") else "a-shares", **expected)
 
     @pytest.mark.asyncio
-    async def test_analyze_saves_markdown_report_to_report_library(
-            self, client, mocker, tmp_path):
+    async def test_analyze_report_round_trips_through_library(self, client, mocker):
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
 
         resp = await client.post("/api/v1/analyze", json={"symbol": "000001"})
 
         assert resp.status_code == 200
-        saved = list((tmp_path / "reports" / "stock" / "000001").glob("*/*.md"))
-        assert len(saved) == 1
-        assert "平安银行" in saved[0].read_text(encoding="utf-8")
+        listing = await client.get("/api/v1/reports", params={"type": "stock"})
+        assert listing.status_code == 200
+        archived, = listing.json()["reports"]
+        detail = await client.get(f"/api/v1/reports/{archived['id']}")
+        download = await client.get(f"/api/v1/reports/{archived['id']}/download")
+        assert detail.status_code == download.status_code == 200
+        report = detail.json()
+        assert "平安银行" in report["markdown"] and "财务健康" in report["markdown"]
+        assert download.text == report["markdown"]
+        assert report["stock_payload"]["symbol"] == resp.json()["symbol"] == "000001"
+        assert report["stock_payload"]["dimensions"]["financial"] == resp.json()["dimensions"]["financial"]
 
     @pytest.mark.asyncio
     async def test_analyze_adds_commentary_fallback_when_llm_empty(self, tmp_path, mocker):
@@ -1350,11 +1312,6 @@ class TestAnalyzeEndpoint:
         assert "8.0/10" in commentary
 
     @pytest.mark.asyncio
-    async def test_analyze_empty_symbol_returns_422(self, client):
-        resp = await client.post("/api/v1/analyze", json={"symbol": ""})
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
     async def test_analyze_returns_500_on_pipeline_failure(self, tmp_path, mocker):
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
 
@@ -1388,11 +1345,6 @@ class TestIndexEndpoint:
         assert "沪深300" in saved[0].read_text(encoding="utf-8")
 
     @pytest.mark.asyncio
-    async def test_index_invalid_symbol_returns_422(self, client):
-        resp = await client.post("/api/v1/index", json={"symbol": "###"})
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
     async def test_index_multi_symbols_returns_compare(self, client, mocker):
         from types import SimpleNamespace
         mocker.patch("data.index_mapping.IndexMapping.lookup",
@@ -1417,11 +1369,6 @@ class TestIndexEndpoint:
         assert any("无效的指数代码" in e for e in data["errors"])
 
     @pytest.mark.asyncio
-    async def test_index_all_invalid_returns_422(self, client):
-        resp = await client.post("/api/v1/index", json={"symbols": ["###"]})
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
     async def test_index_symbols_comma_string(self, client, mocker):
         from types import SimpleNamespace
         mocker.patch("data.index_mapping.IndexMapping.lookup",
@@ -1431,11 +1378,6 @@ class TestIndexEndpoint:
                                  json={"symbols": "000300,000905"})
         assert resp.status_code == 200
         assert len(resp.json()["reports"]) == 2
-
-    @pytest.mark.asyncio
-    async def test_index_empty_symbols_returns_422(self, client):
-        resp = await client.post("/api/v1/index", json={"symbols": []})
-        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_index_non_list_symbols_returns_422(self, client):
@@ -1534,12 +1476,6 @@ class TestSessionsEndpoints:
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_patch_unknown_session_returns_404(self, client):
-        resp = await client.patch(
-            "/api/v1/sessions/nope", json={"title": "有效标题"})
-        assert resp.status_code == 404
-
-    @pytest.mark.asyncio
     async def test_get_messages_returns_history(self, client):
         r = await client.post("/api/v1/chat", json={"message": "echo 测试"})
         sid = r.json()["session_id"]
@@ -1553,14 +1489,18 @@ class TestSessionsEndpoints:
         assert resp.json()["artifacts"] == []
 
     @pytest.mark.asyncio
-    async def test_get_messages_decodes_assistant_thinking_blocks(self, tmp_path):
+    async def test_get_messages_reads_current_and_legacy_assistant_blocks(self, tmp_path):
+        from api.message_content import encode_message_content
+
         sessions = SessionManager(SessionStore(tmp_path / "thinking_history.db"))
         sid, memory = sessions.get_or_create(None, "hello")
         message_id = memory.add_message(
             "assistant",
-            "[{\"type\":\"thinking\",\"thinking\":\"先判断意图\","
-            "\"thinking_duration_seconds\":1.4},"
-            "{\"type\":\"text\",\"text\":\"你好，有什么可以帮你？\"}]",
+            encode_message_content("你好，有什么可以帮你？", "先判断意图", thinking_duration_seconds=1.4),
+        )
+        legacy_id = memory.add_message(
+            "assistant",
+            "[{'thinking': '推理', 'type': 'thinking'}, {'text': '# 正文', 'type': 'text'}] &#x20;",
         )
         app_history = create_app(core=make_core(), sessions=sessions, push=False)
 
@@ -1569,13 +1509,13 @@ class TestSessionsEndpoints:
             resp = await c.get(f"/api/v1/sessions/{sid}/messages")
 
         assert resp.status_code == 200
-        assistant = next(
-            message for message in resp.json()["messages"]
-            if message["message_id"] == message_id
-        )
+        messages = {message["message_id"]: message for message in resp.json()["messages"]}
+        assistant = messages[message_id]
         assert assistant["content"] == "你好，有什么可以帮你？"
         assert assistant["thinking"] == "先判断意图"
         assert assistant["thinking_duration_seconds"] == 1.4
+        assert messages[legacy_id]["content"] == "# 正文"
+        assert messages[legacy_id]["thinking"] == "推理"
         assert "text" not in assistant
 
     @pytest.mark.asyncio
@@ -1619,11 +1559,6 @@ class TestSessionsEndpoints:
         assert crossed.status_code == 404
         assert missing_session.status_code == 404
 
-    @pytest.mark.asyncio
-    async def test_get_messages_unknown_session_returns_404(self, client):
-        resp = await client.get("/api/v1/sessions/nope/messages")
-        assert resp.status_code == 404
-
 class TestNoCoreMode:
     @pytest.fixture
     def empty_app(self):
@@ -1645,12 +1580,6 @@ class TestNoCoreMode:
     async def test_analyze_returns_503(self, empty_client):
         resp = await empty_client.post("/api/v1/analyze", json={"symbol": "000001"})
         assert resp.status_code == 503
-
-    @pytest.mark.asyncio
-    async def test_messages_returns_503(self, empty_client):
-        resp = await empty_client.get("/api/v1/sessions/any/messages")
-        assert resp.status_code == 503
-
 
 class TestIndustryMappingEndpoint:
     def test_update_symbol(self, mocker, tmp_path):

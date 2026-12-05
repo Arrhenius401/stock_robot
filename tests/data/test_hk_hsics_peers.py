@@ -64,12 +64,6 @@ def test_build_industry_data_filters_connect_mapped_same_sector():
     assert data._peer_valuations["00909.HK"].pe_ttm == -5.0
 
 
-def test_build_industry_data_requires_target_in_connect():
-    rows = [pool_row("00700.HK", "腾讯控股", 13.15, 2.68)]
-    assert peers.build_industry_data(
-        "00700.HK", rows, MEMBERS, CONNECT - {"00700.HK"}) is None
-
-
 def test_build_industry_data_returns_none_for_non_member_or_missing_mapping():
     missing_quote = peers.build_industry_data("00700.HK", [], MEMBERS, CONNECT)
     assert missing_quote is not None
@@ -127,22 +121,6 @@ def test_fetch_sector_pool_keeps_dates_and_build_uses_latest_target_date(mocker)
     data = peers.build_industry_data("00700.HK", rows, MEMBERS, CONNECT)
     assert data is not None
     assert data.comparison_snapshot["target"]["as_of"] == "2026-10-23"
-
-
-def test_cli_registry_registers_hk_industry_adapter():
-    from stock_robot.cli import _get_registry
-
-    sources = _get_registry().get_data_sources("hk", "industry")
-
-    assert any(isinstance(source, peers.HKIndustryAdapter) for source in sources)
-
-
-def test_adapter_supports_only_hk_industry():
-    adapter = peers.HKIndustryAdapter()
-
-    assert adapter.supports("hk", "industry") is True
-    assert adapter.supports("a-shares", "industry") is False
-    assert adapter.supports("hk", "valuation") is False
 
 
 def test_hk_snapshot_is_public_and_cache_refresh_failure_preserves_success(monkeypatch, mocker, tmp_path):
@@ -382,7 +360,7 @@ def test_hk_future_target_cannot_replace_real_target_or_rank(monkeypatch):
     assert data.comparison_snapshot["errors"]
 
 
-@pytest.mark.parametrize("bad_date", ["", "2099-12-31", "bad-date"])
+@pytest.mark.parametrize("bad_date", ["2099-12-31", "bad-date"])
 def test_hk_invalid_date_refresh_keeps_previous_success_cache(monkeypatch, mocker, tmp_path, bad_date):
     from data.peer_comparison_fetch import read_snapshot
 

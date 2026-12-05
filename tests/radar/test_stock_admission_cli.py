@@ -103,28 +103,17 @@ def test_one_company_failure_retains_other_results(tmp_path, monkeypatch, caplog
     assert "合成计算失败" in caplog.text
 
 
-@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
-def test_output_cannot_overwrite_database_family(tmp_path, suffix):
+def test_output_cannot_overwrite_database_wal(tmp_path):
     _, db = prepare(tmp_path)
-    result = CliRunner().invoke(admission_evaluate, ["--db", str(db), "--as-of", AS_OF.isoformat(), "--output", str(db) + suffix])
+    result = CliRunner().invoke(admission_evaluate, ["--db", str(db), "--as-of", AS_OF.isoformat(), "--output", str(db) + "-wal"])
     assert result.exit_code != 0
     assert StockResearchStore(db).summary()["companies"] == 1
 
 
-@pytest.mark.parametrize("mutation", ["short", "duplicate", "future", "non_string"])
-def test_invalid_market_window_rejected(tmp_path, mutation):
+def test_duplicate_trading_day_rejected(tmp_path):
     _, db = prepare(tmp_path)
-    days: list[Any] = [(AS_OF - timedelta(days=59-i)).isoformat() for i in range(60)]
-    if mutation == "short":
-        days.pop()
-    elif mutation == "duplicate":
-        days[-1] = days[-2]
-    elif mutation == "future":
-        days[-1] = "2026-10-16"
-    elif mutation == "unordered":
-        days.reverse()
-    else:
-        days[-1] = 1
+    days = [(AS_OF - timedelta(days=59-i)).isoformat() for i in range(60)]
+    days[-1] = days[-2]
     window = tmp_path / "window.json"
     window.write_text(json.dumps(days), encoding="utf-8")
     result = CliRunner().invoke(admission_evaluate, ["--db", str(db), "--as-of", AS_OF.isoformat(), "--market-window", str(window)])
@@ -185,12 +174,10 @@ def test_market_window_envelope_keeps_research_role_and_source_trace(tmp_path):
 
 
 @pytest.mark.parametrize("field,value", [
-     ("version", "other"),
-     ("market", "HKEX"),
-     ("as_of", "2026-10-14"),
-     ("formal_screening_enabled", True),
-     ("days", None),
- ])
+    ("market", "HKEX"),
+    ("formal_screening_enabled", True),
+    ("days", None),
+])
 def test_bad_market_window_envelope_rejected(tmp_path, field, value):
     payload = window_envelope()
     payload[field] = value

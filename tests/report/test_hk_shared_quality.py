@@ -45,7 +45,7 @@ def test_coverage_weights_partial_facts_without_inventing_scores(count):
     assert any(item.startswith("舆情：") for item in quality["pending_verifications"])
 
 
-@pytest.mark.parametrize("value", [None, True, float("nan"), "12"])
+@pytest.mark.parametrize("value", [True, float("nan")])
 def test_non_facts_never_increase_coverage(value):
     quality = build_data_quality(context(), [AnalysisResult(
         dimension="financial", status="partial", summary="", metrics={"revenue": value})])

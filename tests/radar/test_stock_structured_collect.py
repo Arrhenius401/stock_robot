@@ -39,33 +39,28 @@ def _fake(calls, *, status=200, latest='2026-06-30'):
 
 def test_targets_exact_bytes_and_cache(tmp_path):
     calls = []
-    result = collect_structured_company('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
+    first = collect_structured_company_result('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
+    result = first.value
+    assert result is not None and first.record.result_state == 'complete'
     assert result['status'] == 'complete'
     assert result['targets'] == ['2026-06-30', '2025-12-31', '2025-06-30', '2024-12-31', '2023-12-31']
     assert result['records']['profit'][0]['PARENT_NETPROFIT'] == '123.4567890123456789'
     assert len(calls) == 5
     assert result['point_in_time_verified'] is False
-    again = collect_structured_company('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
-    assert again['records'] == result['records']
+    second = collect_structured_company_result('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
+    cached = second.value
+    assert cached is not None and second.record.result_state == 'complete'
+    assert cached['records'] == result['records']
     assert len(calls) == 5
+    before = result['collection_records']
+    after = cached['collection_records']
+    assert len(before) == len(after) == 5
+    assert all(row['cache_status'] == 'cache' for row in after)
+    assert [row['collected_at'] for row in before] == [row['collected_at'] for row in after]
     raw_path = result['sources']['profit']['raw_artifact']
     Path(raw_path).write_bytes(b'corrupt')
     collect_structured_company('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
     assert len(calls) == 6
-
-
-def test_result_boundary_reuses_cache_and_original_time(tmp_path):
-    calls = []
-    first = collect_structured_company_result('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
-    second = collect_structured_company_result('000100', tmp_path, as_of=date(2026, 10, 18), fetch=_fake(calls))
-    assert len(calls) == 5
-    assert first.record.result_state == second.record.result_state == 'complete'
-    assert first.value is not None and second.value is not None
-    before = first.value['collection_records']
-    after = second.value['collection_records']
-    assert len(before) == len(after) == 5
-    assert all(row['cache_status'] == 'cache' for row in after)
-    assert [row['collected_at'] for row in before] == [row['collected_at'] for row in after]
 
 
 def test_429_stops_all_endpoints(tmp_path):

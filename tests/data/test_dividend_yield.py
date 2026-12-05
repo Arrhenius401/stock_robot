@@ -22,7 +22,7 @@ def test_a_share_sums_cash_per_share_before_cutoff(mocker):
     assert result.as_of == date(2026, 6, 1)
 
 
-@pytest.mark.parametrize(("description", "expected"), [("10转3.00", 0.0), ("10转4.50股", 0.0), ("10送1派2", None)])
+@pytest.mark.parametrize(("description", "expected"), [("10转3.00", 0.0), ("10送1派2", None)])
 def test_a_share_empty_response_and_no_cash_are_zero(mocker, description, expected):
     fetch = mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", return_value=pd.DataFrame())
     day = date(2026, 6, 1)

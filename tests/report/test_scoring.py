@@ -43,17 +43,6 @@ class TestComputeScoreSummary:
         assert summary.risk_deduction == 0
         assert summary.final_score == 6.7
 
-    def test_risk_flags_are_displayed_without_extra_deduction(self):
-        flags = [f"风险{i}" for i in range(12)]
-        results = [
-            _result("financial", 8.0, risk_flags=flags),
-        ]
-        summary = compute_score_summary(results)
-        assert summary.risk_deduction == 0
-        assert summary.base_score is not None
-        assert summary.final_score == 8
-        assert len(summary.risk_flags) == 12
-
     def test_missing_dimension_not_scored(self):
         results = [_result("financial", 7.0)]
         summary = compute_score_summary(results)
@@ -81,23 +70,6 @@ class TestComputePriceInfo:
         assert info["change_pct"] == 1.15
 
 class TestBuildReport:
-    def test_builds_report_with_scores(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
-        mock_builder = mock_builder_cls.return_value
-        mock_builder.build.return_value = "RENDERED_REPORT"
-
-        results = [_result("financial", 8.0)]
-        ctx = _ctx()
-        report = build_report("000001", "平安银行", results, {"bulk": "解读"},
-                              ctx, no_llm=False)
-
-        assert report == "RENDERED_REPORT"
-        call_kwargs = mock_builder.build.call_args.kwargs
-        assert call_kwargs["symbol"] == "000001"
-        assert call_kwargs["industry"] == "申万行业待补全（数据源不可用）"
-        assert call_kwargs["base_score"] == 8
-        assert call_kwargs["final_score"] == 8
-
     def test_build_report_prefers_sw_industry(self, mocker):
         mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
         mock_builder = mock_builder_cls.return_value

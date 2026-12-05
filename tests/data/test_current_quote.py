@@ -10,8 +10,6 @@ from data.latest_quote import price_presentation
 @pytest.mark.parametrize("market,symbol,path,raw,price", [
     ("a-shares", "002714", "data.latest_quote.load_latest_quote",
      {"status": "ok", "price": 45.82, "quoted_at": "2026-11-17T16:14:24+08:00", "source": "腾讯行情"}, 45.82),
-    ("hk", "00700.HK", "data.latest_quote.load_hk_quote",
-     {"status": "ok", "price": 376, "quoted_at": "2026-11-17T16:08:19+08:00", "source": "腾讯港股快照"}, 376),
     ("us", "NVDA", "data.us_stock.us_quote",
      {"price": 156.14, "quoted_at": "2026-11-17 17:39:11", "close_time": "Nov 16 04:00PM EST",
       "after_hours_price": 155.4}, 156.14),

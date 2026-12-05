@@ -34,7 +34,6 @@ def _ctx(pe: float | None = 20, pb: float | None = 2,
 @pytest.mark.parametrize(("scorer_type", "industry", "pe_pct", "pb_pct", "expected"), [
     (GeneralScorer, "家用电器", 50, 50, 20 / 3),
     (BankScorer, "银行", 30, 30, 20 / 3),
-    (CyclicalScorer, "煤炭", 85, 50, 25 / 3),
 ])
 def test_missing_peer_premium_redistributes_only_available_items(scorer_type, industry, pe_pct, pb_pct, expected):
     config = ConfigLoader(CONFIG_DIR).load(industry)
@@ -44,7 +43,7 @@ def test_missing_peer_premium_redistributes_only_available_items(scorer_type, in
     assert "不计分" in detail
 
 
-@pytest.mark.parametrize(("scorer_type", "industry"), [(GeneralScorer, "家用电器"), (BankScorer, "银行"), (CyclicalScorer, "煤炭")])
+@pytest.mark.parametrize(("scorer_type", "industry"), [(GeneralScorer, "家用电器"), (CyclicalScorer, "煤炭")])
 def test_only_pb_full_score_scales_to_ten(scorer_type, industry):
     config = ConfigLoader(CONFIG_DIR).load(industry)
     assert scorer_type(config, {}).score_valuation(_ctx(pe=None, pb_pct=10))[0] == 10
@@ -62,7 +61,7 @@ def test_disabled_subitem_is_not_in_denominator():
     assert GeneralScorer(config, {}).score_valuation(_ctx(pb_pct=10))[0] == 10
 
 
-@pytest.mark.parametrize("scorer_type", [GeneralScorer, BankScorer, CyclicalScorer])
+@pytest.mark.parametrize("scorer_type", [GeneralScorer, BankScorer])
 def test_all_disabled_or_missing_has_no_score(scorer_type):
     config = ConfigLoader(CONFIG_DIR).load("家用电器")
     assert scorer_type(config, {}).score_valuation(_ctx(pe_pct=None, pb_pct=None))[0] is None

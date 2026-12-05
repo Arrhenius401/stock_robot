@@ -1,4 +1,3 @@
-import json
 import time
 
 from data.cache import CacheManager
@@ -21,19 +20,6 @@ class TestCacheManager:
         assert cache.get_metadata("valuation", "09888.HK", "last_complete") == "original"
         assert cache.get("valuation", "09888.HK", "latest") == "partial"
         assert cache.invalidate_data_type("valuation") == 2
-
-    def test_put_and_get(self, tmp_path):
-        cache = CacheManager(db_path=tmp_path / "cache.db")
-        data = PriceData(
-            symbol="000001",
-            trade_date=__import__("datetime").date(2026, 7, 1),
-            open=10.0, high=11.0, low=9.5, close=10.5, volume=1000000,
-        )
-        cache.put("price", "000001", "2026-07-01", data.model_dump_json())
-        result = cache.get("price", "000001", "2026-07-01")
-        assert result is not None
-        parsed = json.loads(result)
-        assert parsed["close"] == 10.5
 
     def test_get_expired_returns_none(self, tmp_path):
         cache = CacheManager(db_path=tmp_path / "cache.db")

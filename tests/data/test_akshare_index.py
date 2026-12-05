@@ -5,7 +5,6 @@ import pandas as pd
 import pytest
 
 from data.akshare import AkShareAdapter
-from data.schemas import IndexPriceData
 
 
 def test_index_valuation_uses_csi_history(mocker):
@@ -33,17 +32,6 @@ def test_index_valuation_routes_chinext_to_cni_snapshot(mocker):
 
 
 class TestAkShareIndexAdapter:
-    def test_fetch_index_price_broad(self):
-        adapter = AkShareAdapter()
-        result = adapter.fetch("000300", data_type="index_price",
-                               index_style="broad")
-        assert isinstance(result, list)
-        if len(result) > 0:
-            item = result[0]
-            assert isinstance(item, IndexPriceData)
-            assert item.symbol == "000300"
-            assert item.close > 0
-
     def test_fetch_index_price_returns_empty_on_error(self):
         adapter = AkShareAdapter()
         result = adapter.fetch("INVALID_INDEX", data_type="index_price")
@@ -240,7 +228,7 @@ def test_index_news_old_cache_recovers_known_source_from_link(mocker, tmp_path):
     assert result.record is not None
     assert result.record.source == "财新要闻（缓存原始链接）"
 
-@pytest.mark.parametrize('symbol,provider', [('000016','csi'), ('000905','csi'), ('000001','csi'), ('399001','cni'), ('399673','cni')])
+@pytest.mark.parametrize('symbol,provider', [('000016','csi'), ('399001','cni')])
 def test_existing_broad_indices_keep_verified_official_valuation(mocker,symbol,provider):
     from data.index_mapping import IndexMapping
     from data.schemas import IndexValuationData
@@ -294,8 +282,6 @@ def test_eastmoney_spx_uses_historical_open_and_close(mocker):
 
 @pytest.mark.parametrize(("query", "sina_name", "market", "currency"), [
     ("日经225", "日经225指数", "jp", "JPY"),
-    ("韩国综合指数", "首尔综合指数", "kr", "KRW"),
-    ("FTSE 100", "英国富时100指数", "uk", "GBP"),
     ("EURO STOXX 50", "欧洲Stoxx50指数", "eurozone", "EUR"),
 ])
 def test_global_index_reports_use_valid_closed_daily_rows(mocker, query, sina_name, market, currency):

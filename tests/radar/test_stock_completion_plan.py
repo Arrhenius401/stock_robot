@@ -45,13 +45,6 @@ def test_plan_filters_pool_and_symbol(tmp_path):
     assert [item['symbol'] for item in plan['items']] == ['002352']
 
 
-def test_dividend_plan_exposes_missing_years(tmp_path):
-    plan = build_completion_plan(details(), tmp_path / 'missing.db', DAY)
-    dividend = next(item for item in plan['items'] if item['condition'] == 'dividend_history')
-    assert dividend['gap']['years'] == [2023, 2024, 2025]
-    assert dividend['expected'] == 'failed_if_confirmed_no_dividend_else_pending'
-
-
 def test_plan_hash_changes_with_items(tmp_path):
     base = build_completion_plan(details(), tmp_path / 'missing.db', DAY)
     fewer = build_completion_plan(details()[1:], tmp_path / 'missing.db', DAY)

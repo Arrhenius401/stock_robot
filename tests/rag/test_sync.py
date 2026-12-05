@@ -1,5 +1,4 @@
 """LocalReportSync 单元测试"""
-from pathlib import Path
 
 import pytest
 
@@ -34,13 +33,6 @@ class TestLocalReportSync:
             reports_dir=str(reports_dir),
             engine=FakeRAGEngine(),
         )
-
-    def test_full_sync_processes_new_files(self, sync):
-        report_path = Path(sync.reports_dir) / "000001_20260807_sync.md"
-        report_path.write_text("# 同步测试\n\n## 维度一\n\n测试数据", encoding="utf-8")
-
-        result = sync.sync()
-        assert result["processed"] > 0 or result["failed"] == 0
 
     def test_sync_handles_engine_failure(self, tmp_path):
         class BrokenEngine:

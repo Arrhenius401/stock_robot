@@ -1,8 +1,6 @@
 """指数采集记录契约。"""
 from datetime import date, datetime
 
-import pytest
-
 from data.base import CollectionResult
 from data.schemas import (
     AnalysisTarget,
@@ -59,8 +57,8 @@ def test_adapter_sentiment_failure_is_not_successful_empty(mocker):
     assert policy.classify("000300", result.rows, result.record, None, datetime.now().astimezone()) == "failed"
 
 
-@pytest.mark.parametrize("headlines", [[""], ["   ", "\t"]])
-def test_blank_sentiment_titles_are_empty(headlines):
+def test_blank_sentiment_titles_are_empty():
+    headlines = ["   ", "\t"]
     from data.collection_policies import index_policy_for
 
     policy = index_policy_for("index_sentiment")

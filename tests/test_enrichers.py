@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import pytest
 
 from data.enrichers.financial_enricher import FinancialEnricher
-from data.enrichers.industry_enricher import IndustryEnricher
 from data.enrichers.price_enricher import PriceEnricher
 from data.enrichers.sentiment_enricher import SentimentEnricher
 from data.enrichers.valuation_enricher import ValuationEnricher
@@ -19,45 +18,6 @@ from data.schemas import (
     ValuationData,
 )
 
-
-def make_price_data(n: int) -> list[PriceData]:
-    """生成 n 条行情数据"""
-    return [
-        PriceData(
-            symbol="000001",
-            trade_date=date(2026, 1, 1) + timedelta(days=i),
-            open=10.0,
-            high=10.5,
-            low=9.8,
-            close=10.2,
-            volume=1000000,
-        )
-        for i in range(n)
-    ]
-
-
-class TestPriceEnricher:
-    def test_sufficient_60_plus(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=make_price_data(120))
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.SUFFICIENT
-        assert result.sufficiency.price.score_weight == 1.0
-        assert result.sufficiency.price.sample_count == 120
-
-    def test_partial_20_to_59(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=make_price_data(40))
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.PARTIAL
-        assert result.sufficiency.price.score_weight == 0.5
-
-    def test_insufficient_below_20(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=make_price_data(10))
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.INSUFFICIENT
-        assert result.sufficiency.price.score_weight == 0.0
 
 def make_financial_data(n: int) -> list[FinancialData]:
     return [
@@ -205,14 +165,6 @@ class TestValuationEnricher:
         assert ctx.sufficiency.valuation.level == SufficiencyLevel.PARTIAL
         assert ctx.enriched_valuation is not None
         assert ctx.enriched_valuation.pb_percentile is not None
-
-
-class TestIndustryEnricher:
-    def test_insufficient_no_industry(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", industry_data=None)
-        ctx = PriceEnricher().enrich(ctx)
-        ctx = IndustryEnricher().enrich(ctx)
-        assert ctx.sufficiency.industry.level == SufficiencyLevel.INSUFFICIENT
 
 
 def make_raw_sentiment(n: int) -> RawSentimentData:

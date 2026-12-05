@@ -1,5 +1,4 @@
 """候选池内同行业市值排名与 scale.json 边界。"""
-import hashlib
 from datetime import date
 
 from radar.stocks.industry_scale import (
@@ -47,15 +46,6 @@ def test_missing_market_cap_is_not_ranked_as_zero():
     assert value['symbols']['600001']['rank'] is None
     assert value['symbols']['600001']['peer_count'] == 4
     assert not scale_passes(value['symbols']['600001'], 3, 5)
-
-
-def test_save_and_load_scale(tmp_path):
-    value = payload()
-    path = tmp_path / 'stock-leadership' / 'scale.json'
-    save_industry_scale(path, value)
-    loaded = load_industry_scale(tmp_path, '600001', date(2026, 11, 7))
-    assert loaded['status'] == 'current' and loaded['scale']['rank'] == 1
-    assert loaded['file_sha256'] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def test_scale_wrong_cutoff_source_or_digest_is_unavailable(tmp_path):

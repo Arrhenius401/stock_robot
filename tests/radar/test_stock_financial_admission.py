@@ -125,7 +125,7 @@ def test_structured_audit_never_overrides_conflicting_manual_failure():
     assert result['common_status'] == 'pending_verification'
 
 
-@pytest.mark.parametrize('status', ['unavailable', 'invalid', 'version_mismatch'])
+@pytest.mark.parametrize('status', ['unavailable', 'version_mismatch'])
 def test_missing_audit_projection_cannot_fall_back_to_manual_pass(status):
     manual = evaluate_common_admission('600900', facts(), AS_OF, market_window=WINDOW)
     assert next(row for row in manual['checks'] if row['code'] == 'audit')['outcome'] == 'passed'

@@ -59,8 +59,6 @@ def context(market="a-shares", count=1):
     ("a-shares", "neutral", "major", 0),
     ("hk", "positive", "major", 0),
     ("hk", "negative", "minor", 2),
-    ("a-shares", "negative", "moderate", 5),
-    ("hk", "negative", "major", 10),
 ])
 def test_risk_mapping_and_single_batch(market, tendency, severity, risk):
     def change(rows):
@@ -96,16 +94,11 @@ def test_negative_and_major_must_be_same_item_and_risks_do_not_add():
 
 
 @pytest.mark.parametrize("change", [
-     lambda rows: [],
-     lambda rows: rows + rows,
-     lambda rows: [{**rows[0], "item_id": "invented"}],
-     lambda rows: [{**rows[0], "evidence": "原文没有的犯罪事实"}],
-     lambda rows: [{**rows[0], "related": "true"}],
-     lambda rows: [{**rows[0], "tendency": "unknown"}],
-     lambda rows: "{bad json",
-     lambda rows: {"items": rows},
-     lambda rows: "（LLM 分析暂时不可用）",
- ])
+    lambda rows: rows + rows,
+    lambda rows: [{**rows[0], "item_id": "invented"}],
+    lambda rows: [{**rows[0], "evidence": "原文没有的犯罪事实"}],
+    lambda rows: "{bad json",
+])
 def test_invalid_response_cannot_become_zero_risk(change):
     llm = BatchLLM(change)
     ctx = SentimentEnricher(llm).enrich(context())

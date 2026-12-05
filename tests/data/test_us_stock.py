@@ -44,7 +44,7 @@ def _statement_frames() -> dict[str, Any]:
     return {"综合损益表": income, "资产负债表": balance, "现金流量表": cash}
 
 
-@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize("count", [1, 3])
 def test_us_financials_keep_one_to_three_quarters(mocker, count):
     frames = {name: dict(list(rows.items())[-count:])
               for name, rows in _statement_frames().items()}

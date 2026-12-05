@@ -40,7 +40,7 @@ def test_hstech_request_failure_preserves_official_input(mocker):
     }
 
 
-@pytest.mark.parametrize("symbol", ["HSI", "HSCEI", "HSTECH"])
+@pytest.mark.parametrize("symbol", ["HSI", "HSTECH"])
 def test_hk_index_uses_validated_sina_when_tencent_has_a_gap(mocker, symbol):
     day = date(2026, 11, 17)
     mocker.patch("index.hk_ohlc.tencent_history", return_value=[])

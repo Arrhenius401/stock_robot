@@ -458,6 +458,10 @@ foreach ($file in $changedFiles) {
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "report") {
             Add-UniqueTarget $testTargets "tests/report"
             Add-UniqueTarget $testTargets "tests/api/test_app.py"
+            if ($path -eq "tests\resources\report\qq-00700-unavailable-report.md") {
+                Add-UniqueTarget $testTargets "tests/api/test_report_library_api.py"
+                Add-UniqueTarget $testTargets "tests/test_hk_live_regression.py"
+            }
         } elseif ($resourceTests -and (Test-Path -LiteralPath $resourceTests -PathType Container)) {
             Add-UniqueTarget $testTargets $resourceTests
         } else {

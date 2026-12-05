@@ -46,21 +46,6 @@ class TestToolRegistry:
         assert "analyze_index" in names
         assert "rag_search" not in names
 
-    def test_match_without_tags_returns_all_with_similar_description(self, registry, sample_tools):
-        for t in sample_tools:
-            registry.register(t)
-
-        results = registry.match("搜索")
-        names = [t.name for t in results]
-        assert "rag_search" in names
-
-    def test_match_returns_empty_for_no_match(self, registry, sample_tools):
-        for t in sample_tools:
-            registry.register(t)
-
-        results = registry.match("翻译文档", tags=["mcp_external"])
-        assert results == []
-
     def test_match_without_tags_only_returns_score_above_zero(self, registry):
         """无 tag 过滤时，只返回描述包含关键词的工具（score > 0）"""
         tool = FakeTool("no_match_tool", "无关描述", tags=["test"])

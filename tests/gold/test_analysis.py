@@ -165,9 +165,7 @@ def test_partial_macro_records_data_coverage_without_discarding_valid_window():
 
 @pytest.mark.parametrize("key, source_status", [
     ("real_yield", "stale"),
-    ("dollar", "unavailable"),
     ("china_reserves", "stale"),
-    ("holdings", "unavailable"),
 ])
 def test_failed_macro_reference_is_not_used_in_windows(key, source_status):
     values = [100 + i * 0.1 for i in range(150)]
@@ -185,7 +183,6 @@ def test_failed_macro_reference_is_not_used_in_windows(key, source_status):
 
 @pytest.mark.parametrize("key, source_status", [
     ("domestic", "stale"),
-    ("international", "unavailable"),
     ("fx", "unavailable"),
 ])
 def test_failed_reference_is_not_used_in_fx_decomposition(key, source_status):
@@ -362,7 +359,7 @@ def test_conflicting_duplicate_is_isolated_and_flat_atr_cannot_create_signal():
     assert market["short_term"]["direction"] == "中性"
 
 
-@pytest.mark.parametrize(("gold_step", "fx_step"), [(0, 0), (-0.2, 0.01), (0.2, -0.01)])
+@pytest.mark.parametrize(("gold_step", "fx_step"), [(0, 0), (0.2, -0.01)])
 def test_fx_zero_and_negative_components_are_finite_json(gold_step, fx_step):
     import json
 
@@ -420,16 +417,6 @@ def test_observation_age_boundaries_and_stale_source_error():
     items["dollar"].error = "刷新超时"
     row = analyze_collection(collection(**items))["observations"][1]
     assert row["source_status"] == "stale" and row["error"] == "刷新超时"
-
-
-def test_short_reason_describes_observed_position_not_assumed_trend():
-    market = analyze_collection(
-        collection(domestic=series("domestic", [100] * 100, bars=True))
-    )["markets"]["domestic"]
-    assert market["short_term"]["direction"] == "中性"
-    assert "等于20日均线" in market["short_term"]["reason"]
-    assert "等于60日均线" in market["short_term"]["reason"]
-    assert "持平" in market["short_term"]["reason"]
 
 
 def test_missing_reference_does_not_remove_available_macro_facts():

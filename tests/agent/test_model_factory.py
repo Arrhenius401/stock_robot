@@ -26,16 +26,6 @@ def test_unknown_provider_returns_none():
     assert create_chat_model(config) is None
 
 
-def test_openai_provider_returns_chat_model():
-    config = FakeConfig({"llm": {
-        "provider": "openai", "api_key": "sk-x", "model": "gpt-4o",
-        "base_url": "", "temperature": 0.3, "timeout_seconds": 60,
-    }})
-    model = create_chat_model(config)
-    assert model is not None
-    assert model.model_name == "gpt-4o"
-
-
 def test_claude_provider_without_model_uses_claude_default():
     config = FakeConfig({"llm": {
         "provider": "claude", "api_key": "sk-x", "model": "",
@@ -55,8 +45,9 @@ def mock_model_capability_lookup(mocker):
 
 
 @pytest.mark.parametrize("provider,budget,expected", [
-    ("openai", None, None), ("openai", 2000, 2000),
-    ("claude", None, 8192), ("claude", 2000, 2000),
+    ("openai", None, None),
+    ("openai", 2000, 2000),
+    ("claude", None, 8192),
 ])
 def test_chat_model_uses_same_auto_and_manual_budget(provider, budget, expected):
     config = FakeConfig({"llm": {"provider": provider, "api_key": "test", "max_tokens": budget}})

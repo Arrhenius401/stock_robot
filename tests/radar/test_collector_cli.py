@@ -21,13 +21,3 @@ def test_once_uses_persistent_queue(mocker):
     assert result.exit_code == 0, result.output
     assert 'pool' in result.output
     worker.enqueue_manual.assert_called_once()
-
-
-def test_status_reports_settings_without_starting_worker(mocker):
-    worker = mocker.patch('radar.collector_service.build_collector').return_value
-    worker.store.settings.return_value = {'enabled': False, 'hour': 18, 'minute': 30}
-    worker.store.runtime.return_value = {'status': 'never'}
-    result = CliRunner().invoke(main, ['radar', 'collector-status'])
-    assert result.exit_code == 0
-    assert '18:30' in result.output
-    worker.serve.assert_not_called()

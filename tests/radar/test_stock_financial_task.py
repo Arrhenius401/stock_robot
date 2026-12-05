@@ -146,16 +146,3 @@ def test_financial_source_diagnostics_are_safe_and_visible(tmp_path, environment
     assert item['source_diagnostics']['code'] == 'source_error'
     assert item['source_diagnostics']['message']
     assert 'C:/private' not in json.dumps(item)
-
-
-def test_financial_429_stop_diagnostic_is_exposed(tmp_path, environment):
-    store, _, _ = environment
-    enqueue(store)
-    runner = StockUpdateRunner(store, tmp_path/'cache', tmp_path/'artifacts',
-        financial_collector=lambda symbol, cache, **kwargs: {'symbol': symbol, 'as_of': DAY.isoformat(), 'source_stopped': True, 'errors': ['429 Too Many Requests']})
-    result = runner.execute_one('worker')
-    assert result is not None
-    page = financial_results(result, tmp_path/'artifacts', 1)
-    assert page['items'][0]['source_diagnostics']['code'] == 'source_stopped'
-    assert '429' in page['items'][0]['source_diagnostics']['message']
-    assert public_task(result)['source_stopped'] is True

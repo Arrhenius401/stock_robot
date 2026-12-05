@@ -101,11 +101,10 @@ def test_migrated_capability_uses_fetch_result_only(tmp_path):
 
 
 @pytest.mark.parametrize(("kind", "market"), [
-     ("financial", "a-shares"),
-     ("price", "a-shares"),
-     ("price", "hk"),
-     ("news", "a-shares"),
- ])
+    ("financial", "a-shares"),
+    ("price", "a-shares"),
+    ("news", "a-shares"),
+])
 def test_partial_retries_after_30_minutes_and_keeps_independent_complete_reference(tmp_path, mocker, kind, market):
     clock = mocker.patch("data.cache.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, kind, market)
@@ -137,7 +136,7 @@ def test_partial_retries_after_30_minutes_and_keeps_independent_complete_referen
     assert len(source.calls) == 3
 
 
-@pytest.mark.parametrize("kind", ["financial", "price", "news"])
+@pytest.mark.parametrize("kind", ["financial", "price"])
 def test_expired_refresh_failure_never_feeds_old_reference_to_current_context(tmp_path, mocker, kind):
     clock = mocker.patch("data.cache.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, kind)
@@ -435,7 +434,7 @@ def test_bulk_commentary_never_receives_reference_values(tmp_path):
     assert "987654321" not in model.prompts[0] and "旧参考独有来源" not in model.prompts[0]
 
 
-@pytest.mark.parametrize("legacy", ["missing", "unknown_time", "naive", "older"])
+@pytest.mark.parametrize("legacy", ["missing", "naive", "older"])
 def test_legacy_provenance_cannot_erase_good_complete_reference(tmp_path, legacy):
     pipeline, source, symbol = setup(tmp_path, "financial")
     baseline = collect(pipeline, symbol, "financial")

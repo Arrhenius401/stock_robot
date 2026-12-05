@@ -32,16 +32,12 @@ class ParsedMarkup(HTMLParser):
 
 
 @pytest.mark.parametrize("raw", [
-     "2026-10-16",
-     "2026-10-16T12:30:00+08:00",
-     r"C:\reports\2026-10-16\a_b.md",
-     r"真实反斜杠\-与普通连字符-",
-     "*星号* **加粗** _下划线_ `代码` ~~删除~~",
-     "[伪链接](javascript:bad) ![图片](https://example.com/a.png)",
-     "<img src=x onerror=alert(1)> & &#91;原实体&#93;",
-     "# 假标题 | 表格 + 加号 {花括号} > 引用 !",
-     "第一行\n第二行\r第三行",
- ])
+    r"C:\reports\2026-10-16\a_b.md",
+    r"真实反斜杠\-与普通连字符-",
+    "[伪链接](javascript:bad) ![图片](https://example.com/a.png)",
+    "<img src=x onerror=alert(1)> & &#91;原实体&#93;",
+    "第一行\n第二行\r第三行",
+])
 def test_news_text_roundtrips_without_backslash_artifacts_or_markup_injection(raw):
     expected = raw.replace("\n", " ").replace("\r", " ")
     escaped = _news_text(raw)

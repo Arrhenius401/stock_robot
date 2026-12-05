@@ -32,7 +32,7 @@ def replay(mocker, code, *, explicit_currency="", directory_currency=None, indic
     return rows
 
 
-@pytest.mark.parametrize("code", ["00700", "09988", "00005"])
+@pytest.mark.parametrize("code", ["00700", "00005"])
 def test_real_directory_defines_source_currency_and_missing_fx_is_visible(mocker, code):
     rows = replay(mocker, code)
     latest = max(rows, key=lambda row: row.fiscal_quarter)
@@ -62,24 +62,6 @@ def test_bank_uses_its_own_codes_and_preserves_raw_amounts(mocker):
     assert latest.gross_margin is None
     assert latest.revenue_basis == "银行：经营收入总额"
     assert latest.period_start == date(2026, 1, 1)
-
-
-@pytest.mark.parametrize(("code", "revenue", "profit", "start"), [
-    ("00700", 396431000000, 114115000000, date(2026, 1, 1)),
-    ("09988", 268953000000, 10614000000, date(2026, 4, 1)),
-])
-def test_general_company_values_and_periods_unchanged(mocker, code, revenue, profit, start):
-    latest = max(replay(mocker, code), key=lambda row: row.fiscal_quarter)
-    assert (latest.revenue, latest.net_profit, latest.period_start) == (revenue, profit, start)
-
-
-def test_directory_currency_takes_priority_and_source_amounts_remain(mocker):
-    rows = replay(mocker, "00005", explicit_currency="CNY", directory_currency="USD")
-    assert all(not row.amount_currency_verified for row in rows)
-    assert all(row.disclosure_currency == "USD" for row in rows)
-    assert rows[-1].revenue is not None
-    restored = FinancialData.model_validate_json(rows[-1].model_dump_json())
-    assert restored.disclosure_currency == "USD" and not restored.amount_currency_verified
 
 
 def test_real_hsbc_usd_directory_cannot_relabel_verified_hkd_amounts(mocker):

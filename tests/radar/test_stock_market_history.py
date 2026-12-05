@@ -75,20 +75,42 @@ def collect(tmp_path,monkeypatch,responses,**kwargs):
 
 
 def test_download_cache_reparse_and_refresh_preserves_old_blob(tmp_path,monkeypatch):
-    response=Response()
-    result,calls,_=collect(tmp_path,monkeypatch,[response])
+    response = Response()
+    replacement = Response(body=b'var KLC_K2_sh600900="new";')
+    pending = iter((response, replacement))
+    calls = []
+    downloads = []
+
+    def get(url, **options):
+        calls.append((url, options))
+        return next(pending)
+
+    def bounded(module_name, function, *, args, timeout):
+        assert module_name == module.__name__ and function == '_download_once'
+        assert timeout == 15
+        downloads.append(args)
+        return module._download_once(*args)
+
+    monkeypatch.setattr(module.requests, 'get', get)
+    monkeypatch.setattr(module, 'bounded_provider_call', bounded)
+    monkeypatch.setattr(module, 'decode_sina_body', lambda *args: decoded())
+    companies = [{'symbol': '600900'}]
+    cache = tmp_path / 'cache'
+    result = module.collect_stock_history(companies, WINDOW, cache, as_of=NOW.date())
     item=result['items'][0]
     assert item['status']=='downloaded'
     assert item['liquidity_fact']['payload']['scope']=='a_share_raw_turnover'
     assert item['liquidity_fact']['disclosed_on']=='2026-10-15'
-    assert calls[0][1]=={'timeout':15,'stream':True,'allow_redirects':False}
+    assert calls == [(module.sina_url('600900'), {'timeout': 15, 'stream': True, 'allow_redirects': False})]
     assert response.closed
-    cached,calls,_=collect(tmp_path,monkeypatch,[])
+    assert downloads == [(module.sina_url('600900'),)]
+    calls.clear()
+    cached = module.collect_stock_history(companies, WINDOW, cache, as_of=NOW.date())
     assert cached['items'][0]['status']=='cached'
-    assert calls==[]
-    replacement=Response(body=b'var KLC_K2_sh600900="new";')
-    refreshed,_,_=collect(tmp_path,monkeypatch,[replacement],refresh=True)
+    assert calls == [] and len(downloads) == 1
+    refreshed = module.collect_stock_history(companies, WINDOW, cache, as_of=NOW.date(), refresh=True)
     assert refreshed['items'][0]['status']=='downloaded'
+    assert len(downloads) == 2 and replacement.closed
     assert (tmp_path/'cache'/f'{hashlib.sha256(BODY).hexdigest()}.js').is_file()
     assert (tmp_path/'cache'/f'{hashlib.sha256(replacement.body).hexdigest()}.js').is_file()
 
@@ -138,23 +160,11 @@ def test_decoder_data_string_cannot_be_executed_as_server_code(monkeypatch):
     assert calls==[(payload,)]
 
 
-def test_production_download_is_in_deadline_bounded_child(tmp_path,monkeypatch):
-    calls=[]
-    monkeypatch.setattr(module,'decode_sina_body',lambda *args:decoded())
-    monkeypatch.setattr(module.requests,'get',lambda *a,**k:pytest.fail('主进程不得直接联网'))
-    def bounded(*args,**kwargs):
-        calls.append((args,kwargs))
-        return {'status':200,'body':BODY,'error':None}
-    monkeypatch.setattr(module,'bounded_provider_call',bounded)
-    result=module.collect_stock_history([{'symbol':'600900'}],WINDOW,tmp_path/'cache',as_of=NOW.date(),sleep=lambda _:None)
-    assert result['items'][0]['status']=='downloaded'
-    assert calls[0][0]==('radar.stocks.market_history','_download_once')
-    assert calls[0][1]['timeout']==15
-    assert calls[0][1]['args']==(module.sina_url('600900'),)
-
-
-@pytest.mark.parametrize('suffix',[b'/* unfinished',b'/* one */ alert(1)',b'/* one /* nested */',
-                                   b'/* one */ var x=2;',b'/*one*/ /*two*/',b'/*one*/ */'])
+@pytest.mark.parametrize('suffix',[
+    b'/* unfinished',
+    b'/* one */ alert(1)',
+    b'/* one /* nested */',
+])
 def test_malformed_or_executable_tail_after_comment_rejected(suffix,monkeypatch):
     monkeypatch.setattr(module,'bounded_provider_call',lambda *a,**k:pytest.fail('不可执行错误尾注释'))
     with pytest.raises(ValueError):

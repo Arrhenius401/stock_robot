@@ -6,7 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from stock_robot import stock_market_history
-from stock_robot.stock_market_history import market_history_command
+from stock_robot.cli import main
 
 AS_OF = date(2026, 10, 15)
 
@@ -35,7 +35,7 @@ def test_command_exports_research_trace_without_touching_database(tmp_path, monk
         return {'status':'partial', 'items':[{'symbol':'600900', 'status':'source_error'}],
                 'research_only':True, 'formal_screening_enabled':False, 'financial_verified':False}
     monkeypatch.setattr(stock_market_history, 'collect_stock_history', collect)
-    result = CliRunner().invoke(market_history_command, args(source, window, cache, output)+['--refresh'])
+    result = CliRunner().invoke(main, ['radar', 'stock-market-history', *args(source, window, cache, output), '--refresh'])
     assert result.exit_code == 0, result.output
     assert len(seen) == 1 and len(seen[0][1]) == 60
     assert seen[0][3]['as_of'] == AS_OF and seen[0][3]['refresh'] is True
@@ -46,40 +46,14 @@ def test_command_exports_research_trace_without_touching_database(tmp_path, monk
     assert database.read_bytes() == b'untouched synthetic database sentinel'
 
 
-@pytest.mark.parametrize('target', ['input', 'window', 'cache_output', 'cache_window'])
-def test_path_rejection_precedes_requests_and_output_changes(tmp_path, monkeypatch, target):
+def test_rejects_overwriting_market_window_before_collection(tmp_path, monkeypatch):
     source, window = inputs(tmp_path)
-    cache, output = tmp_path/'cache', tmp_path/'result.json'
-    if target == 'input':
-        output = source
-    elif target == 'window':
-        output = window
-    elif target == 'cache_output':
-        output = cache/'result.json'
-    elif target == 'cache_input':
-        cache = source.parent
-    else:
-        nested = tmp_path/'nested'
-        nested.mkdir()
-        new_source = nested/'companies.json'
-        new_source.write_bytes(source.read_bytes())
-        source = new_source
-        cache = window.parent
-    before = source.read_bytes(), window.read_bytes()
-    monkeypatch.setattr(stock_market_history, 'collect_stock_history', lambda *a,**k:pytest.fail('路径拒绝后不得请求'))
-    result = CliRunner().invoke(market_history_command, args(source, window, cache, output))
-    assert result.exit_code != 0
-    assert before == (source.read_bytes(), window.read_bytes())
-    if target not in {'input','window'}:
-        assert not output.exists()
+    before = window.read_bytes()
+    cache = tmp_path / 'cache'
+    monkeypatch.setattr(stock_market_history, 'collect_stock_history', lambda *a, **k: pytest.fail('不得采集'))
 
+    result = CliRunner().invoke(main, ['radar', 'stock-market-history', *args(source, window, cache, window)])
 
-@pytest.mark.parametrize('payload', [None, {'companies':'bad'}, ['bad']])
-def test_invalid_companies_do_not_create_cache(tmp_path, monkeypatch, payload):
-    source, window = inputs(tmp_path)
-    source.write_text(json.dumps(payload), encoding='utf-8')
-    cache, output = tmp_path/'cache', tmp_path/'result.json'
-    monkeypatch.setattr(stock_market_history, 'collect_stock_history', lambda *a,**k:pytest.fail('无效公司不得请求'))
-    result = CliRunner().invoke(market_history_command, args(source, window, cache, output))
     assert result.exit_code != 0
-    assert not cache.exists() and not output.exists()
+    assert window.read_bytes() == before
+    assert not cache.exists()

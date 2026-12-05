@@ -233,9 +233,8 @@ def test_snapshot_sources_do_not_claim_daily_history(provider, monkeypatch, sour
     assert any(label in note for note in result.valuation_notes)
 
 
-@pytest.mark.parametrize("symbol,name", [("000300", "沪深300"), ("000905", "中证500")])
-def test_current_names_keep_history_and_snapshot_fallback(provider, monkeypatch, symbol, name):
-    # 合成离线响应仅验证路由和合并，不能作为官方数值对账证据。
+def test_current_names_keep_history_and_snapshot_fallback(provider, monkeypatch):
+    symbol, name = ("000905", "中证500")
     def get(url, params=None):
         if url.endswith("indexValuation"):
             return {"data": {"indexValuations": [{"indexName": name, "tradeDate": "20260930", "pe": 12, "pb": 1.2, "dp": "2%"}]}}

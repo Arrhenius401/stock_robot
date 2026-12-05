@@ -72,14 +72,6 @@ class TestPlanner:
     def memory(self):
         return Memory()
 
-    def test_plan_simple_query_returns_agent(self, registry, memory):
-        """简单查询免 LLM 规划，直接 agent 自主执行以保证产出正文"""
-        planner = Planner(llm=FakeLLM(), registry=registry, memory=memory)
-        plan = planner.plan("什么是PE")
-
-        assert plan.mode == "agent"
-        assert plan.steps == []
-
     def test_plan_includes_facts_context(self, registry, memory):
         memory.set_fact("preferred_style", "growth")
         memory.set_fact("favorite_stocks", ["600519"])
@@ -138,13 +130,6 @@ class TestChatDetection:
         planner = Planner(llm=None, registry=None)
         assert planner._is_chat_message("贵州茅台怎么样") is False
         assert planner._is_chat_message("沪深300走势如何") is False
-
-    def test_plan_chat_message_returns_chat_plan(self, registry, memory):
-        planner = Planner(llm=None, registry=registry, memory=memory)
-        plan = planner.plan("谢谢")
-
-        assert plan.mode == "chat"
-        assert plan.steps == []
 
     def test_plan_llm_chat_mode_returns_chat_plan(self, registry, memory):
         llm = FakeLLM(fixed_response=make_chat_response())

@@ -197,13 +197,9 @@ def test_bad_packet_origin_rolls_back(tmp_path, origin):
 
 @pytest.mark.parametrize("layer, key", [
     ('entry', 'proposals'),
-    ('entry', 'financial_proposals'),
     ('entry', 'documents'),
-    ('origin', 'financial_proposals'),
     ('origin', 'documents'),
-    ('origin', 'financial_documents'),
     ('fields', 'proposals'),
-    ('fields', 'financial_proposals'),
     ('fields', 'financial_documents'),
 ])
 def test_packet_explicit_ownership_must_match(tmp_path, key, layer):

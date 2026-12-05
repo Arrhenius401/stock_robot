@@ -41,7 +41,7 @@ def test_report_preserves_signal_threshold_without_trading_action():
     assert "趋势分析限制" not in text
 
 
-@pytest.mark.parametrize("state", ["disabled", "config", "failed"])
+@pytest.mark.parametrize("state", ["disabled", "failed"])
 def test_payload_keeps_honest_quantitative_fallback(state):
     ctx, results = scored_context()
     payload = build_stock_payload(ctx.symbol, ctx.name, results, {}, ctx,

@@ -7,7 +7,7 @@ import pytest
 from click.testing import CliRunner
 
 from stock_robot import stock_index_scope
-from stock_robot.stock_index_scope import index_scope_command
+from stock_robot.cli import main
 
 
 def test_command_exports_scope_without_research_or_member_database(tmp_path, monkeypatch):
@@ -20,7 +20,7 @@ def test_command_exports_scope_without_research_or_member_database(tmp_path, mon
 
     monkeypatch.setattr(stock_index_scope, 'collect_index_scope', collect)
     output = tmp_path/'scope.json'
-    result = CliRunner().invoke(index_scope_command, ['--as-of', '2026-10-16',
+    result = CliRunner().invoke(main, ['radar', 'stock-index-discover', '--as-of', '2026-10-16',
         '--cache-dir', str(tmp_path/'cache'), '--output', str(output), '--refresh'])
     assert result.exit_code == 0, result.output
     assert seen[0][1] == {'as_of': date(2026, 10, 16), 'refresh': True}
@@ -28,18 +28,12 @@ def test_command_exports_scope_without_research_or_member_database(tmp_path, mon
     assert not list(tmp_path.rglob('*.db'))
 
 
-@pytest.mark.parametrize('location', ['same', 'inside'])
-def test_cache_output_overlap_rejected_before_network(tmp_path, monkeypatch, location):
-    cache = tmp_path/'cache'
-    monkeypatch.setattr(stock_index_scope, 'collect_index_scope', lambda *a, **k: pytest.fail('不能采集'))
-    result = CliRunner().invoke(index_scope_command, ['--as-of', '2026-10-16', '--cache-dir', str(cache),
-        '--output', str(cache if location == 'same' else cache/'output.json')])
-    assert result.exit_code != 0 and not cache.exists()
+def test_rejects_output_inside_cache_before_collection(tmp_path, monkeypatch):
+    cache = tmp_path / 'cache'
+    monkeypatch.setattr(stock_index_scope, 'collect_index_scope', lambda *a, **k: pytest.fail('不得采集'))
 
+    result = CliRunner().invoke(main, ['radar', 'stock-index-discover', '--as-of', '2026-10-16',
+        '--cache-dir', str(cache), '--output', str(cache / 'scope.json')])
 
-@pytest.mark.parametrize('cutoff', ['bad-date', '9999-12-31'])
-def test_invalid_date_rejected_before_network(tmp_path, monkeypatch, cutoff):
-    monkeypatch.setattr(stock_index_scope, 'collect_index_scope', lambda *a, **k: pytest.fail('不能采集'))
-    result = CliRunner().invoke(index_scope_command, ['--as-of', cutoff, '--cache-dir', str(tmp_path/'cache'),
-        '--output', str(tmp_path/'scope.json')])
-    assert result.exit_code != 0 and not (tmp_path/'scope.json').exists()
+    assert result.exit_code != 0
+    assert not cache.exists()

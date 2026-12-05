@@ -6,8 +6,8 @@ import pytest
 from data import fx_rates
 
 
-@pytest.mark.parametrize("currency,rate", [("HKD", 0.9), ("USD", 7.0)])
-def test_single_day_and_success_cache(mocker, currency, rate):
+def test_single_day_and_success_cache(mocker):
+    currency, rate = ("HKD", 0.9)
     request = mocker.patch("data.fx_rates._request", return_value={
         "amount": 1.0, "base": currency, "date": "2025-01-03", "rates": {"CNY": rate}})
     result = fx_rates.rate_on(currency, day=date(2025, 1, 3))

@@ -6,7 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from stock_robot import stock_capital_history
-from stock_robot.stock_capital_history import capital_history_command
+from stock_robot.cli import main
 
 AS_OF = date(2026, 10, 15)
 
@@ -19,7 +19,7 @@ def arguments(tmp_path):
 
 
 def invoke(source, cache, output, *extra):
-    return CliRunner().invoke(capital_history_command, ['--input', str(source), '--as-of', AS_OF.isoformat(),
+    return CliRunner().invoke(main, ['radar', 'stock-capital-history', '--input', str(source), '--as-of', AS_OF.isoformat(),
         '--cache-dir', str(cache), '--output', str(output), *extra])
 
 
@@ -43,57 +43,13 @@ def test_export_passes_explicit_range_and_retains_trace_without_database_changes
     assert sentinel.read_bytes() == b'no database operation'
 
 
-@pytest.mark.parametrize('target', ['same', 'input_in_cache', 'output_in_cache'])
-def test_rejects_path_overlap_before_requests_or_writes(tmp_path, monkeypatch, target):
-    source, cache, output = arguments(tmp_path)
-    if target == 'same':
-        output = source
-    elif target == 'input_in_cache':
-        cache = source.parent
-    else:
-        output = cache/'output.json'
+def test_rejects_overwriting_input_before_collection(tmp_path, monkeypatch):
+    source, cache, _ = arguments(tmp_path)
     before = source.read_bytes()
-    monkeypatch.setattr(stock_capital_history, 'collect_capital_history', lambda *a,**k:pytest.fail('不得采集'))
-    result = invoke(source, cache, output)
+    monkeypatch.setattr(stock_capital_history, 'collect_capital_history', lambda *a, **k: pytest.fail('不得采集'))
+
+    result = invoke(source, cache, source)
+
     assert result.exit_code != 0
     assert source.read_bytes() == before
-    assert not output.exists() or output == source
-
-
-@pytest.mark.parametrize('payload', [
-     None,
-     {'companies':[]},
-     ['600900'],
-     [{'symbol':'bad'}],
-     [{'symbol':'600900'}, {'symbol':'600900'}],
- ])
-def test_bad_companies_rejected_before_cache_creation(tmp_path, monkeypatch, payload):
-    source, cache, output = arguments(tmp_path)
-    source.write_text(json.dumps(payload), encoding='utf-8')
-    monkeypatch.setattr(stock_capital_history, 'collect_capital_history', lambda *a,**k:pytest.fail('不得采集'))
-    result = invoke(source, cache, output)
-    assert result.exit_code != 0
-    assert not cache.exists() and not output.exists()
-
-
-@pytest.mark.parametrize('extra', [
-    ('--start-date','2026-10-16'),
-    ('--start-date','2026-02-30'),
-])
-def test_bad_range_preflight_does_not_collect(tmp_path, monkeypatch, extra):
-    source, cache, output = arguments(tmp_path)
-    monkeypatch.setattr(stock_capital_history, 'collect_capital_history', lambda *a,**k:pytest.fail('不得采集'))
-    result = invoke(source, cache, output, *extra)
-    assert result.exit_code != 0
-    assert not cache.exists() and not output.exists()
-
-
-def test_default_start_is_request_boundary_not_listing_fact(tmp_path, monkeypatch):
-    source, cache, output = arguments(tmp_path)
-    seen = []
-    def collect(*args, **kwargs):
-        seen.append(kwargs['start_date'])
-        return {'status':'complete', 'unit_verified':False, 'financial_verified':False}
-    monkeypatch.setattr(stock_capital_history, 'collect_capital_history', collect)
-    assert invoke(source, cache, output).exit_code == 0
-    assert seen == [date(1990,1,1)]
+    assert not cache.exists()

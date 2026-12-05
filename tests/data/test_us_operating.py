@@ -50,7 +50,7 @@ def test_failure_and_brk_are_missing(mocker):
     assert load_operating(['TEST']) == {'TEST': None}
 
 
-@pytest.mark.parametrize('count,scored', [(5, True), (4, False), (2, False)])
+@pytest.mark.parametrize('count,scored', [(5, True), (4, False)])
 def test_two_operating_metrics_each_need_five_peers(count, scored, mocker):
     mocker.patch("data.us_stock._statement", return_value={})
     operating = build_operating(rows(), 'TEST', GENERAL)

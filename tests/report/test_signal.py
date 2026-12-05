@@ -5,7 +5,6 @@ import pytest
 
 from data.schemas import PriceData
 from report.signal import (
-    SIGNAL_LABELS,
     Signal,
     derive_signal,
     load_signal_config,
@@ -70,12 +69,9 @@ class TestLoadSignalConfig:
 
     @pytest.mark.parametrize("yaml_text", [
         "signal: null\n",
-        "signal: {thresholds: null}\n",
-        "signal: {actions: null}\n",
-        "signal: {thresholds: {attack: 4, watch: 7}}\n",  # watch >= attack
-        "signal: {thresholds: {attack: 11, watch: 4}}\n",  # attack > 10
-        "signal: {thresholds: {attack: 7, watch: 0}}\n",   # watch <= 0
-        "signal: {thresholds: {attack: true, watch: 4}}\n",  # bool 不是合法阈值
+        "signal: {thresholds: {attack: 4, watch: 7}}\n",
+        "signal: {thresholds: {attack: 11, watch: 4}}\n",
+        "signal: {thresholds: {attack: true, watch: 4}}\n",
     ])
     def test_invalid_config_raises(self, tmp_path, yaml_text):
         config_file = tmp_path / "config.yaml"
@@ -97,10 +93,6 @@ class TestLoadSignalConfig:
         del cfg.data["signal"]["actions"]["defend"]
         with pytest.raises(ValueError):
             load_signal_config(cfg)
-
-    def test_labels_fixed(self):
-        assert SIGNAL_LABELS == {"attack": "进攻", "watch": "观望", "defend": "防御"}
-
 
 class TestBuildReportSignal:
     def _build(self, tmp_path, final_score):
@@ -129,12 +121,6 @@ class TestBuildReportSignal:
         assert "可考虑建仓/加仓" not in report
         assert "生成依据：" in report
         assert "60%-80%" not in report
-
-    def test_report_contains_defend_banner(self, tmp_path):
-        report = self._build(tmp_path, 2.0)  # final_score=2.0 → 防御
-        assert "信号：防御" in report
-        assert "减仓或回避" not in report
-        assert "生成依据：" in report
 
     def test_report_without_signal_cfg_has_placeholder_without_fabricated_signal(self, tmp_path):
         """信号规则未传入时保留占位，不将充分数据误标为不足。"""

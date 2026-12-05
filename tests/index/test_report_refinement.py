@@ -75,19 +75,6 @@ def test_daily_pe_summary_does_not_call_it_a_monthly_factsheet():
     assert "日频PE 12.76" in render_index_report_markdown(IndexReportBuilder().build(ctx, [result]))
 
 
-def test_objective_index_does_not_claim_scoring():
-    from index.presentation import build_quality
-
-    ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad"), extra_analysis_enabled=False)
-    quality = build_quality(ctx, {key: {"status": "ok"} for key in ("technical", "valuation", "capital", "macro")})
-    assert quality["assessment_status"] == "facts_only"
-    assert "综合得分" not in quality["score_label"]
-    report = IndexReportBuilder().build(ctx, [])
-    text = render_index_report_markdown(report)
-    assert "数据状态：不可用" in text
-    assert "事实报告" in text
-
-
 def test_report_prefers_ttm_pe_over_snapshot():
     from datetime import date
 

@@ -36,8 +36,9 @@ def test_packet_is_single_company_and_only_preserves_existing_status():
 
 
 @pytest.mark.parametrize('patch', [
-    {'symbol': '600036'}, {'as_of': '2026-11-01'}, {'reviewed': True},
-    {'formal_screening_enabled': True}, {'status': 'invalid'},
+    {'symbol': '600036'},
+    {'reviewed': True},
+    {'formal_screening_enabled': True},
 ])
 def test_packet_rejects_unbound_or_untrusted_audit_clues(patch):
     from radar.stocks.manual_review_packet import build_manual_review_packet

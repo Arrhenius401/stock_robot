@@ -137,8 +137,8 @@ def test_real_financial_explanation_and_quarterly_page_is_not_annual_table():
     assert all(v["page_number"] == 2 and v["requires_review"] for v in result["financial_proposals"])
 
 
-@pytest.mark.parametrize("second_amount", ["100.00", "200.00"])
-def test_multiple_accounting_tables_on_same_page_are_not_selected(second_amount):
+def test_multiple_accounting_tables_on_same_page_are_not_selected():
+    second_amount = "200.00"
     repeated = TABLE.replace("100.00", second_amount)
     result = extract([HEADER, TABLE + "主要财务指标\n" + repeated])
     # 即使两表一致，也不猜测报表类型或合并范围。

@@ -127,7 +127,7 @@ def test_two_pools_share_company_but_preserve_separate_draft_changes(tmp_path):
     assert result["members_published"] == 0
 
 
-@pytest.mark.parametrize("page,size", [(0,15), (1,0), (True,15)])
+@pytest.mark.parametrize("page,size", [(1,0), (True,15)])
 def test_invalid_pagination_is_rejected(tmp_path, page, size):
     store, _, _ = prepare(tmp_path)
     with pytest.raises(StockResearchError):

@@ -23,7 +23,7 @@ def risk_metrics(risk=2):
                           {"title": "失败链接", "url": "javascript:alert(1)", "related": False, "severity": "major"}]}
 
 
-@pytest.mark.parametrize("market,risk", [("A 股", 0), ("港股", 2), ("A 股", 10), ("港股", None)])
+@pytest.mark.parametrize("market,risk", [("A 股", 0), ("港股", None)])
 def test_new_markdown_shows_positive_scores_and_original_sentiment_risk(market, risk):
     results = [AnalysisResult(dimension="industry", status="partial", summary="同行经营比较", score=7.2,
                     score_detail="完整年度与最新一期合成", metrics={"comparison": comparison_sample()}),

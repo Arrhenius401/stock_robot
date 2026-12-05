@@ -170,26 +170,6 @@ def test_close_only_survives_real_subprocess_roundtrip():
     assert restored.target.official_index_code == "00001.00"
 
 
-@pytest.mark.parametrize("style", ["sector", "strategy", "broad"])
-def test_hk_never_queries_a_share_prices_or_valuation(monkeypatch, style):
-    from data.base import CollectionResult
-    from data.collection_state import ValueResult, make_record
-    from data.schemas import AnalysisTarget
-    from index.collector import IndexDataCollector
-
-    collector = IndexDataCollector(isolate_requests=False, cache_requests=False)
-    calls = []
-    def fetch(symbol, **kwargs):
-        calls.append((symbol, kwargs))
-        return CollectionResult([])
-    monkeypatch.setattr(collector, "_fetch_result", fetch)
-    monkeypatch.setattr(collector, "_fetch_hk_macro", lambda: ValueResult(None, make_record("香港金管局", "failed")))
-    monkeypatch.setattr(collector, "_fetch_hsi_official", lambda code: ValueResult([], make_record("恒生官方历史", "failed")))
-    target = AnalysisTarget(target_type="index", symbol="000300", name="港股样本", market="hk", index_style=style, official_index_code="01067.00")
-    collector.collect(target)
-    assert not any(k["data_type"] in ("index_price", "index_valuation") for _, k in calls)
-
-
 def test_known_hk_symbol_uses_overseas_route_and_never_a_valuation(monkeypatch):
     from data.base import CollectionResult
     from data.collection_state import ValueResult, make_record

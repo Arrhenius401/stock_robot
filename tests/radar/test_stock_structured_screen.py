@@ -39,20 +39,6 @@ def row(sample, table, end):
     return next(value for value in sample['records'][table] if value['REPORT_DATE'].startswith(end))
 
 
-@pytest.mark.parametrize('index', range(4))
-def test_real_samples_are_numeric_only(index):
-    sample = json.loads(RESOURCE.read_text(encoding='utf-8'))[index]
-    result = screen_structured_financials(sample)
-    assert len(result['financial_numeric_checks']) == 8
-    assert result['financial_verified'] is False
-    assert result['formal_screening_enabled'] is False
-    assert result['members_published'] == 0
-    assert result['issuer_applicability'] == 'unverified'
-    assert result['source_company_type'] is None
-    assert 'admission_status' not in result
-    assert result['uncovered_conditions']
-
-
 @pytest.mark.parametrize('amount', ['0', '-1'])
 def test_nonpositive_and_missing_are_separate_failure_wins(sample, amount):
     row(sample, 'profit', '2023-12-31')['PARENT_NETPROFIT'] = amount

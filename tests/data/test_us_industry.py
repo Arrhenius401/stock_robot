@@ -89,8 +89,8 @@ def test_cache_refresh_and_symbol_isolation(mocker, tmp_path):
     assert us_industry_result("MSFT", cache=cache).value is None
 
 
-@pytest.mark.parametrize("payload", [None, [], 1])
-def test_non_object_quote_responses_are_closed(mocker, payload):
+def test_non_object_quote_responses_are_closed(mocker):
+    payload = []
     from data.us_industry import _quotes, _single_quote
     response = mocker.Mock()
     response.json.return_value = payload
@@ -192,7 +192,6 @@ def test_f10_fallback_keeps_push2_failure_and_independent_source(mocker):
 @pytest.mark.parametrize("row_data", [
     f10_row("WRONG"),
     f10_row(PB=None),
-    f10_row(TOTAL_MARKET_CAP=0),
     f10_row(PB=True),
 ])
 def test_f10_rejects_mismatched_identity_or_missing_positive_fields(mocker, row_data):

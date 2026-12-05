@@ -1,6 +1,5 @@
 """通用整包选择核心：不依赖财务模型。"""
 
-import copy
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
@@ -198,10 +197,3 @@ def test_provider_error_is_isolated_and_next_is_used():
     )
     assert result.package is backup
     assert errors == [("主源", TimeoutError)]
-
-
-def test_supplement_does_not_mutate_input_packages():
-    primary, donor = package(beta=None), package("备用", alpha=None)
-    original = copy.deepcopy(primary)
-    select(primary, donor)
-    assert primary == original

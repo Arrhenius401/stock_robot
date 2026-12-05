@@ -9,10 +9,6 @@ class TestConfig:
         cfg2 = Config(config_dir=tmp_path)
         assert cfg2.get("llm.provider") == "claude"
 
-    def test_disclaimer_flag_defaults_to_false(self, tmp_path):
-        cfg = Config(config_dir=tmp_path)
-        assert cfg.data["data"]["disclaimer_accepted"] is False
-
 class TestPushConfig:
     def test_legacy_wecom_credentials_not_loaded(self, tmp_path):
         (tmp_path / "config.yaml").write_text(

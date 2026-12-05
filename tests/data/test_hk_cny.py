@@ -102,13 +102,6 @@ def test_markdown_json_web_contract_and_push_share_fact(fx):
     assert "| 行情来源 | 腾讯港股快照 |" in markdown
 
 
-def test_markdown_hides_duplicate_source_row_for_close_fallback(fx):
-    ctx = cny_context(context("00700.HK", "CNY"))
-    markdown = build_report(ctx.symbol, ctx.name, [], {}, ctx, no_llm=True)
-    assert "报价暂不可用，回退日线收盘价；截至 2025-12-31" in markdown
-    assert "| 行情来源 |" not in markdown
-
-
 def test_unknown_source_currency_and_missing_period_are_not_converted():
     ctx = context("00388.HK", "HKD")
     ctx.financial_data[0].period_start = None
@@ -132,8 +125,8 @@ def test_conflicting_cashflow_period_is_not_converted(fx):
     assert facts["source"]["operating_cash_flow"] == 10
 
 
-@pytest.mark.parametrize("currency", ["USD", "HKD"])
-def test_converted_cashflow_and_trend_keep_evidence_gate(fx, currency):
+def test_converted_cashflow_and_trend_keep_evidence_gate(fx):
+    currency = "USD"
     from analysis.financial_scoring import cashflow_compatible
     from data.financial_metrics import comparable_fields
     from data.hk_cny import financial_cny

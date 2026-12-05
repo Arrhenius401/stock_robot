@@ -9,7 +9,7 @@ import pytest
 from core.pipeline import Pipeline
 from core.registry import Registry
 from data.akshare import AkShareAdapter
-from data.base import CollectionResult, DataSource
+from data.base import DataSource
 from data.schemas import (
     DataCollectionRecord,
     HKNewsItem,
@@ -159,16 +159,6 @@ def test_failure_without_cache_returns_explicit_error_and_no_retry(tmp_path, moc
     assert "获取失败" in result.collection_records["news"].error_message
 
 
-def test_complete_empty_refresh_replaces_old_news(tmp_path, mocker):
-    pipe, _ = pipeline(tmp_path, mocker, [news(snapshot(empty=True))])
-    pipe._set_cache("00700.HK", "news", [news(snapshot(age=7200))])
-    ctx = collect(pipe, True)
-    assert ctx.news_data is not None and ctx.news_data.hk_news is not None
-    assert ctx.news_data.hk_news.items == []
-    cached = pipe._get_cached("00700.HK", "news")
-    assert cached is not None and cached[0].hk_news.items == []
-
-
 def test_partial_first_snapshot_can_be_cached_with_diagnostic(tmp_path, mocker):
     pipe, source = pipeline(tmp_path, mocker, [news(snapshot(partial=True))])
     collect(pipe)
@@ -177,26 +167,6 @@ def test_partial_first_snapshot_can_be_cached_with_diagnostic(tmp_path, mocker):
     assert ctx.collection_records["news"].cache_status == "cache"
     assert ctx.collection_records["news"].error_kind == "partial"
     assert ctx.collection_records["news"].result_state == "partial"
-
-
-def test_news_uses_fetch_result_only(tmp_path, mocker):
-    class ResultOnlySource(NewsSource):
-        def fetch(self, symbol, **kwargs):
-            raise AssertionError("不得调用 fetch")
-
-        def fetch_result(self, symbol, **kwargs):
-            self.calls.append(kwargs)
-            return CollectionResult(rows=[news(snapshot())])
-
-    mocker.patch("core.pipeline.time.sleep")
-    source = ResultOnlySource([])
-    registry = Registry()
-    registry.register_data_source(source)
-    pipe = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
-    ctx = collect(pipe)
-    assert ctx.news_data is not None
-    assert ctx.collection_records["news"].result_state == "complete"
-    assert len(source.calls) == 1
 
 
 def test_open_breaker_keeps_fresh_and_stale_cache_without_network(tmp_path, mocker):

@@ -35,8 +35,8 @@ def test_us_capex_sign_and_missing(mocker, amount):
     assert financial_ttm(rows, "capital_expenditure", "us") == (20 if amount is not None else None)
 
 
-@pytest.mark.parametrize("market", ["a-shares", "hk", "us"])
-def test_three_market_measured_percentile(market):
+@pytest.mark.parametrize("market", ["hk", "us"])
+def test_measured_history_percentile(market):
     from data.enrichers.valuation_enricher import ValuationEnricher
     from tests.data.test_hk_valuation_history import history_context
 

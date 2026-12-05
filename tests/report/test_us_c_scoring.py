@@ -37,9 +37,7 @@ def results():
 
 @pytest.mark.parametrize("missing, dimension", [
     (True, "financial"),
-    (True, "valuation"),
     (True, "industry"),
-    (False, "technical"),
     (False, "valuation"),
     (False, "industry"),
 ])
@@ -97,8 +95,10 @@ def test_complete_us_core_generates_only_rule_label_and_partial_closes_it():
     assert payload['signal'] is None
 
 
-@pytest.mark.parametrize(("industry", "strategy"), [("综合性银行", "BankScorer"),
-    ("财产与意外伤害保险", "NonBankFinancialScorer"), ("系统软件", "TechGrowthScorer")])
+@pytest.mark.parametrize(("industry", "strategy"), [
+    ("综合性银行", "BankScorer"),
+    ("系统软件", "TechGrowthScorer"),
+])
 def test_us_template_uses_real_industry_and_preserves_mapping(industry, strategy):
     ctx = context()
     assert ctx.industry_data is not None

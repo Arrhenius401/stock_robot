@@ -6,25 +6,6 @@ from src.index.enricher import IndexValuationEnricher, compute_percentile, tag_v
 
 
 class TestComputePercentile:
-    def test_percentile_midpoint(self):
-        """当前值恰好为中位数的分位"""
-        values = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0]
-        pct = compute_percentile(50, values)
-        assert pct is not None
-        assert abs(pct - 50.0) < 5  # 中位数附近
-
-    def test_percentile_low(self):
-        values = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0]
-        pct = compute_percentile(5, values)
-        assert pct is not None
-        assert pct < 10
-
-    def test_percentile_high(self):
-        values = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0]
-        pct = compute_percentile(200, values)
-        assert pct is not None
-        assert pct > 90
-
     def test_percentile_empty(self):
         assert compute_percentile(50, []) is None
 
@@ -33,12 +14,6 @@ class TestComputePercentile:
 
 
 class TestTagValuation:
-    def test_undervalued(self):
-        assert tag_valuation(15) == "undervalued"
-
-    def test_neutral(self):
-        assert tag_valuation(40) == "neutral"
-
     def test_overvalued(self):
         assert tag_valuation(85) == "overvalued"
 

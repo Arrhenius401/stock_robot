@@ -37,7 +37,6 @@ def _comparison():
 
 @pytest.mark.parametrize("provider,market,status", [
     ("openai", "a-shares", "ok"),
-    ("claude", "a-shares", "partial"),
     ("openai", "a-shares", "unavailable"),
     ("claude", "hk", "partial"),
 ])

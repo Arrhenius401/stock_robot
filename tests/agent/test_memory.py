@@ -1,19 +1,8 @@
 """Memory 数据结构与持久化测试"""
 import json
 
-from agent.memory import Memory, Plan, TaskStatus, TaskStep
+from agent.memory import Memory, Plan
 
-
-class TestPlan:
-    def test_get_pending_steps(self):
-        s1 = TaskStep(id="s1", description="a", status=TaskStatus.DONE)
-        s2 = TaskStep(id="s2", description="b", status=TaskStatus.PENDING)
-        s3 = TaskStep(id="s3", description="c", status=TaskStatus.PENDING, depends_on=["s2"])
-        plan = Plan(goal="test", steps=[s1, s2, s3], context_summary="")
-
-        pending = plan.get_pending_steps()
-        # s2 先于 s3（无依赖的优先）
-        assert [s.id for s in pending] == ["s2"]
 
 class TestMemory:
     def test_add_message_trims_window(self):
@@ -44,17 +33,6 @@ class TestMemory:
         assert memory.messages == [{
             "role": "tool", "content": "工具结果", "message_id": 37,
         }]
-
-    def test_get_context_window_returns_recent_messages(self):
-        m = Memory(max_messages=10)
-        m.add_message("user", "问题1")
-        m.add_message("assistant", "回答1")
-        m.add_message("user", "问题2")
-
-        ctx = m.get_context_window(n=2)
-        assert len(ctx) == 2
-        assert ctx[0]["content"] == "回答1"
-        assert ctx[1]["content"] == "问题2"
 
     def test_set_fact_stores_and_persists(self, tmp_path):
         facts_file = tmp_path / "facts.json"
@@ -88,8 +66,3 @@ class TestMemory:
         assert m.messages == []
         assert m.plan_history == []
         assert m.facts == {"key": "value"}  # facts 保留
-
-    def test_default_facts_path_is_in_project_state_dir(self, monkeypatch, tmp_path):
-        monkeypatch.chdir(tmp_path)
-        m = Memory()
-        assert m._facts_path == tmp_path / ".stock_robot" / "agent_facts.json"

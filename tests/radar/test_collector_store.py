@@ -108,6 +108,8 @@ def test_disabling_cancels_automatic_only(tmp_path):
 def test_real_legacy_schema_migrates_without_losing_audit(tmp_path):
     import sqlite3
 
+    from utils.config import Config
+
     database = tmp_path / "radar_collector.db"
     marker = tmp_path / "radar_collector.disabled"
     marker.write_text("disabled", encoding="utf-8")
@@ -121,9 +123,15 @@ def test_real_legacy_schema_migrates_without_losing_audit(tmp_path):
             CREATE TABLE collector_events(id INTEGER PRIMARY KEY AUTOINCREMENT,occurred_at TEXT NOT NULL,
                 universe_id TEXT,level TEXT NOT NULL,message TEXT NOT NULL);
             INSERT INTO collector_events(occurred_at,level,message) VALUES ('2026-09-01','info','旧事件');
+            CREATE TABLE collector_settings(singleton INTEGER PRIMARY KEY,
+                enabled INTEGER, hour INTEGER, minute INTEGER, revision INTEGER);
+            INSERT INTO collector_settings VALUES (1,0,19,45,7);
         """)
+    config = Config(config_dir=tmp_path)
+    assert config.get("radar.collector") == {"enabled": False, "hour": 19, "minute": 45}
     store = CollectorStore(database)
     assert store.settings()["enabled"] is False
+    assert (store.settings()["hour"], store.settings()["minute"]) == (19, 45)
     assert store.latest(("old",))[0]["run_id"] == "old-snapshot"
     assert store.recent_events()[0]["message"] == "旧事件"
     assert store.runtime()["started_at"] == "2026-09-01"

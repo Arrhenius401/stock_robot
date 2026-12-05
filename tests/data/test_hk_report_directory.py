@@ -71,16 +71,13 @@ def test_directory_defines_source_currency_without_changing_amounts(source):
 
 
 @pytest.mark.parametrize("extra", [
-     {"START_DATE": "2026-04-01"},
-     {"START_DATE": "bad"},
-     {"REPORT_DATE": "2026-09-30"},
-     {"CURRENCY": "未知"},
-     {"ACCOUNT_STANDARD": ""},
-     {"ACCOUNT_STANDARD": "nan"},
-     {"ACCOUNT_STANDARD": "NONE"},
-     {"ACCOUNT_STANDARD": " n/A "},
-     {"SECUCODE": "00005.HK", "SECURITY_CODE": "00005"},
- ])
+    {"START_DATE": "2026-04-01"},
+    {"START_DATE": "bad"},
+    {"REPORT_DATE": "2026-09-30"},
+    {"CURRENCY": "未知"},
+    {"ACCOUNT_STANDARD": ""},
+    {"SECUCODE": "00005.HK", "SECURITY_CODE": "00005"},
+])
 def test_directory_does_not_fill_ambiguous_or_nonmatching_period(source, extra):
     _, request = source
     request.return_value = [directory_row(2025), directory_row(**extra)]

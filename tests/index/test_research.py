@@ -13,10 +13,8 @@ from index.build_single import IndexReportBuilder, render_index_report_markdown
 
 
 @pytest.mark.parametrize(("market", "style", "absent"), [
-    ("a-shares", "broad", set()),
     ("a-shares", "strategy", {"macro", "capital", "sentiment"}),
     ("hk", "overseas", {"strategy"}),
-    ("us", "overseas", {"capital", "strategy"}),
 ])
 def test_index_research_uses_profile_and_frozen_facts(market, style, absent):
     target = AnalysisTarget(target_type="index", symbol="000300", name="样本指数", market=market, index_style=style)

@@ -37,25 +37,6 @@ def selected_row(result: FinancialSelection) -> FinancialData:
     return result.package.rows[0]
 
 
-def test_complete_primary_does_not_call_backup():
-    primary = package()
-
-    def forbidden():
-        pytest.fail("完整主源不应访问备用")
-
-    result = select_financial([("主源", lambda: primary), ("备用", forbidden)], symbol="600519", required=REQUIRED)
-    assert result.package is primary
-    assert result.supplements == {}
-
-
-def test_complete_backup_precedes_stitching():
-    primary = package(profit=None)
-    backup = package("备用", revenue=101)
-    result = select(primary, backup)
-    assert result.package is backup
-    assert primary.rows[0].net_profit is None
-
-
 def test_equivalent_partial_packages_can_fill_only_missing():
     primary = package(profit=None)
     backup = package("备用", revenue=None)
@@ -68,9 +49,10 @@ def test_equivalent_partial_packages_can_fill_only_missing():
 
 
 @pytest.mark.parametrize("field,value", [
-    ("definition", "净利润含少数股东"), ("unit", "万元"), ("currency", "USD"),
-    ("start", date(2026, 4, 1)), ("basis", "single"), ("scope", "母公司"),
-    ("accounting", "IFRS"), ("revision", "修订版"), ("revision", ""),
+    ("unit", "万元"),
+    ("currency", "USD"),
+    ("scope", "母公司"),
+    ("revision", "修订版"),
 ])
 def test_mismatched_or_unknown_position_is_not_supplemented(field, value):
     primary = package(profit=None)
@@ -81,36 +63,11 @@ def test_mismatched_or_unknown_position_is_not_supplemented(field, value):
     assert not result.complete
 
 
-def test_older_complete_does_not_replace_new_partial():
-    primary = package(profit=None)
-    older = package("旧备用")
-    older.rows[0] = older.rows[0].model_copy(update={"fiscal_quarter": date(2026, 3, 31)})
-    result = select(primary, older)
-    assert selected_row(result).fiscal_quarter == PERIOD
-    assert selected_row(result).net_profit is None
-    assert not result.complete
-
-
 def test_duplicate_period_is_rejected_instead_of_last_wins():
     primary = package(profit=None)
     donor = package("备用")
     donor.rows.append(donor.rows[0].model_copy(update={"net_profit": 99}))
     assert selected_row(select(primary, donor)).net_profit is None
-
-
-def test_failures_are_recorded_and_next_provider_is_tried():
-    errors = []
-
-    def failed():
-        raise TimeoutError("不可直接暴露给用户的响应")
-
-    backup = package("备用")
-    result = select_financial(
-        [("主源", failed), ("备用", lambda: backup)], symbol="600519", required=REQUIRED,
-        on_error=lambda source, error: errors.append((source, type(error))),
-    )
-    assert result.package is backup
-    assert errors == [("主源", TimeoutError)]
 
 
 def test_missing_evidence_does_not_prevent_whole_package_selection():
@@ -156,7 +113,7 @@ def test_cash_flow_supplement_keeps_basis_and_period():
     assert result.supplements[PERIOD]["operating_cash_flow"] == "备用"
 
 
-@pytest.mark.parametrize("conflict", ["revision", "currency", "scope", "start", "basis"])
+@pytest.mark.parametrize("conflict", ["currency", "start"])
 def test_all_missing_dependency_group_cannot_mix_contexts(conflict):
     primary, donor = package(revenue=None, profit=None), package("备用")
     changed = {

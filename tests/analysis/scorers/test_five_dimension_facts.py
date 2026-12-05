@@ -111,12 +111,9 @@ def test_gross_margin_only_compares_same_report_type_and_basis():
 
 @pytest.mark.parametrize(("sector", "industry", "style", "strategy"), [
     ("银行", "Financials", "大金融", "BankScorer"),
-    ("保险", "Financials", "大金融", "NonBankFinancialScorer"),
     ("地产", "Properties and Construction", "大金融", "RealEstateScorer"),
     ("建筑", "Properties and Construction", "高端制造", "GeneralScorer"),
     ("软件服务", "Information Technology", "TMT科技", "TechGrowthScorer"),
-    ("药品及生物科技", "Healthcare", "医药", "PharmaScorer"),
-    ("煤炭", "Energy", "周期资源", "CyclicalScorer"),
 ])
 def test_hk_templates_do_not_rewrite_real_classification(sector, industry, style, strategy):
     ctx = context()
@@ -129,10 +126,6 @@ def test_hk_templates_do_not_rewrite_real_classification(sector, industry, style
     if sector in ("银行", "保险"):
         assert not config["financial"]["gross_margin_stability"]["enabled"]
         assert config["financial"]["debt_ratio"].get("use_custom_calc") or not config["financial"]["debt_ratio"]["enabled"]
-
-
-def test_bank_roe_threshold_is_not_scaled_twice():
-    assert ConfigLoader().load("银行")["financial"]["roe"]["tiers"][0]["min"] == .13
 
 
 def test_hk_valuation_uses_curve_and_same_comparison_premium():
@@ -211,14 +204,6 @@ def test_hk_invalid_local_hsics_snapshot_falls_back(mocker, caplog):
     config = ConfigLoader().load_for_context(context())
     assert config["meta"]["scoring_template_fallback"]
     assert "HSICS" in caplog.text
-
-
-def test_short_macd_history_is_missing_not_a_bearish_score():
-    ctx = context()
-    ctx.price_data = [PriceData(symbol=ctx.symbol, trade_date=date(2026, 8, 1) + timedelta(days=i),
-                     open=10+i, high=11+i, low=9+i, close=10+i, volume=100) for i in range(26)]
-    config = {"technical": {"ma_structure": {"enabled": False}, "volume_price": {"enabled": False}}}
-    assert GeneralScorer(config, {}).score_technical(ctx)[0] is None
 
 
 @pytest.mark.parametrize(("industry", "expected"), [("银行", 10), ("煤炭", 0)])

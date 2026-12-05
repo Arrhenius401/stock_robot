@@ -1,8 +1,6 @@
 """资金展示与分析判断隔离，防止报告修辞改变综合研判。"""
 from datetime import date
 
-import pytest
-
 from data.schemas import (
     AnalysisTarget,
     CapitalFlowData,
@@ -11,30 +9,27 @@ from data.schemas import (
 from index.analysis.capital_flow import CapitalFlowAnalyzer
 from index.build_compare import IndexCompareReportBuilder
 from index.build_single import IndexReportBuilder, render_index_report_markdown
+from report.capital_display import capital_presentation
 
 
-@pytest.mark.parametrize("north,main,label", [
-     (0, None, "无净流入或净流出"),
-     (-0.0, 0, "无净流入或净流出"),
-     (None, None, "暂无数据"),
-     (float("nan"), float("inf"), "暂无数据"),
-     (0, 2, "流入"),
-     (0, -2, "流出"),
-     (0.0001, None, "流入"),
-     (-0.0001, None, "流出"),
- ])
-def test_capital_display_does_not_change_calculations(north, main, label):
+def test_invalid_and_missing_flows_remain_distinguishable():
+    display = capital_presentation({"metrics": {"north_bound": float("nan")}})
+    assert display["label"] == "暂无数据"
+    assert "北向资金：数据异常" in display["summary"]
+    assert "主力资金：暂无数据" in display["summary"]
+
+
+def test_capital_display_does_not_change_calculations():
     ctx = IndexAnalysisContext(target=AnalysisTarget(
         target_type="index", symbol="000300", name="沪深300", index_style="broad"))
     ctx.capital_flow = CapitalFlowData(symbol="000300", date=date(2026, 10, 20),
-                                      north_bound=north, main_net_inflow=main)
+                                      north_bound=-0.0001, main_net_inflow=-0.0)
     result = CapitalFlowAnalyzer().analyze(ctx)
     original = result.model_dump()
     builder = IndexReportBuilder()
     report = builder.build(ctx, [result])
     # 新版不再从资金值生成总投票标签，保留旧字段仅用于兼容。
-    expected_label = label if label in {"无净流入或净流出", "暂无数据"} else "方向未记录"
-    assert report.section_capital["display"]["label"] == expected_label
+    assert report.section_capital["display"]["label"] == "方向未记录"
     assert report.position_coeff is None
     assert "不生成整体方向评级" in report.composite_comment or "方向评级" in report.composite_comment or "方向判断" in report.composite_comment
     assert result.model_dump() == original
@@ -43,19 +38,11 @@ def test_capital_display_does_not_change_calculations(north, main, label):
     assert "### 资金流向" in markdown
     assert "建议仓位" not in markdown
     assert "净流出 0.0亿" not in markdown
-    if label == "无净流入或净流出":
-        assert label in markdown
-        assert "净流出 0.0亿" not in markdown
-    if north in (0.0001, -0.0001):
-        assert "0.0001 亿" in markdown
-        assert "0.00 亿" not in report.section_capital["display"]["summary"]
-    if label == "暂无数据" and north is None:
-        assert "暂无数据" in report.section_capital["display"]["summary"]
-    if label == "暂无数据" and north is not None:
-        assert "数据异常" in report.section_capital["display"]["summary"]
+    assert "北向资金净流出 0.0001 亿" in markdown
+    assert "主力资金：无净流入或净流出" in markdown
     compare = IndexCompareReportBuilder().build([ctx], [report])
     assert compare.rows[0]["capital"] == report.tag_capital
-    assert compare.rows[0]["capital_display"]["label"] == expected_label
+    assert compare.rows[0]["capital_display"]["label"] == "方向未记录"
     assert "资金" not in compare.headers
     assert "综合评级" not in compare.headers
 

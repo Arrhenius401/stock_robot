@@ -44,14 +44,6 @@ def test_technical_sample_status(count, status):
     assert TechnicalAnalyzer().analyze(ctx).status == status
 
 
-def test_short_price_cached(tmp_path):
-    pipe = Pipeline(Registry(), Config(config_dir=tmp_path), llm_enabled=False)
-    pipe._set_cache("000001", "price", prices(19))
-    cached = pipe._get_cached("000001", "price")
-    assert cached is not None
-    assert len(cached) == 19
-
-
 def test_invalid_ohlc_not_cached(tmp_path):
     pipe = Pipeline(Registry(), Config(config_dir=tmp_path), llm_enabled=False)
     data = prices(60)

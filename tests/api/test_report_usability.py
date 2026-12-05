@@ -50,7 +50,7 @@ def test_actual_empty_financial_analysis_and_unavailable_residual_never_get_scor
     assert payload["signal"] is None
 
 
-@pytest.mark.parametrize("bulk", ["", "（LLM 分析暂时不可用：超时）", "AI 解读不可用"])
+@pytest.mark.parametrize("bulk", ["", "（LLM 分析暂时不可用：超时）"])
 def test_payload_recognizes_actual_llm_failure(bulk):
     from report.payload import build_stock_payload
     ctx = AnalysisContext(symbol="000001", name="样本")

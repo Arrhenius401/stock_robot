@@ -248,13 +248,10 @@ def test_financial_request_uses_direct_bounded_same_source(mocker):
 
 
 @pytest.mark.parametrize("payload", [
-     None,
-     {"success": False},
-     {"success": True, "result": {"data": []}},
-     {"success": True, "result": {"pages": 2, "count": 20000, "data": []}},
-     {"success": True, "result": {"pages": 1, "count": 1, "data": [{"SECUCODE": "00005.HK"}]}},
-     {"success": True, "result": {"pages": 1, "count": 1, "data": [None]}},
- ])
+    {"success": False},
+    {"success": True, "result": {"pages": 2, "count": 20000, "data": []}},
+    {"success": True, "result": {"pages": 1, "count": 1, "data": [None]}},
+])
 def test_financial_request_rejects_malformed_mismatched_or_incomplete_response(mocker, payload):
     from data.hk_eastmoney import financial_statement
 

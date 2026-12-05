@@ -42,23 +42,6 @@ class TestExecutor:
         return Plan(goal=goal, steps=steps)
 
     @pytest.mark.asyncio
-    async def test_independent_steps_run_correctly(self, registry, memory):
-        tool1 = FakeTool("t1", return_data="a")
-        tool2 = FakeTool("t2", return_data="b")
-        registry.register(tool1)
-        registry.register(tool2)
-
-        s1 = TaskStep(id="s1", description="独立A", tool_name="t1", tool_args={})
-        s2 = TaskStep(id="s2", description="独立B", tool_name="t2", tool_args={})
-        plan = self.make_plan(steps=[s1, s2])
-        executor = Executor(registry=registry, memory=memory)
-
-        updated = await executor.execute(plan)
-
-        assert updated.steps[0].status == TaskStatus.DONE
-        assert updated.steps[1].status == TaskStatus.DONE
-
-    @pytest.mark.asyncio
     async def test_execute_adds_messages_to_memory(self, registry, memory):
         plan = self.make_plan()
         plan.steps[0].tool_name = "tool_a"

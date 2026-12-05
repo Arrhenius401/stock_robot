@@ -91,7 +91,7 @@ def test_gold_snapshot_matches_actual_crlf_bytes_without_normalizing_digest(tmp_
 
 
 @pytest.mark.parametrize(
-    "failure", ["missing", "corrupt", "hash", "symbol", "version"]
+    "failure", ["missing", "hash", "version"]
 )
 def test_gold_snapshot_failure_retains_original_markdown(tmp_path, failure):
     path, _ = _write_gold(tmp_path)

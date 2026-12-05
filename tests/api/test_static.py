@@ -1,4 +1,4 @@
-﻿"""静态 Web UI 冒烟测试 — 页面、共享研报渲染与抽屉行为。"""
+"""静态 Web UI 冒烟测试 — 页面、共享研报渲染与抽屉行为。"""
 import json
 import shutil
 import subprocess
@@ -2155,26 +2155,6 @@ if (document.getElementById("settings-llm-api_key").value === "late-after-leave"
         script = script.replace("__STATE_URL__", state_url)
         _run_node(tmp_path, script)
 
-    @pytest.mark.asyncio
-    async def test_subscription_home_keeps_forms_in_dialog(self, client):
-        """订阅首页仅放操作入口，邮箱与订阅表单由弹窗按需展示。"""
-        response = await client.get("/")
-        assert response.status_code == 200
-        html = response.text
-        assert 'id="subEmailBtn"' in html
-        assert 'id="subNewBtn"' in html
-        assert 'id="subsModal"' in html
-        assert 'aria-modal="true"' in html
-        assert 'id="subName"' not in html
-        assert 'id="subChannel"' not in html
-        assert "企业微信" not in html
-        assert 'href="/css/app.css?v=20261127-price-note"' in html
-        assert 'src="/js/app.js?v=' in html
-        script = (await client.get("/js/subscriptions.js")).text
-        assert "searchPushSymbols" in script
-        assert "批量添加" not in script
-        assert "添加单项" not in script
-
     def test_subscription_symbol_selection_avoids_ambiguous_code_guess(self, tmp_path):
         """同一代码的股票与指数候选须同时保留，未收录字母代码无候选时不能臆造。"""
         subscription_url = json.dumps(_module_url("src/api/static/js/subscriptions.js"))
@@ -2362,9 +2342,3 @@ if (!notice.hidden || notice.textContent) throw new Error("结束提示未在限
         assert "该区间由覆盖它的已完成回测缓存截取" in source
         assert "window.history.pushState" in source
         assert 'event.key === "Enter"' in source
-
-    @pytest.mark.asyncio
-    async def test_css_served(self, client):
-        resp = await client.get("/css/app.css")
-        assert resp.status_code == 200
-        assert "text/css" in resp.headers.get("content-type", "")

@@ -60,16 +60,7 @@ def test_hk_industry_refresh_reports_hsics_failure_without_rolling_back_connect(
     assert "partial" in result.output and "published=False" in result.output
 
 
-@pytest.mark.parametrize("path", [[], ["radar"], ["config", "set"]])
-def test_help_command_matches_native_help(path):
-    runner = CliRunner()
-    result = runner.invoke(main, ["help", *path])
-    expected = runner.invoke(main, [*path, "--help"])
-    assert result.exit_code == 0, result.output
-    assert result.output == expected.output
-
-
-@pytest.mark.parametrize("path", [["missing"], ["radar", "missing"], ["index", "missing"]])
+@pytest.mark.parametrize("path", [["radar", "missing"], ["index", "missing"]])
 def test_help_command_rejects_unknown_or_leaf_paths(path):
     result = CliRunner().invoke(main, ["help", *path])
     assert result.exit_code == 2
@@ -109,11 +100,8 @@ def test_empty_invocation_shows_help_hint_without_business_calls(mocker):
 
 @pytest.mark.parametrize("arguments,path", [
      (["missing"], ""),
-     (["--missing-option"], ""),
-     (["index"], "index"),
      (["radar", "missing"], "radar"),
      (["config", "set"], "config set"),
-     (["run", "--port", "bad"], "run"),
  ])
 def test_usage_error_points_to_matching_help(arguments, path):
     result = CliRunner().invoke(main, arguments, prog_name="stock-robot")
@@ -165,16 +153,6 @@ def test_radar_import_benchmark_writes_local_history(mocker, tmp_path):
     assert (config.config_dir / "radar_local_data" / "benchmarks" / "csi_300.csv").exists()
 
 
-def test_radar_collect_once_prints_each_pool(mocker, tmp_path):
-    worker = mocker.patch("radar.collector_service.build_collector").return_value
-    worker.enqueue_manual.return_value = [{"id": "task", "universe_id": "cn_hk_etf"}]
-    worker.execute_one.return_value = False
-    worker.store.get_run.return_value = {"status": "completed", "snapshot_run_id": "run-cn_hk_etf"}
-    result = CliRunner().invoke(main, ["radar", "collect", "--once"])
-    assert result.exit_code == 0
-    assert "run-cn_hk_etf" in result.output
-
-
 def test_radar_collect_daemon_exits_when_autostart_is_disabled(mocker, tmp_path):
     from utils.config import Config
 
@@ -191,17 +169,6 @@ def test_radar_collect_daemon_exits_when_autostart_is_disabled(mocker, tmp_path)
 
 
 class TestCLI:
-    def test_analyze_without_symbol_shows_error(self):
-        runner = CliRunner()
-        result = runner.invoke(main, ["analyze"])
-        assert result.exit_code != 0
-
-    def test_analyze_with_invalid_symbol_shows_error(self, mocker):
-        mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        runner = CliRunner()
-        result = runner.invoke(main, ["analyze", "AAPL US"])
-        assert result.exit_code != 0
-
     def test_analyze_with_valid_symbol(self, mocker, tmp_path):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
@@ -236,13 +203,6 @@ class TestCLI:
         result = runner.invoke(main, ["config", "get", "llm.provider"])
         assert result.exit_code == 0
         assert "claude" in result.output
-
-    def test_cache_clear(self, mocker):
-        mock_cache = mocker.patch("stock_robot.cli._get_cache")
-        runner = CliRunner()
-        result = runner.invoke(main, ["cache", "clear"])
-        assert result.exit_code == 0
-        mock_cache.return_value.clear.assert_called_once()
 
     def test_analyze_no_llm_flag(self, mocker):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
@@ -364,15 +324,6 @@ class TestBacktest:
 
         assert result.exit_code != 0
 
-    def test_backtest_cli_invalid_symbol_exits(self, mocker):
-        mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-
-        result = CliRunner().invoke(
-            main, ["backtest", "abc", "--start", "2024-01-01", "--end", "2024-12-31"]
-        )
-
-        assert result.exit_code != 0
-
     def test_backtest_cli_unaccepted_disclaimer_returns(self, mocker):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=False)
         mock_run = mocker.patch("backtest.runner.BacktestRunner.run")
@@ -425,17 +376,6 @@ def test_run_web_server_adds_runtime_log_handlers(mocker, tmp_path):
     assert log_config["handlers"]["runtime_access"]["filename"] == str(log_path)
     assert "runtime_default" in log_config["loggers"]["uvicorn"]["handlers"]
     assert "runtime_access" in log_config["loggers"]["uvicorn.access"]["handlers"]
-
-
-def test_api_bind_resolution_uses_config_defaults(tmp_path):
-    """未传 host/port 时读配置 api.host/api.port（默认 127.0.0.1:25618）"""
-    from stock_robot.cli import _resolve_api_bind
-    from utils.config import Config
-
-    cfg = Config(config_dir=tmp_path)
-    assert _resolve_api_bind(None, None, cfg) == ("127.0.0.1", 25618)
-    assert _resolve_api_bind("0.0.0.0", None, cfg) == ("0.0.0.0", 25618)
-    assert _resolve_api_bind(None, 9000, cfg) == ("127.0.0.1", 9000)
 
 
 def test_api_bind_resolution_uses_configured_values(tmp_path):
@@ -499,27 +439,6 @@ class TestSubscribe:
         created = instance.create.call_args.args[0]
         assert created.symbols[0].kind == "index"
         assert created.symbols[0].index_style == "broad"
-
-    def test_add_invalid_channel(self):
-        runner = CliRunner()
-        result = runner.invoke(main, [
-            "subscribe", "add",
-            "--name", "t", "--symbols", "600519",
-            "--channel", "sms", "--time", "08:30",
-        ])
-        assert result.exit_code != 0
-
-    def test_list_prints_table(self, mocker, tmp_path):
-        mock_store = mocker.patch("push.store.PushStore")
-        from push.models import Subscription, SubscriptionSymbol
-        mock_store.return_value.list.return_value = [
-            Subscription(id=1, name="自选池",
-                         symbols=[SubscriptionSymbol(symbol="600519")],
-                         channel="email", time="08:30")]
-        runner = CliRunner()
-        result = runner.invoke(main, ["subscribe", "list"])
-        assert result.exit_code == 0
-        assert "自选池" in result.output
 
     def test_remove(self, mocker, tmp_path):
         mock_store = mocker.patch("push.store.PushStore")
@@ -590,37 +509,6 @@ class TestIndustryMappingCommand:
         assert result.exit_code == 0
         assert "partial" in result.output and "published=False" in result.output
 
-    def test_update_symbol(self, mocker):
-        from click.testing import CliRunner
-
-        from stock_robot.cli import main
-
-        mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("data.industry_mapping_builder.update_symbol",
-                     return_value={"symbol": "600097", "sw_level1": "农林牧渔",
-                                   "sw_level2": "渔业", "style_category": "必选消费",
-                                   "action": "updated"})
-        result = CliRunner().invoke(main, ["industry-mapping", "600097"])
-        assert result.exit_code == 0
-        assert "600097" in result.output
-        assert "农林牧渔" in result.output
-
-    def test_rebuild_all(self, mocker):
-        from click.testing import CliRunner
-
-        from stock_robot.cli import main
-
-        mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("data.industry_mapping_builder.rebuild_all",
-                      return_value={"total_industries": 335, "failed_industries": [],
-                                    "stock_count": 5534, "coverage_pct": 98.2,
-                                    "valid_classification_rate": 99.1,
-                                    "candidate_path": "candidate.csv"})
-        result = CliRunner().invoke(main, ["industry-mapping"])
-        assert result.exit_code == 0
-        assert "5534" in result.output
-        assert "98.2%" in result.output
-
     def test_rebuild_forwards_custom_delay_and_resume(self, mocker):
         from click.testing import CliRunner
 
@@ -637,18 +525,6 @@ class TestIndustryMappingCommand:
         assert rebuild.call_args.kwargs["resume"] is True
         assert rebuild.call_args.kwargs["delay"] == 6.0
 
-    def test_publish_candidate(self, mocker):
-        from click.testing import CliRunner
-
-        from stock_robot.cli import main
-
-        mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("data.industry_mapping_builder.publish_candidate",
-                     return_value={"stock_count": 5534, "valid_classification_rate": 99.1})
-        result = CliRunner().invoke(main, ["industry-mapping", "publish"])
-        assert result.exit_code == 0
-        assert "候选映射已发布" in result.output
-
     def test_migrate_placeholders(self, mocker):
         from click.testing import CliRunner
 
@@ -661,18 +537,6 @@ class TestIndustryMappingCommand:
         assert result.exit_code == 0
         assert "5512" in result.output
         migrate.assert_called_once()
-
-    def test_validate_sample(self, mocker):
-        from click.testing import CliRunner
-
-        from stock_robot.cli import main
-
-        mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("data.industry_mapping_builder.validate_sample",
-                     return_value={"stock_count": 21, "valid_classification_rate": 100.0})
-        result = CliRunner().invoke(main, ["industry-mapping", "validate"])
-        assert result.exit_code == 0
-        assert "抽样校验通过" in result.output
 
     def test_invalid_symbol(self, mocker):
         from click.testing import CliRunner

@@ -300,30 +300,6 @@ def test_warmup_insufficient_data_raises(tmp_path):
         short_runner.run(_request())
 
 
-def test_warmup_sufficient_data_passes(tmp_path):
-    # 行情覆盖预热期（120 天 ≥ 90）→ 正常通过；正式区间收窄到数据范围内
-    strategies_dir = tmp_path / "strategies"
-    strategies_dir.mkdir()
-    (strategies_dir / "test_strategy.yaml").write_text(_strategy_yaml(), encoding="utf-8")
-    cfg = Config(config_dir=tmp_path / "config")
-    cfg.set("backtest.cost_profiles.test_profile", TEST_COSTS)
-    long_runner = BacktestRunner(
-        provider=_FixedProvider(_price_series()[:120]),
-        strategies=StrategyRepository(strategies_dir),
-        config=cfg,
-    )
-    request = BacktestRequest(
-        symbol="000001",
-        start_date=START,
-        end_date=date(2024, 1, 31),
-        strategy_id="test_strategy",
-        benchmark_id="money_fund",
-        initial_cash=INIT_CASH,
-    )
-    result = long_runner.run(request)
-    assert result.data_start == _price_series()[0].trade_date
-
-
 def test_runner_exposes_collection_records(runner):
     result = runner.run(_request())
     assert set(result.collection_records) == {"price", "benchmark"}

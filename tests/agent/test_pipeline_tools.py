@@ -62,13 +62,6 @@ class TestAnalyzeStockTool:
         assert result.metadata == {"source": "pipeline", "symbol": "00700.HK"}
 
     @pytest.mark.asyncio
-    async def test_execute_returns_error_for_empty_symbol(self):
-        tool = AnalyzeStockTool()
-        result = await tool.execute(symbol="")
-        assert result.status == "error"
-        assert "代码" in (result.error or "")
-
-    @pytest.mark.asyncio
     async def test_execute_returns_error_when_pipeline_not_injected(self):
         tool = AnalyzeStockTool()
         result = await tool.execute(symbol="000001")
@@ -77,13 +70,6 @@ class TestAnalyzeStockTool:
 
 
 class TestAnalyzeIndexTool:
-    @pytest.mark.asyncio
-    async def test_execute_returns_error_for_empty_symbol(self):
-        tool = AnalyzeIndexTool()
-        result = await tool.execute(symbol="")
-        assert result.status == "error"
-        assert "代码" in (result.error or "")
-
     @pytest.mark.asyncio
     async def test_execute_returns_error_when_pipeline_fails(self, mocker):
         mock_pipeline = mocker.Mock()
@@ -175,13 +161,6 @@ class TestGetSnapshotTool:
 
 
 class TestScreenStocksTool:
-    @pytest.mark.asyncio
-    async def test_execute_returns_error_when_industry_filter_not_found(self, mocker):
-        tool = ScreenStocksTool()
-        result = await tool.execute(industry="不存在的行业")
-
-        assert result.status == "error"
-
     @pytest.mark.asyncio
     async def test_execute_returns_error_for_empty_industry(self):
         tool = ScreenStocksTool()

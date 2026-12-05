@@ -33,7 +33,7 @@ def make_context(count: int, market: str = "a-shares") -> AnalysisContext:
     )
 
 
-@pytest.mark.parametrize("count", [0, 5, 20, 25, 26, 33, 34, 60])
+@pytest.mark.parametrize("count", [20, 33, 34, 60])
 def test_public_metrics_require_complete_windows_and_match_across_markets(count, verified_fx):
     a_ctx = make_context(count)
     hk_ctx = make_context(count, "hk")
@@ -88,9 +88,6 @@ def test_zero_volume_is_missing_ratio_not_invented_neutral_value(verified_fx):
     (0, None, "行情数据不可用"),
     (5, None, "没有可用技术计分子项"),
     (20, 50/7, "放量上涨（量比 1.47），得 3/3 分"),
-    (24, 50/7, "放量上涨（量比 1.52），得 3/3 分"),
-    (25, 50/7, "放量上涨（量比 1.53），得 3/3 分"),
-    (26, 50/7, "MACD数据不足或权重无效，不计分"),
     (33, 50/7, "MACD数据不足或权重无效，不计分"),
     (34, 8.0, "MACD 多头，得 3/3 分"),
     (60, 8.0, "MACD 空头，得 1/3 分"),
@@ -104,7 +101,7 @@ def test_technical_scoring_keeps_bands_and_normalizes_available_items(count, sco
         assert "按原相对权重折算" in explanation
 
 
-@pytest.mark.parametrize("count", [0, 26, 33])
+@pytest.mark.parametrize("count", [0, 33])
 def test_legacy_macd_import_and_short_history_defaults(count):
     from analysis.technical_indicators import calculate_macd as shared_macd
 

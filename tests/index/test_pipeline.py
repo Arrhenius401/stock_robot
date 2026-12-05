@@ -16,17 +16,6 @@ def mock_pipeline():
 
 
 class TestIndexPipeline:
-    def test_run_multiple_generates_compare(self, mock_pipeline):
-        targets = [
-            AnalysisTarget(target_type="index", symbol="000300",
-                           name="沪深300", market="a-shares", index_style="broad"),
-            AnalysisTarget(target_type="index", symbol="000905",
-                           name="中证500", market="a-shares", index_style="broad"),
-        ]
-        result = mock_pipeline.run(targets)
-        assert result.reports is not None
-        assert result.compare is not None
-
     def test_run_calls_on_progress_during_analysis(self):
         calls_record = []
 

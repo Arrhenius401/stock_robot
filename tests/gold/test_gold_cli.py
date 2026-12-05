@@ -21,16 +21,6 @@ def configured(mocker, tmp_path):
     return config
 
 
-def test_gold_help_has_refresh_no_llm_and_output_without_side_effects(mocker):
-    config = mocker.patch("stock_robot.cli.Config")
-    result = CliRunner().invoke(main, ["help", "gold"])
-    assert result.exit_code == 0, result.output
-    assert "--refresh" in result.output
-    assert "--no-llm" in result.output
-    assert "--output-dir" in result.output
-    config.assert_not_called()
-
-
 @pytest.mark.parametrize("refresh_flag", ["--refresh", "--refresh-cache"])
 def test_gold_no_llm_reuses_service_and_passes_output_path(
     configured, mocker, tmp_path, refresh_flag

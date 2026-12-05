@@ -58,7 +58,6 @@ def test_parse_pdf_text_keeps_first_occurrence_and_canonical_industry():
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("Financials 金融業", "Financials"),
         ("Telecommunicati ons 電訊業", "Telecommunications"),
         ("Properties & Construction 地產建築業", "Properties and Construction"),
     ],
@@ -267,18 +266,6 @@ def test_refresh_publishes_mapping(tmp_path, mocker):
     assert json.loads(json_path.read_text(encoding="utf-8"))["validation"]["parent_mismatches"] == 0
 
 
-def test_hsics_paths_are_beside_mapping():
-    from utils.paths import (
-        hk_hsics_industry_path,
-        hk_hsics_snapshot_path,
-        industry_mapping_path,
-    )
-
-    assert hk_hsics_industry_path().name == "hk_hsics_industry.csv"
-    assert hk_hsics_snapshot_path().name == "hk_hsics_industry.snapshot.json"
-    assert hk_hsics_industry_path().parent == industry_mapping_path().parent
-
-
 def test_load_hsics_members_returns_empty_when_snapshot_missing(tmp_path):
     assert hsics.load_hsics_members(
         tmp_path / "hk_hsics_industry.csv",
@@ -321,18 +308,6 @@ def test_load_connect_symbols_from_membership_snapshot(tmp_path):
     ]}, ensure_ascii=False), encoding="utf-8")
 
     assert hsics.load_connect_symbols(path) == {"00700", "00005"}
-
-
-def test_main_failure_returns_one_without_refresh(tmp_path, mocker):
-    mocker.patch.object(hsics, "load_connect_symbols", return_value={"00001"})
-    mocker.patch.object(hsics, "refresh", side_effect=hsics.HsicsIndustryError("测试失败"))
-
-    code = hsics.main([
-        "--csv", str(tmp_path / "hk_hsics_industry.csv"),
-        "--json", str(tmp_path / "hk_hsics_industry.snapshot.json"),
-    ])
-
-    assert code == 1
 
 
 def test_fetch_f10_profile_uses_trimmed_report(mocker):

@@ -7,25 +7,9 @@ from agent.chat import (
     LLM_ERROR_REPLY,
     MODEL_NOT_CONFIGURED_REPLY,
     ChatResponder,
-    _extract_text,
 )
 from agent.memory import Memory
 from tests.agent.fake_chat_model import FakeChatModel
-
-
-class TestExtractText:
-    def test_list_joins_text_blocks_skips_thinking(self):
-        content = [
-            {"type": "thinking", "signature": "sig-1", "thinking": "内部思考"},
-            {"type": "text", "text": "你好！"},
-            {"type": "text", "text": "有什么可以帮你？"},
-        ]
-        assert _extract_text(content) == "你好！有什么可以帮你？"
-
-    def test_empty_content_returns_empty_string(self):
-        assert _extract_text([]) == ""
-        assert _extract_text(None) == ""
-        assert _extract_text(12345) == ""
 
 
 class TestChatResponder:

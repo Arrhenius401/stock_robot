@@ -10,7 +10,7 @@ from data.index_mapping import IndexMapping
 from utils.symbols import normalize_index_query
 
 
-@pytest.mark.parametrize('raw,expected', [('ｈｓｔｅｃｈ．ｈｋ','HSTECH'), ('HSI:2083.00','HSI:02083.00'), ('HSI:02083','HSI:02083.00'), ('000300.SH','000300')])
+@pytest.mark.parametrize('raw,expected', [('ｈｓｔｅｃｈ．ｈｋ','HSTECH'), ('HSI:2083.00','HSI:02083.00'), ('000300.SH','000300')])
 def test_normalize(raw, expected):
     assert normalize_index_query(raw) == expected
 

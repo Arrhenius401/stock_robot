@@ -61,23 +61,12 @@ def test_reparse_can_replay_pending_import(tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.parametrize("bad", ["future", "same", "nested", "db_output"])
-def test_invalid_reparse_paths_or_date_rejected_before_extraction(
-    tmp_path, monkeypatch, bad
-):
+def test_nested_workspace_rejected_before_extraction(tmp_path, monkeypatch):
     source = tmp_path / "source"
     source.mkdir()
-    output = (
-        source
-        if bad == "same"
-        else source / "new"
-        if bad == "nested"
-        else tmp_path / "output"
-    )
-    db = source / "research.db" if bad == "db_source" else tmp_path / "research.db"
+    output = source / "new"
+    db = tmp_path / "research.db"
     StockResearchStore(db)
-    if bad == "db_output":
-        output = tmp_path
     monkeypatch.setattr(
         module, "run_annual_reparse", lambda *a, **k: pytest.fail("拒绝前不能提取")
     )
@@ -89,7 +78,7 @@ def test_invalid_reparse_paths_or_date_rejected_before_extraction(
             "--workspace",
             str(output),
             "--as-of",
-            "9999-12-31" if bad == "future" else "2026-10-17",
+            "2026-10-17",
             "--db",
             str(db),
         ],

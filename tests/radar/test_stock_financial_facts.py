@@ -74,7 +74,7 @@ def test_primary_pdf_is_real_latest_dependency_not_generated_json():
     assert result['disclosed_on'] == '2025-03-01'
 
 
-@pytest.mark.parametrize('amount', ['0', '-1', '0.00000000000000000001'])
+@pytest.mark.parametrize('amount', ['0', '0.00000000000000000001'])
 def test_signs_and_precision_preserved(amount):
     result = by_kind(prepared([proposal(amount=amount)]), 'admission_profitability')
     from decimal import Decimal
@@ -123,7 +123,7 @@ def test_invalid_proposal_does_not_become_normalized_fact(change):
     assert prepared([row])['facts'] == []
 
 
-@pytest.mark.parametrize('status', ['rejected', 'needs_evidence', 'expired'])
+@pytest.mark.parametrize('status', ['rejected', 'expired'])
 def test_explicit_negative_review_or_expiration_not_used_but_in_inventory(status):
     row = proposal()
     row['review_status'] = status

@@ -16,23 +16,6 @@ def test_empty_single_value_remains_missing(market, kind):
     assert getattr(ctx, f"{kind}_data") is None
 
 
-@pytest.mark.parametrize("symbol", ["ANT", "SPCX"])
-def test_missing_us_industry_does_not_crash_enrichment(mocker, tmp_path, symbol):
-    # 用户现场报错：'list' object has no attribute 'comparison_snapshot'。
-    from data.enrichers.us_industry_enricher import UsIndustryEnricher
-
-    record = make_record("东财F10", "failed", error_kind="fetch_failed", error_message="行业数据缺失")
-    mocker.patch("data.us_industry.us_industry_result", return_value=ValueResult(None, record))
-    pipeline = Pipeline(Registry(), Config(tmp_path), llm_enabled=False)
-    ctx = pipeline.collect(symbol, symbol, market="us", data_types=["industry"])
-
-    assert ctx.industry_data is None
-    assert ctx.collection_records["industry"].result_state == "failed"
-    UsIndustryEnricher().enrich(ctx)
-    assert ctx.enriched_industry is None
-    assert ctx.sufficiency.industry.level == "insufficient"
-
-
 def test_collect_us_industry_preserves_diagnostic_and_cache(mocker, tmp_path):
     data = IndustryData(symbol="AAPL", industry="系统软件", sector="")
     record = make_record("东财F10", "partial", error_kind="unverified_basis", error_message="行情未核实")

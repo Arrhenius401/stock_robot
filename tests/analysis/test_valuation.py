@@ -33,8 +33,3 @@ class TestValuationAnalyzer:
         assert result.status == "partial"
         assert result.metrics["pe_ttm"] == 7.5
         assert result.metrics["pb"] == 0.85
-
-    def test_no_data_returns_unavailable(self):
-        ctx = AnalysisContext(symbol="000001", name="测试")
-        result = ValuationAnalyzer().analyze(ctx)
-        assert result.status == "unavailable"

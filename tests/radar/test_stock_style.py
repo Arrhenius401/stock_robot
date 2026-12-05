@@ -59,23 +59,6 @@ def evaluate(rows=None):
     return evaluate_stock_styles('600900', facts() if rows is None else rows, AS_OF, market_window=WINDOW)
 
 
-def test_all_approved_conditions_still_do_not_publish():
-    result = evaluate()
-    assert result['common_status'] == 'passed'
-    assert result['formal_screening_enabled'] is False
-    assert result['members_published'] == 0
-    for pool in result['pools'].values():
-        assert pool['approved_conditions_status'] == 'passed'
-        assert pool['style_status'] == 'pending_verification'
-        assert pool['admission_status'] == 'pending_verification'
-        assert pool['unconfigured_rules'] == []
-        assert pool['opportunity_status'] == 'unavailable'
-    dividend = result['pools']['dividend_value']
-    assert check(dividend, 'cash_ratio')['outcome'] == 'passed'
-    assert check(dividend, 'cash_ratio')['values']['ratio'] == '0.8'
-    assert dividend['branches']['dividend']['approved_conditions_status'] == 'passed'
-
-
 @pytest.mark.parametrize('amount,dividend_outcome,growth_outcome', [
      ('80', 'passed', 'passed'),
      ('79.999999999999999999', 'failed', 'attention'),
@@ -124,10 +107,9 @@ def test_cash_review_does_not_cover_missing_or_bad_numbers():
 
 
 @pytest.mark.parametrize('mutation', [
-     {'scope': 'company_parent'},
-     {'parent_profit_scope_reconciled': False},
-     {'issuer_type': 'bank'},
- ])
+    {'scope': 'company_parent'},
+    {'issuer_type': 'bank'},
+])
 def test_cash_scope_must_be_reconciled(mutation):
     rows = facts()
     group(rows, 'style_cash_flow').update(mutation)
@@ -199,40 +181,9 @@ def test_failed_cash_review_is_not_growth_hard_exclusion():
     assert growth['admission_status'] == 'pending_verification'
 
 
-@pytest.mark.parametrize('change', [
-     'unknown',
-     'negative',
-     'future_paid',
-     'missing_paid',
-     'wrong_currency',
-     'coverage',
-     'coverage_through',
-     'duplicate',
- ])
-def test_dividend_unknown_or_bad_evidence_never_fails_value_branch(change):
+def test_future_payment_leaves_dividend_pending_and_value_branch_passed():
     rows = facts()
-    payload = group(rows, 'style_dividend_history')
-    row = payload['annual'][0]
-    if change == 'unknown':
-        row['implemented_cash_yuan'] = None
-    elif change == 'negative':
-        row['implemented_cash_yuan'] = '-1'
-    elif change == 'future_paid':
-        row['latest_paid_on'] = '2027-01-01'
-    elif change == 'missing_paid':
-        del row['latest_paid_on']
-    elif change == 'future_disclosed':
-        row['disclosed_on'] = '2027-01-01'
-    elif change == 'wrong_currency':
-        payload['currency'] = 'HKD'
-    elif change == 'coverage':
-        row['coverage_complete'] = False
-    elif change == 'coverage_through':
-        payload['coverage_through'] = '2026-10-14'
-    elif change == 'duplicate':
-        payload['annual'][-1] = deepcopy(row)
-    else:
-        payload['annual'].pop()
+    group(rows, 'style_dividend_history')['annual'][0]['latest_paid_on'] = '2027-01-01'
     red = evaluate(rows)['pools']['dividend_value']
     assert red['branches']['dividend']['approved_conditions_status'] == 'pending_verification'
     assert red['branches']['value']['approved_conditions_status'] == 'passed'

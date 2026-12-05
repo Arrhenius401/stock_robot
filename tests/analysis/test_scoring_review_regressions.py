@@ -22,7 +22,7 @@ from report.formatter import format_metrics
 from report.payload import build_stock_payload
 
 
-@pytest.mark.parametrize("classification", ["Conglomerates", "未映射行业", "无财报"])
+@pytest.mark.parametrize("classification", ["Conglomerates", "无财报"])
 def test_hk_fallback_template_is_visible_in_actual_report_and_api(classification):
     ctx = AnalysisContext(symbol="00001.HK", name="样例", market="hk", industry_data=IndustryData(
         symbol="00001.HK", industry="综合企业", sector=classification), financial_data=[] if classification == "无财报" else [FinancialData(

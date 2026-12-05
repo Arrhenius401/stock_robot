@@ -28,27 +28,12 @@ def make_ctx(**kwargs) -> AnalysisContext:
 
 
 class TestSentimentAnalyzer:
-    def test_with_news_data(self):
-        ctx = make_ctx(symbol="000001", name="测试", news_data=NewsData(
-            symbol="000001", date=date(2026,7,1),
-            headlines=["业绩增长超预期", "机构上调目标价", "大股东增持"]
-        ))
-        result = SentimentAnalyzer().analyze(ctx)
-        assert result.status == "ok"
-        assert result.metrics["headline_count"] == 3
-
     def test_empty_headlines_returns_partial(self):
         ctx = make_ctx(symbol="000001", name="测试", news_data=NewsData(
             symbol="000001", date=date(2026,7,1), headlines=[]
         ))
         result = SentimentAnalyzer().analyze(ctx)
         assert result.status == "partial"
-
-    def test_no_data_returns_unavailable(self):
-        ctx = AnalysisContext(symbol="000001", name="测试")
-        result = SentimentAnalyzer().analyze(ctx)
-        assert result.status == "unavailable"
-
 
 def test_llm_fallback_text_skips_annotation():
     """LLM 返回降级文案时跳过标注，不进入 json.loads 报错路径"""

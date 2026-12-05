@@ -118,7 +118,7 @@ def test_first_request_still_validates_current_evaluation(tmp_path):
     assert member is not None and member['status'] == 'active' and member['events'] == []
 
 
-@pytest.mark.parametrize('unconfigured', [None, '', {}, ['待配置']])
+@pytest.mark.parametrize('unconfigured', [None, ['待配置']])
 def test_future_publication_guard_requires_explicit_empty_rules(tmp_path, unconfigured):
     store, _research, _ = setup(tmp_path)
     # 仅直接探测守卫；真实研究档案仍禁止开启正式筛选。

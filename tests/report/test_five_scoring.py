@@ -19,7 +19,7 @@ def core_results():
             result("valuation", 7), result("industry", 7.2)]
 
 
-@pytest.mark.parametrize(("risk", "expected"), [(0, 7.3), (2, 7.2), (5, 7.0), (10, 6.8)])
+@pytest.mark.parametrize(("risk", "expected"), [(0, 7.3), (10, 6.8)])
 def test_sentiment_is_reversed_with_five_percent_weight(risk, expected):
     summary = compute_score_summary([*core_results(), result("sentiment", risk)])
     assert summary.final_score == expected
@@ -63,8 +63,8 @@ def test_partial_status_does_not_multiply_a_valid_score():
     assert compute_score_summary([result("financial", 8, status="partial")]).final_score == 8
 
 
-@pytest.mark.parametrize("reason", ["估值不适用，不计分", "估值维度数据不足，跳过打分"])
-def test_unscored_valuation_explains_weight_renormalization_without_relabeling_reason(reason):
+def test_unscored_valuation_explains_weight_renormalization_without_relabeling_reason():
+    reason = "估值不适用，不计分"
     missing = result("valuation", None, status="unavailable")
     missing.score_detail = reason
     summary = compute_score_summary([

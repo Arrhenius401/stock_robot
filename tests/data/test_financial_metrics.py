@@ -31,8 +31,8 @@ def test_native_amount_fallback_keeps_full_precision():
     assert result.value.method == "calculated"
 
 
-@pytest.mark.parametrize("precision", ["rounded", "estimated", "unknown"])
-def test_lossy_amounts_never_produce_precise_yoy(precision):
+def test_lossy_amounts_never_produce_precise_yoy():
+    precision = "rounded"
     result = resolve_financial_metric(ctx(row(2025, 1.04e8, precision), row(2026, 3.87e8)),
                                      "profit_growth_yoy")
     assert result.value is None

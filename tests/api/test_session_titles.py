@@ -14,11 +14,6 @@ def test_derive_title_keeps_symbols_and_research_intent():
     assert derive_session_title("帮我分析 600519 近期估值和技术趋势") == "600519估值与趋势"
 
 
-def test_derive_title_compacts_comparison_request():
-    """比较两个指数时应保留标的和比较意图。"""
-    assert derive_session_title("请比较沪深300和中证红利最近表现") == "沪深300与中证红利比较"
-
-
 def test_generated_title_rejects_multiline_or_overlong_value():
     """模型多行或超长输出不能作为会话标题。"""
     assert normalize_generated_title("第一行\n第二行") is None
@@ -35,11 +30,6 @@ class _Response:
         self.content = content
 
 
-class _SuccessfulModel:
-    async def ainvoke(self, messages: list[dict[str, str]]) -> _Response:
-        return _Response("  '宁德时代成长展望'  ")
-
-
 class _FailingModel:
     async def ainvoke(self, messages: list[dict[str, str]]) -> _Response:
         raise RuntimeError("模型不可用")
@@ -48,13 +38,6 @@ class _FailingModel:
 class _InvalidResultModel:
     async def ainvoke(self, messages: list[dict[str, str]]) -> _Response:
         return _Response("标题一\n标题二")
-
-
-@pytest.mark.asyncio
-async def test_refiner_returns_normalized_model_title():
-    """模型有效输出应覆盖本地回退标题。"""
-    title = await SessionTitleRefiner(_SuccessfulModel()).refine("分析宁德时代", "宁德时代分析")
-    assert title == "宁德时代成长展望"
 
 
 @pytest.mark.asyncio

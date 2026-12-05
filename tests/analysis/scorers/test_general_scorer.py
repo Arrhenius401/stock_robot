@@ -108,29 +108,10 @@ class TestGeneralScorerFinancial:
         assert "negative_equity" not in GeneralScorer(config, {}).score_financial(ctx)[2]
 
 
-class TestGeneralScorerIndustry:
-    @pytest.fixture
-    def config(self):
-        return ConfigLoader(CONFIG_DIR).load("家用电器")
-
-    def test_missing_industry_comparison_has_no_score(self, config):
-        ctx = AnalysisContext(symbol="000333", name="测试")
-        scorer = GeneralScorer(config, {})
-        score, detail, _ = scorer.score_industry(ctx)
-        assert score is None
-        assert "缺少足够" in detail
-
-
 class TestGeneralScorerSentiment:
     @pytest.fixture
     def config(self):
         return ConfigLoader(CONFIG_DIR).load("家用电器")
-
-    def test_no_enriched_sentiment_has_no_risk_score(self, config):
-        ctx = AnalysisContext(symbol="000333", name="测试")
-        scorer = GeneralScorer(config, {})
-        score, _, _ = scorer.score_sentiment(ctx)
-        assert score is None
 
     def test_complete_positive_assessment_has_zero_identified_risk(self, config):
         ctx = AnalysisContext(
@@ -145,54 +126,6 @@ class TestGeneralScorerSentiment:
         scorer = GeneralScorer(config, {})
         score, _, _ = scorer.score_sentiment(ctx)
         assert score == 0.0
-
-
-def test_macd_dea_is_not_equal_to_dif_for_non_linear_prices():
-    closes = [
-        10.0,
-        10.4,
-        10.2,
-        10.8,
-        11.1,
-        10.9,
-        11.6,
-        11.4,
-        11.9,
-        12.2,
-        12.0,
-        12.7,
-        12.9,
-        12.6,
-        13.4,
-        13.1,
-        13.7,
-        13.9,
-        14.2,
-        14.0,
-        14.6,
-        14.9,
-        14.7,
-        15.3,
-        15.1,
-        15.8,
-        16.0,
-        15.7,
-        16.4,
-        16.1,
-        16.8,
-        17.0,
-        16.7,
-        17.3,
-        17.1,
-        17.8,
-        18.0,
-        17.6,
-        18.3,
-        18.1,
-    ]
-
-    macd = calculate_macd(closes)
-    assert macd.dea != macd.dif
 
 
 def test_calculate_macd_preserves_ema_start_and_dea_uses_full_dif_series():

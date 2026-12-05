@@ -96,9 +96,28 @@ def responses():
 
 
 def test_download_cache_and_double_date_research_only(tmp_path,monkeypatch):
-    source=responses()
-    refs=list(source)
-    result,calls,waits=collect(tmp_path,monkeypatch,source)
+    refs = responses()
+    pending = iter(refs)
+    calls, waits, operations = [], [], []
+
+    def post(url, **options):
+        calls.append(options)
+        return next(pending)
+
+    def bounded(module_name, function, *, args, kwargs=None, timeout):
+        assert module_name == module.__name__
+        assert timeout == 15
+        operations.append(function)
+        if function == '_post_once':
+            return module._post_once(*args)
+        assert function == 'parse_capital_history'
+        return module.parse_capital_history(*args, **(kwargs or {}))
+
+    monkeypatch.setattr(module.requests, 'post', post)
+    monkeypatch.setattr(module, 'bounded_provider_call', bounded)
+    companies = [{'symbol': '600900'}, {'symbol': '601318'}]
+    cache = tmp_path / 'cache'
+    result = module.collect_capital_history(companies, cache, as_of=AS_OF, sleep=waits.append)
     assert [item['status'] for item in result['items']]==['downloaded','downloaded']
     assert result['status']=='complete'
     assert result['unit_verified'] is False
@@ -107,14 +126,19 @@ def test_download_cache_and_double_date_research_only(tmp_path,monkeypatch):
     assert result['point_in_time_verified'] is False
     assert all(response.closed for response in refs)
     assert waits==[1]
-    assert all(options['timeout']==15 and options['allow_redirects'] is False and options['stream'] for _url,options in calls)
-    cached,calls,_=collect(tmp_path,monkeypatch,[])
-    assert calls==[]
+    assert all(options['timeout'] == 15 and options['allow_redirects'] is False and options['stream']
+               for options in calls)
+    assert calls[0]['params'] == {'scode': '600900', 'sdate': '1990-01-01', 'edate': '2026-10-15'}
+    assert operations == ['_post_once', 'parse_capital_history'] * 2
+    assert 'Accept-Enckey' not in json.dumps(result, allow_nan=False)
+    calls.clear()
+    cached = module.collect_capital_history(companies, cache, as_of=AS_OF, sleep=lambda _: None)
+    assert calls == []
     assert all(item['status']=='cached' for item in cached['items'])
     assert cached['items'][0]['rows']==result['items'][0]['rows']
 
 
-@pytest.mark.parametrize('status',[401,403,429])
+@pytest.mark.parametrize('status',[401, 429])
 def test_permissions_and_rate_limit_stop_source_no_retries(tmp_path,monkeypatch,status):
     response=Response(status=status)
     result,calls,_=collect(tmp_path,monkeypatch,[response])
@@ -137,23 +161,6 @@ def test_refresh_failure_preserves_success_index_and_capture(tmp_path, monkeypat
     cached, calls, _ = collect(tmp_path, monkeypatch, [])
     assert calls == [] and all(item['status'] == 'cached' for item in cached['items'])
     assert [item['fetched_at'] for item in cached['items']] == [item['fetched_at'] for item in first['items']]
-
-
-def test_production_post_and_parser_each_have_total_deadline(tmp_path,monkeypatch):
-    calls=[]
-    def bounded(module_name,function,*,args,kwargs=None,timeout):
-        assert timeout==15
-        calls.append((function,args,kwargs))
-        if function=='_post_once':
-            return {'status':200,'raw':body(sample(args[0])),'error':None}
-        return module.parse_capital_history(*args,**(kwargs or {}))
-    monkeypatch.setattr(module,'bounded_provider_call',bounded)
-    monkeypatch.setattr(module.requests,'post',lambda *a,**k:pytest.fail('主进程不得直接HTTP'))
-    result=module.collect_capital_history([{'symbol':'600900'}],tmp_path/'cache',as_of=NOW.date(),sleep=lambda _:None)
-    assert result['status']=='complete'
-    assert [entry[0] for entry in calls]==['_post_once','parse_capital_history']
-    assert calls[0][1]==('600900','1990-01-01','2026-10-15')
-    assert 'Accept-Enckey' not in json.dumps(result,allow_nan=False)
 
 
 def test_declared_count_mismatch_is_partial_even_when_transport_succeeds(tmp_path, monkeypatch):
