@@ -110,6 +110,11 @@ def test_report_and_replay_record_same_resolved_model():
         FinancialAnalyzer(), TechnicalAnalyzer(), ValuationAnalyzer(),
     )]
     signal_cfg = SignalConfig()
+    with_model = assess_report_signal(ctx, results, signal_cfg)
+    summary, quality, signal = assess_report_signal(ctx, results, signal_cfg, include_model_identity=False)
+    assert (summary, signal) == (with_model[0], with_model[2])
+    assert "quant_model" in with_model[1]
+    assert quality == {key: value for key, value in with_model[1].items() if key != "quant_model"}
     report = build_stock_payload(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True, signal_cfg=signal_cfg)
     replay = replay_monthly(MonthlyReplayInput(
         symbol=ctx.symbol, benchmark="test", costs=TEST_COSTS,
