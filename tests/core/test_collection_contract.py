@@ -57,7 +57,7 @@ def test_dedicated_capabilities_and_entrypoint_ledger():
     assert not any(site.path == "src/core/pipeline.py" for site in LEGACY_FETCH_SITES)
     assert {
         ("src/core/resilient_collection.py", "ResilientCollector._collect"),
-        ("src/core/pipeline.py", "Pipeline.collect.fetch_one"),
+        ("src/core/pipeline.py", "Pipeline._collect.fetch_one"),
         ("src/core/pipeline.py", "Pipeline._collect_hk_news"),
         ("src/gold/data.py", "GoldCollector._request"),
     } <= ALLOWED_FETCH_RESULT_CALLS

@@ -8,6 +8,7 @@ import re
 import time
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextvars import copy_context
 from datetime import UTC, datetime
 from typing import Any
 
@@ -15,6 +16,8 @@ import requests
 
 from data.base import CollectionResult
 from data.cache import CacheManager
+from data.collection_runtime import current_runtime
+from data.collection_runtime import get as collection_get
 from data.collection_state import make_record
 from data.industry_mapping_builder import _HEADERS
 from data.peer_comparison_rules import finite, iso_date, normalize_financial_rows
@@ -72,6 +75,12 @@ def write_snapshot(cache: CacheManager | None, category: str, key: str,
 
 def request_with_deadline(request: Callable[[], Any], deadline: float) -> Any:
     """按总墙钟预算等待，底层慢滴流即使未触发空闲超时也不阻塞调用方。"""
+    runtime = current_runtime()
+    if runtime is not None:
+        try:
+            return runtime.call_bounded(request, deadline)
+        except TimeoutError as exc:
+            raise ComparisonFetchError("同行请求超过总采集预算，迟到结果未采用") from exc
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise ComparisonFetchError("同行采集预算已用尽")
@@ -90,7 +99,7 @@ def request_with_deadline(request: Callable[[], Any], deadline: float) -> Any:
 def _response(url: str, deadline: float, *, params: dict | None = None) -> requests.Response:
     remaining = max(0.001, deadline - time.monotonic())
     response = request_with_deadline(
-        lambda: requests.get(url, params=params, headers=_HEADERS,
+        lambda: collection_get(url, params=params, headers=_HEADERS,
                              timeout=(min(3.0, remaining / 2), min(8.0, remaining / 2))), deadline)
     response.raise_for_status()
     if time.monotonic() >= deadline:
@@ -165,7 +174,7 @@ def _parallel_batches(jobs: list, worker, deadline: float) -> tuple[list, list[s
         for _ in range(2):
             job = next(iterator, None)
             if job is not None and time.monotonic() < deadline:
-                pending[executor.submit(worker, job)] = job
+                pending[executor.submit(copy_context().run, worker, job)] = job
         while pending:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -188,7 +197,7 @@ def _parallel_batches(jobs: list, worker, deadline: float) -> tuple[list, list[s
                     errors.append("同行批量接口失败或分页不完整")
                 job = next(iterator, None)
                 if job is not None and time.monotonic() < deadline:
-                    pending[executor.submit(worker, job)] = job
+                    pending[executor.submit(copy_context().run, worker, job)] = job
         return output, list(dict.fromkeys(errors))
     finally:
         for future in pending:

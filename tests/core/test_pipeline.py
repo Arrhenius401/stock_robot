@@ -1,4 +1,6 @@
 from datetime import date
+from threading import Event, Thread
+from time import monotonic
 from unittest.mock import MagicMock
 
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from core.pipeline import Pipeline
 from core.registry import Registry
 from data.base import DataSource
+from data.collection_runtime import current_runtime
 from data.schemas import (
     AnalysisContext,
     AnalysisResult,
@@ -20,6 +23,73 @@ from data.schemas import (
 from llm.base import LLMBackend
 from tests.support import FetchResultMixin
 from utils.config import Config
+
+
+@pytest.mark.parametrize(("symbol", "market"), [("000338", "a-shares"), ("00700.HK", "hk"), ("AAPL", "us")])
+def test_profile_and_quote_overlap_independent_collection(symbol, market, monkeypatch):
+    """用事件依赖证明重叠执行，避免仅凭总时间或 Mock 次数判断。"""
+    profile_started, collect_started, quote_started, enrich_started = (Event() for _ in range(4))
+    pipeline = Pipeline(Registry(), llm_enabled=False)
+    pipeline._extra_analysis_enabled = True
+
+    def profile(*args, **kwargs):
+        profile_started.set()
+        assert collect_started.wait(2)
+        return {"status": "ok", "main_business": "样本"}
+
+    def collect(*args, **kwargs):
+        collect_started.set()
+        assert profile_started.wait(2)
+        return AnalysisContext(symbol=symbol, name="样本", market=market)
+
+    def quote(*args, **kwargs):
+        quote_started.set()
+        assert enrich_started.wait(2)
+        return {"status": "unavailable", "symbol": symbol}
+
+    def enrich(self, ctx, **kwargs):
+        enrich_started.set()
+        assert quote_started.wait(2)
+        return ctx
+
+    monkeypatch.setattr("data.business_profile.load_business_profile", profile)
+    monkeypatch.setattr(pipeline, "collect", collect)
+    monkeypatch.setattr("data.current_quote.collect_current_quote", quote)
+    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", enrich)
+    monkeypatch.setattr("data.enrichers.us_industry_enricher.UsIndustryEnricher.enrich", enrich)
+    monkeypatch.setattr("data.hk_cny.cny_context", lambda ctx: ctx)
+    _, _, ctx = pipeline.run(symbol, "样本", market=market)
+    assert ctx.business_profile["main_business"] == "样本"
+    assert ctx.current_quote["symbol"] == symbol
+
+
+def test_default_pipeline_does_not_wait_for_expired_background_request(monkeypatch):
+    release, returned = Event(), Event()
+    pipeline = Pipeline(Registry(), llm_enabled=False)
+    errors = []
+
+    def collect(*args, **kwargs):
+        runtime = current_runtime()
+        assert runtime is not None
+        return runtime.call_bounded(lambda: release.wait(3), monotonic() + .04)
+
+    def invoke():
+        try:
+            pipeline.collect("000338", "样本")
+        except TimeoutError:
+            errors.append("timeout")
+        finally:
+            returned.set()
+
+    monkeypatch.setattr(pipeline, "_collect", collect)
+    caller = Thread(target=invoke)
+    caller.start()
+    try:
+        assert returned.wait(1), "入口退出不能重新等待迟到请求"
+        assert errors == ["timeout"]
+    finally:
+        release.set()
+        caller.join(3)
 
 
 @pytest.fixture(autouse=True)

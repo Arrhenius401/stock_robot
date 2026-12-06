@@ -326,18 +326,23 @@ def _initial_core_factory(core: Any):
     return build
 
 
-def _maintenance_lifespan(maintenance: Any):
+def _maintenance_lifespan(maintenance: Any, runtime: Any = None):
     """只对显式注入的维护任务启停后台线程；测试与模块级 app 不启动清理。"""
-    if maintenance is None:
+    if maintenance is None and runtime is None:
         return None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        maintenance.start()
+        if maintenance is not None:
+            maintenance.start()
         try:
             yield
         finally:
-            await asyncio.to_thread(maintenance.stop)
+            if maintenance is not None:
+                await asyncio.to_thread(maintenance.stop)
+            close = getattr(runtime, "close", None)
+            if callable(close):
+                await asyncio.to_thread(close)
 
     return lifespan
 
@@ -367,7 +372,7 @@ def create_app(
 
     app = FastAPI(title=f"{APP_NAME} API", version=VERSION,
                   description="AI 驱动的股票分析研报助手 HTTP API",
-                  lifespan=_maintenance_lifespan(maintenance))
+                  lifespan=_maintenance_lifespan(maintenance, runtime))
 
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
                        allow_headers=["*"])

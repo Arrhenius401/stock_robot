@@ -27,7 +27,7 @@ def test_profile_cache_and_refresh_failure(tmp_path, monkeypatch):
         calls.append(kwargs)
         return SimpleNamespace(text=PAGE, raise_for_status=lambda: None)
 
-    monkeypatch.setattr("data.business_profile.requests.get", get)
+    monkeypatch.setattr("data.business_profile.collection_get", get)
     cache = CacheManager(tmp_path / "cache.db")
     first = load_business_profile(cache, "000338")
     assert load_business_profile(cache, "000338") == first
@@ -36,7 +36,7 @@ def test_profile_cache_and_refresh_failure(tmp_path, monkeypatch):
     def fail(*args, **kwargs):
         raise TimeoutError("接口超时")
 
-    monkeypatch.setattr("data.business_profile.requests.get", fail)
+    monkeypatch.setattr("data.business_profile.collection_get", fail)
     assert load_business_profile(cache, "000338", refresh=True)["status"] == "unavailable"
 
 
@@ -71,7 +71,7 @@ def test_f10_missing_and_overlong_are_unavailable(tmp_path, monkeypatch):
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {
             "success": True, "result": {"data": [row]}})
 
-    monkeypatch.setattr("data.business_profile.requests.get", get)
+    monkeypatch.setattr("data.business_profile.collection_get", get)
     assert load_business_profile(cache, "AAPL", "us")["status"] == "unavailable"
     row["ORG_PROFILE"] = "公司" * 1001
     assert load_business_profile(cache, "AAPL", "us", refresh=True)["status"] == "unavailable"

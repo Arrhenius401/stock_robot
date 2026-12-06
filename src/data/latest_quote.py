@@ -6,8 +6,7 @@ from datetime import datetime, timedelta
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-import requests
-
+from data.collection_runtime import get as collection_get
 from data.peer_comparison_fetch import request_with_deadline
 from utils.numbers import is_finite_number, is_positive_finite
 
@@ -93,7 +92,7 @@ def load_latest_quote(symbol: str, *, daily_end: str | None = None,
         request_deadline = min(deadline, time.monotonic() + 4)
         timeout = min(4, remaining)
         try:
-            response = request_with_deadline(lambda quote_url=url, quote_timeout=timeout: requests.get(
+            response = request_with_deadline(lambda quote_url=url, quote_timeout=timeout: collection_get(
                 quote_url, timeout=quote_timeout, headers={"Referer": "https://finance.sina.com.cn",
                     "User-Agent": "Mozilla/5.0"}), request_deadline)
             response.raise_for_status()

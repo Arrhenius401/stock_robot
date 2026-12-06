@@ -89,6 +89,7 @@ def build_agent_core(
     from core.pipeline import Pipeline
     from core.registry import Registry
     from data.akshare import AkShareAdapter
+    from data.collection_runtime import CollectionRuntime
     from data.hk_hsics_peers import HKIndustryAdapter
     from index.pipeline import IndexPipeline
     from utils.config import Config
@@ -110,7 +111,7 @@ def build_agent_core(
     if llm_enabled is None:
         llm_enabled = config.get("llm.enabled", True)
     pipeline = Pipeline(registry=reg, config=config,
-                        llm_enabled=llm_enabled and llm is not None)
+                        llm_enabled=llm_enabled and llm is not None, runtime=CollectionRuntime())
     index_pipeline = IndexPipeline(registry=reg, config=config, llm=llm, llm_enabled=llm_enabled)
 
     registry = ToolRegistry()

@@ -16,6 +16,14 @@ from core.registry import Registry
 from data.base import CollectionResult, DataSource
 from data.cache import CacheManager
 from data.collection_policies import dedicated_policy_for
+from data.collection_runtime import (
+    CollectionRuntime,
+    cache_hit,
+    current_runtime,
+    source_request,
+    stage,
+    timed,
+)
 from data.collection_state import make_record, record_consistent, with_result_state
 from data.hk_news import HK_TZ
 from data.schemas import (
@@ -98,7 +106,8 @@ HK_VALUATION_DEGRADED_TTL = 1800
 
 class Pipeline:
     def __init__(self, registry: Registry, config: Config | None = None,
-                 llm_enabled: bool | None = None):
+                 llm_enabled: bool | None = None, runtime: CollectionRuntime | None = None):
+        self._runtime = runtime
         self._registry = registry
         self._config = config or Config()
         from analysis.mode import extra_analysis_enabled
@@ -137,7 +146,23 @@ class Pipeline:
                         f"数据源 {source.__class__.__name__} 未实现统一取数入口 fetch_result"
                     )
 
+    def close(self) -> None:
+        if self._runtime is not None:
+            self._runtime.close(wait=False)
+
     def collect(self, symbol: str, name: str, market: str = "a-shares",
+                refresh_cache: bool = False, data_types: list[str] | None = None,
+                on_progress: ProgressCallback = None) -> AnalysisContext:
+        if current_runtime() is None:
+            if self._runtime is not None:
+                with self._runtime.scope():
+                    return self.collect(symbol, name, market, refresh_cache, data_types, on_progress)
+            with CollectionRuntime() as runtime, runtime.scope():
+                return self.collect(symbol, name, market, refresh_cache, data_types, on_progress)
+        with stage("collect"):
+            return self._collect(symbol, name, market, refresh_cache, data_types, on_progress)
+
+    def _collect(self, symbol: str, name: str, market: str = "a-shares",
                 refresh_cache: bool = False, data_types: list[str] | None = None,
                 on_progress: ProgressCallback = None) -> AnalysisContext:
         ctx = AnalysisContext(symbol=symbol, name=name, market=market)
@@ -160,11 +185,9 @@ class Pipeline:
 
         types_to_fetch = data_types or DATA_TYPES
         total = len(types_to_fetch)
-        completed = 0
 
-        def fetch_one(data_type: str, stagger_index: int):
-            # 递增错峰：第 n 个线程延迟 n*0.15s，减轻上游瞬时压力
-            time.sleep(stagger_index * 0.15)
+        @timed("collect_task")
+        def fetch_one(data_type: str):
             from core.resilient_collection import Kind, supports
 
             if market == "us" and data_type == "industry":
@@ -229,6 +252,7 @@ class Pipeline:
                         record = with_result_state(
                             record, policy.classify(symbol, cached, None, None, datetime.now(HK_TZ))
                         )
+                    cache_hit()
                     return data_type, cached, record.model_copy(update={"cache_status": "cache"})
             breaker_open = self._breaker.is_open(symbol, data_type)
             if breaker_open and data_type != "industry":
@@ -258,7 +282,8 @@ class Pipeline:
                                 refresh_cache=refresh_cache,
                                 comparison_cache_only=breaker_open,
                             )
-                        collection = source.fetch_result(symbol, **fetch_kwargs)
+                        with source_request("adapter:" + source.__class__.__name__):
+                            collection = source.fetch_result(symbol, **fetch_kwargs)
                         if not isinstance(collection, CollectionResult):
                             return data_type, None, make_record(
                                 source.__class__.__name__, "failed", error_kind="contract_error",
@@ -374,28 +399,22 @@ class Pipeline:
                 return data_type, stale_cached, stale_record
             return data_type, None, failure_record
 
-        stagger_counter = 0
-        with ThreadPoolExecutor(max_workers=5) as executor:
-            futures = {}
-            for dt in types_to_fetch:
-                futures[executor.submit(fetch_one, dt, stagger_counter)] = dt
-                stagger_counter += 1
-            for future in as_completed(futures):
-                collected = future.result()
-                data_type, result, record = collected[:3]
-                if len(collected) == 4 and collected[3] is not None:
-                    ctx.reference_data[data_type] = collected[3]
-                ctx.collection_records[data_type] = record
-                if result is not None:
-                    self._assign_to_context(ctx, data_type, result)
-                    if (data_type == "industry" and not ctx.sw_industry and result
-                            and getattr(result[0], "resolved_sw_level1", "")):
-                        ctx.sw_industry = result[0].resolved_sw_level1
-                        ctx.sw_industry_level2 = result[0].resolved_sw_level2
-                completed += 1
-                if on_progress:
-                    on_progress("collect", completed, total,
-                               DATA_TYPE_LABELS.get(data_type) or data_type)
+        runtime = current_runtime()
+        assert runtime is not None
+        for completed, collected in enumerate(runtime.map_completed(fetch_one, types_to_fetch, max_inflight=5), 1):
+            data_type, result, record = collected[:3]
+            if len(collected) == 4 and collected[3] is not None:
+                ctx.reference_data[data_type] = collected[3]
+            ctx.collection_records[data_type] = record
+            if result is not None:
+                self._assign_to_context(ctx, data_type, result)
+                if (data_type == "industry" and not ctx.sw_industry and result
+                        and getattr(result[0], "resolved_sw_level1", "")):
+                    ctx.sw_industry = result[0].resolved_sw_level1
+                    ctx.sw_industry_level2 = result[0].resolved_sw_level2
+            if on_progress:
+                on_progress("collect", completed, total,
+                           DATA_TYPE_LABELS.get(data_type) or data_type)
 
         return ctx
 
@@ -480,20 +499,38 @@ class Pipeline:
             dimension: str | None = None, refresh_cache: bool = False,
             on_progress: ProgressCallback = None
             ) -> tuple[list[AnalysisResult], dict[str, str], AnalysisContext]:
+        if self._runtime is not None:
+            with self._runtime.scope():
+                return self._run(symbol, name, market, dimension, refresh_cache, on_progress)
+        with CollectionRuntime() as runtime, runtime.scope():
+            return self._run(symbol, name, market, dimension, refresh_cache, on_progress)
+
+    def _run(self, symbol: str, name: str, market: str = "a-shares",
+            dimension: str | None = None, refresh_cache: bool = False,
+            on_progress: ProgressCallback = None
+            ) -> tuple[list[AnalysisResult], dict[str, str], AnalysisContext]:
         data_types = None
         analysis_modules = self._registry.get_analysis_modules()
         if dimension:
             data_types = DIMENSION_DATA_MAP.get(dimension, DATA_TYPES)
             analysis_modules = [m for m in analysis_modules if m.dimension == dimension]
 
+        runtime = current_runtime()
+        assert runtime is not None
+        profile_future = None
+        if self._extra_analysis_enabled:
+            from data.business_profile import load_business_profile
+            profile_future = runtime.submit(load_business_profile, self._cache, symbol, market, refresh=refresh_cache)
         ctx = self.collect(symbol, name, market, refresh_cache=refresh_cache,
                            data_types=data_types, on_progress=on_progress)
         ctx.extra_analysis_enabled = self._extra_analysis_enabled
         if self._extra_analysis_enabled:
-            from data.business_profile import load_business_profile
-
             ctx.commentary_version = 2
-            ctx.business_profile = load_business_profile(self._cache, symbol, market, refresh=refresh_cache)
+        from data.current_quote import collect_current_quote
+
+        daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
+                         if p.symbol == symbol), default=None)
+        quote_future = runtime.submit(collect_current_quote, market, symbol, daily_end=daily_end)
 
         # 充实步骤（collect 之后 analyze 之前）
         from data.enricher import ContextEnricher
@@ -514,7 +551,8 @@ class Pipeline:
         enricher.register(HKIndustryEnricher())
 
         # 主要维度完成确定性充实后再决定是否允许舆情模型调用。
-        ctx = enricher.enrich(ctx)
+        with stage("enrich"):
+            ctx = enricher.enrich(ctx)
         from data.peer_comparison import PeerComparisonService
 
         if on_progress and ctx.industry_data is not None and getattr(ctx.industry_data, "comparison_ready", False):
@@ -522,10 +560,12 @@ class Pipeline:
         if market == "us":
             from data.enrichers.us_industry_enricher import UsIndustryEnricher
 
-            ctx = UsIndustryEnricher().enrich(ctx)
+            with stage("peer_enrich"):
+                ctx = UsIndustryEnricher().enrich(ctx)
         else:
             try:
-                ctx = PeerComparisonService(self._cache).enrich(ctx, refresh=refresh_cache)
+                with stage("peer_enrich"):
+                    ctx = PeerComparisonService(self._cache).enrich(ctx, refresh=refresh_cache)
             except Exception as error:  # noqa: BLE001 — 同行采集隔离，不能阻断其他报告维度
                 from data.schemas import DimensionSufficiency
 
@@ -539,7 +579,8 @@ class Pipeline:
             from data.financial_scoring_facts import FinancialScoringFactsService
 
             try:
-                ctx = FinancialScoringFactsService(self._cache).enrich(ctx, refresh=refresh_cache)
+                with stage("financial_facts"):
+                    ctx = FinancialScoringFactsService(self._cache).enrich(ctx, refresh=refresh_cache)
             except Exception as error:  # noqa: BLE001 — 年度补取边界失败只跳过缺失子项
                 logger.warning("年度财务评分依据获取失败 %s: %s", symbol, type(error).__name__)
                 ctx.financial_scoring_facts = {"annual_roe": {"value": None, "reason": "年度依据获取失败"}}
@@ -570,7 +611,8 @@ class Pipeline:
         sentiment_stage = ContextEnricher()
         sentiment_stage.register(sentiment_enricher)
         if self._extra_analysis_enabled and market != "us":
-            ctx = sentiment_stage.enrich(ctx)
+            with stage("sentiment"):
+                ctx = sentiment_stage.enrich(ctx)
 
         # 加载按真实市场分类匹配的计分配置
         from analysis.stock_model import load_stock_scoring_config
@@ -585,11 +627,11 @@ class Pipeline:
 
             daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
                              if p.symbol == symbol), default=None)
-            ctx.current_quote = collect_current_quote(ctx.market, symbol, daily_end=daily_end)
+            ctx.current_quote = quote_future.result()
             ctx = cny_context(ctx)
         total = len(analysis_modules)
         completed = 0
-        with ThreadPoolExecutor(max_workers=5) as executor:
+        with stage("analyze"), ThreadPoolExecutor(max_workers=5) as executor:
             future_map = {
                 executor.submit(m.analyze, ctx, industry_config): m
                 for m in analysis_modules
@@ -613,20 +655,24 @@ class Pipeline:
 
             daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
                              if p.symbol == symbol), default=None)
-            ctx.current_quote = collect_current_quote(ctx.market, symbol, daily_end=daily_end)
+            ctx.current_quote = quote_future.result()
+        if profile_future is not None:
+            ctx.business_profile = profile_future.result()
         commentary = {}
         if not self._extra_analysis_enabled:
             from analysis.mode import objective_results
 
             results = objective_results(results)
         if self._llm_enabled:
-            commentary = self._generate_commentary(
-                symbol, name, results, ctx.sw_industry, ctx.style_category,
-                on_progress=on_progress, context=ctx
-            )
+            with stage("llm"):
+                commentary = self._generate_commentary(
+                    symbol, name, results, ctx.sw_industry, ctx.style_category,
+                    on_progress=on_progress, context=ctx
+                )
 
         return results, commentary, ctx
 
+    @timed("commentary")
     def _generate_commentary(self, symbol: str, name: str,
                              results: list[AnalysisResult],
                              sw_industry: str = "",

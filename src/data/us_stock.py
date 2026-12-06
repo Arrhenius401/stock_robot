@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from data.collection_runtime import get as collection_get
+from data.collection_runtime import memoized
 from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ, search_news
 from data.schemas import (
@@ -183,7 +185,7 @@ def us_quote(ticker: str) -> dict[str, Any]:
     只读公开快照，不把盘后价当作收盘价；调用方决定使用哪些字段。
     """
     ticker = normalize_us_code(ticker)
-    response = requests.get(
+    response = collection_get(
         SINA_QUOTE_URL.format(ticker=ticker.lower()), headers=SINA_HEADERS, timeout=10,
     )
     response.raise_for_status()
@@ -357,7 +359,7 @@ def us_history(ticker: str, start: date | None = None, end: date | None = None,
 
 def _balance_statement(ticker: str) -> dict[str, dict[str, Any]]:
     code = _code(ticker)
-    response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+    response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": "RPT_USF10_FN_BALANCE", "columns": "ALL", "source": "SECURITIES", "client": "PC",
         "filter": f'(SECURITY_CODE="{code}")', "pageSize": 500, "pageNumber": 1,
         "sortColumns": "REPORT_DATE", "sortTypes": "-1",
@@ -400,6 +402,11 @@ def _balance_statement(ticker: str) -> dict[str, dict[str, Any]]:
 
 
 def _statement(ticker: str, statement: str) -> dict[str, dict[str, Any]]:
+    return memoized(("us-statement-v1", _code(ticker), statement, "all-single-quarter"),
+                    lambda: _load_statement(ticker, statement))
+
+
+def _load_statement(ticker: str, statement: str) -> dict[str, dict[str, Any]]:
     if statement == "资产负债表":
         return _balance_statement(ticker)
     import akshare as ak
@@ -455,7 +462,7 @@ def _statement_metadata(ticker: str, statement: str, start: str) -> dict[str, di
               "现金流量表": "RPT_USSK_FN_CASHFLOW"}[statement]
     code = _code(ticker)
     try:
-        response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+        response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
             "reportName": report, "columns": "ALL", "source": "SECURITIES", "client": "PC",
             "filter": f"(SECURITY_CODE=\"{code}\")(REPORT_DATE>='{start}')",
             "pageSize": 500, "pageNumber": 1, "sortColumns": "REPORT_DATE", "sortTypes": "-1",
@@ -710,7 +717,7 @@ def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = Fa
 
 
 def _baidu_metric(ticker: str, metric: str, chart_select: str = "近一年") -> dict[date, float]:
-    response = requests.get(BAIDU_URL, params={
+    response = collection_get(BAIDU_URL, params={
         "openapi": "1", "dspName": "iphone", "tn": "tangram", "client": "app",
         "query": metric, "code": ticker, "word": "", "resource_id": "51171",
         "market": "us", "tag": metric, "chart_select": chart_select,
@@ -755,7 +762,7 @@ def _baidu_metric(ticker: str, metric: str, chart_select: str = "近一年") -> 
 
 def _tencent_pb(ticker: str) -> tuple[float | None, date | None]:
     """腾讯字段 51 仅作为 PB 第二快照，校验代码与源日期。"""
-    response = requests.get(f"https://qt.gtimg.cn/q=us{ticker}", timeout=10)
+    response = collection_get(f"https://qt.gtimg.cn/q=us{ticker}", timeout=10)
     response.raise_for_status()
     matched = re.search(r'v_us([^=]+)="([^"]*)"', response.content.decode("gbk", errors="replace"))
     if matched is None or matched[1].upper() != ticker.upper():

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from data.collection_runtime import timed
 from utils.numbers import is_positive_finite
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ def _us_close_time(value: str, now: datetime) -> datetime:
     return stamp
 
 
+@timed("current_quote")
 def collect_current_quote(market: str, symbol: str, *, daily_end: str | None = None,
                           now: datetime | None = None) -> dict[str, Any]:
     """每次新分析均查询快照；失败只影响当前价格，不改日线及评分。"""

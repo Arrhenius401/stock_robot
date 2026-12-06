@@ -51,7 +51,7 @@ LEGACY_FETCH_SITES: tuple[FetchSite, ...] = (
 ALLOWED_FETCH_RESULT_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("src/backtest/data.py", "HistoricalPriceProvider.fetch_stock_result"),
     ("src/core/resilient_collection.py", "ResilientCollector._collect"),
-    ("src/core/pipeline.py", "Pipeline.collect.fetch_one"),
+    ("src/core/pipeline.py", "Pipeline._collect.fetch_one"),
     ("src/core/pipeline.py", "Pipeline._collect_hk_news"),
     ("src/gold/data.py", "GoldCollector._request"),
     ("src/index/collector.py", "IndexDataCollector._fetch_result"),

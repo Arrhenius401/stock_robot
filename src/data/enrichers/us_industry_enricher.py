@@ -1,9 +1,11 @@
 """美股同分类、市值分层的 TTM 比较；未证实营收不派生净利率。"""
 import logging
 import statistics
+import time
 from datetime import date
 from typing import Any
 
+from data.collection_runtime import CollectionRuntime, current_runtime
 from data.enricher import DataEnricher
 from data.schemas import (
     AnalysisContext,
@@ -145,26 +147,45 @@ class UsIndustryEnricher(DataEnricher):
         # 仅为最终选中的目标和同行补权益，单家失败隔离。
         from data.us_stock import _statement
 
-        roes = {}
-        for code in [ctx.symbol, *[row["symbol"] for row in selected]]:
+        def fetch_roe(code):
             row = operating.get(code) or {}
-            roes[code] = None
             try:
                 balance = _statement(code, "资产负债表")
                 end = row.get("end")
                 if row.get("basis") != "TTM" or not end or end not in balance:
-                    continue
+                    return code, None
                 equity_row = balance[end]
                 if not row.get("currency") or equity_row.get("_meta", {}).get("currency") != row["currency"]:
-                    continue
+                    return code, None
                 if code != ctx.symbol and (row.get("currency") != target_op.get("currency")
                         or abs((date.fromisoformat(end) - date.fromisoformat(target_op["end"])).days) > 100):
-                    continue
+                    return code, None
                 equity = next((equity_row[key] for key in ("004013999", "001005999", "002005999")
                                if is_finite_number(equity_row.get(key))), None)
-                roes[code] = ttm_roe(row.get("net_profits", []), equity)
+                return code, ttm_roe(row.get("net_profits", []), equity)
             except Exception as error:  # noqa: BLE001 — 第三方数据源单家公司隔离
                 logging.getLogger(__name__).warning("美股同行权益失败 %s: %s", code, error)
+            return code, None
+
+        codes = [ctx.symbol, *[row["symbol"] for row in selected]]
+        roes = dict.fromkeys(codes)
+        from data.peer_comparison_fetch import COLLECTION_BUDGET
+
+        deadline = data._comparison_deadline or (time.monotonic() + COLLECTION_BUDGET)
+
+        def collect_roes(runtime):
+            try:
+                for code, value in runtime.map_completed(fetch_roe, codes, max_inflight=2, deadline=deadline):
+                    roes[code] = value
+            except TimeoutError:
+                logging.getLogger(__name__).warning("美股同行权益采集预算已耗尽，迟到结果不采用")
+
+        runtime = current_runtime()
+        if runtime is not None:
+            collect_roes(runtime)
+        else:
+            with CollectionRuntime(max_workers=2) as standalone:
+                collect_roes(standalone)
         target_roe = roes.get(ctx.symbol)
         metrics.append(_metric("roe", "TTM ROE", target_roe * 100 if target_roe is not None else None,
                                [value * 100 for code, value in roes.items() if code != ctx.symbol and value is not None], "percent"))

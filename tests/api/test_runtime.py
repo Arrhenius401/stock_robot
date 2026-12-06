@@ -1,3 +1,5 @@
+import gc
+import weakref
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import cast
@@ -429,3 +431,16 @@ class TestRuntimeManager:
         assert runtime.snapshot() is original_snapshot
         assert schedulers[0].active is False
         assert schedulers[1].active is False
+
+
+def test_reload_releases_old_core_after_inflight_snapshot_is_released(tmp_path):
+    runtime = RuntimeManager(Config(config_dir=tmp_path), core_factory=_FakeCore,
+                             executor_factory=_FakeExecutor, scheduler_factory=_FakeScheduler)
+    previous = runtime.snapshot()
+    reference = weakref.ref(previous.core)
+    assert runtime.reload(Config(config_dir=tmp_path)).applied
+    assert reference() is not None
+    del previous
+    gc.collect()
+    assert reference() is None
+    runtime.close()
