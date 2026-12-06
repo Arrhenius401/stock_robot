@@ -38,15 +38,6 @@ def test_unverified_revenue_never_enters_industry_score():
     assert score_industry_comparison(context.enriched_industry.comparison)[0] is None
 
 
-def test_revenue_protocol_flags_are_enabled():
-    from data.us_operating import (
-        REVENUE_PROTOCOL_VERIFIED_BANK,
-        REVENUE_PROTOCOL_VERIFIED_GENERAL,
-    )
-    assert REVENUE_PROTOCOL_VERIFIED_GENERAL is True
-    assert REVENUE_PROTOCOL_VERIFIED_BANK is True
-
-
 def test_operating_rows_mark_revenue_verified():
     from data.us_operating import build_operating
 

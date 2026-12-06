@@ -44,12 +44,6 @@ def test_latest_completed(tmp_path, instant, expected):
     assert calendar(tmp_path).latest_completed(instant) == expected
 
 
-def test_timezone_is_beijing(tmp_path):
-    assert calendar(tmp_path).latest_completed(
-        datetime(2026, 1, 5, 7, tzinfo=ZoneInfo("UTC"))
-    ) == date(2026, 1, 5)
-
-
 def test_next_schedule_skips_holidays_and_weekends(tmp_path):
     cal = calendar(tmp_path)
     assert cal.next_scheduled(

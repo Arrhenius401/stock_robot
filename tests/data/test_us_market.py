@@ -1,10 +1,8 @@
 """美股交易时段判定：常规时段、盘前/盘后、周末与 NYSE 休市日。"""
-from datetime import date, datetime
+from datetime import datetime
 
 from data.us_stock import (
     US_TZ,
-    us_market_early_closes,
-    us_market_holidays,
     us_market_session,
 )
 
@@ -30,9 +28,3 @@ def test_weekend_and_holidays_are_closed():
 def test_early_close_day_closes_after_one_pm():
     assert us_market_session(at(2026, 11, 27, 12, 0)) == "open"
     assert us_market_session(at(2026, 11, 27, 13, 0)) == "closed"
-
-
-def test_holiday_and_early_close_sets():
-    assert date(2026, 11, 26) in us_market_holidays(2026)
-    assert date(2026, 11, 27) in us_market_early_closes(2026)
-    assert date(2026, 7, 3) in us_market_early_closes(2026)

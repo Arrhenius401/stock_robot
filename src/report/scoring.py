@@ -1,6 +1,11 @@
 """评分计算与报告组装 — CLI 与 API 共用"""
 from dataclasses import dataclass, field
 
+from analysis.stock_model import (
+    A_SHARE_SCORING_METHOD,
+    A_SHARE_WEIGHTS,
+    stock_model_identity,
+)
 from data.schemas import AnalysisContext, AnalysisResult
 from report.formatter import format_metric_value
 from report.presentation import signal_presentation
@@ -44,13 +49,19 @@ def participation_score(result: AnalysisResult | None) -> float | None:
     return value
 
 
-def compute_score_summary(results: list[AnalysisResult]) -> ScoreSummary:
+def compute_score_summary(results: list[AnalysisResult], *,
+                          weights: dict[str, float] | None = None) -> ScoreSummary:
     """五维按有效原权重归一；风险标签只提示，不额外扣分。"""
     results_map = {result.dimension: result for result in results}
     scores = {key: participation_score(results_map.get(key)) for key in DIM_WEIGHTS}
+    weights = weights if weights is not None else DIM_WEIGHTS
+    for key in scores:
+        if key not in weights:
+            scores[key] = None
+    labels = {key: f"{weight / sum(weights.values()):.1%}" for key, weight in weights.items()} if weights is A_SHARE_WEIGHTS else DIM_WEIGHT_LABELS
     has_core = any(value is not None for key, value in scores.items() if key != "sentiment")
-    total_weight = sum(DIM_WEIGHTS[key] for key, value in scores.items() if value is not None)
-    total = (round(sum(value * DIM_WEIGHTS[key] for key, value in scores.items()
+    total_weight = sum(weights[key] for key, value in scores.items() if value is not None)
+    total = (round(sum(value * weights[key] for key, value in scores.items()
                        if value is not None) / total_weight, 1) if has_core and total_weight else None)
     rows = []
     flags = []
@@ -58,15 +69,17 @@ def compute_score_summary(results: list[AnalysisResult]) -> ScoreSummary:
         result = results_map.get(key)
         if result is None:
             continue
+        if weights is A_SHARE_WEIGHTS and key not in weights:
+            continue
         value = scores[key]
         detail = result.score_detail or ""
         if key == "valuation" and value is None and total is not None:
-            note = f"估值维度未计分，原 {DIM_WEIGHT_LABELS[key]} 权重已由其余有效维度按原比例重新归一"
+            note = f"估值维度未计分，原 {labels[key]} 权重已由其余有效维度按原比例重新归一"
             detail = f"{detail}；{note}" if detail else note
         rows.append({"label": label, "score": f"{value:.1f}" if value is not None else "N/A",
                      "raw_score": result.score if value is not None else None,
                      "direction": "risk" if key == "sentiment" else "higher_better",
-                     "weight": DIM_WEIGHT_LABELS[key],
+                     "weight": "0%" if key not in weights else labels[key],
                      "sufficiency": SUFFICIENCY_LABEL.get(result.status, result.status),
                      "detail": detail})
         flags.extend(result.risk_flags)
@@ -74,23 +87,44 @@ def compute_score_summary(results: list[AnalysisResult]) -> ScoreSummary:
                         risk_deduction=0, risk_flags=list(dict.fromkeys(flags)))
 
 
-def _quote_fx_note(conversion: dict) -> str:
-    """当前报价只附一句汇率依据，完整证据保留在 currency_conversion。"""
-    evidence = next((row for row in conversion.get("market") or []
-                     if row.get("label") == "当前报价"), None)
-    if not evidence:
-        return ""
-    rate = evidence.get("rate")
-    if rate is None:
-        return ""
-    currency = str(evidence.get("currency") or "源币种")
-    target = str(evidence.get("target") or "CNY")
-    if currency == target:
-        return f"{target}计价"
-    dates = [str(day) for day in evidence.get("dates") or [] if day]
-    source = str(evidence.get("source") or "")
-    source = "ECB" if source.startswith("ECB") else source or "来源未记录"
-    return f"人民币折算 {currency}→{target} {float(rate):.8g}（{dates[-1] if dates else '日期未记录'}，{source}）"
+def assess_report_signal(
+    ctx: AnalysisContext, results: list[AnalysisResult], signal_cfg: SignalConfig | None,
+) -> tuple[ScoreSummary, dict, dict[str, str] | None]:
+    """汇总评分和信号门槛，供报告与历史回放复用。"""
+    from report.quality import build_data_quality
+
+    weights = A_SHARE_WEIGHTS if ctx.market == "a-shares" else DIM_WEIGHTS
+    scoring_results = results
+    quality = build_data_quality(ctx, results)
+    model = stock_model_identity(ctx, signal_cfg.thresholds if signal_cfg else None)
+    if model is not None:
+        quality["quant_model"] = model
+    if quality.get("report_scope") == "facts_only":
+        scoring_results = [r for r in scoring_results if r.dimension != "technical"]
+    summary = compute_score_summary(scoring_results, weights=weights)
+    summary.score_label = quality.get("score_label", "最终综合得分")
+    if not quality["has_scored_data"]:
+        summary.base_score = None
+        summary.final_score = None
+    signal = None
+    if signal_cfg and signal_cfg.model != "default" and ctx.market == "a-shares":
+        quality["signal_model"] = signal_cfg.model
+    if signal_cfg is not None and quality["signal_allowed"] and summary.final_score is not None:
+        if ctx.market == "a-shares" and signal_cfg.model != "default":
+            from analysis.nitori import report_signal
+
+            day = max((p.trade_date.isoformat() for p in ctx.price_data or []), default="")
+            signal, reason = report_signal(signal_cfg.database, ctx.symbol, day)
+            if reason:
+                quality["signal_allowed"] = False
+                quality["signal_unavailable_reason"] = reason
+            return summary, quality, signal
+        valuation = next((r for r in results if r.dimension == "valuation"), None)
+        cap_at_watch = ctx.market == "a-shares" and valuation is not None and (
+            "pb" in valuation.metrics.get("confirmed_negative_multiples", [])
+        )
+        signal = signal_presentation(summary.final_score, signal_cfg, cap_at_watch=cap_at_watch)
+    return summary, quality, signal
 
 
 def compute_price_info(ctx: AnalysisContext) -> dict:
@@ -105,10 +139,9 @@ def compute_price_info(ctx: AnalysisContext) -> dict:
     from data.latest_quote import price_presentation
 
     current = price_presentation(ctx.current_quote, latest_price, price_data[-1].trade_date.isoformat() if price_data else None)
-    if ctx.market == "hk":
-        fx_note = _quote_fx_note(ctx.currency_conversion)
-        if fx_note:
-            current["note"] = f"{current['note']}；{fx_note}" if current["note"] else fx_note
+    if current["value"] is not None:
+        currency = "美元" if ctx.market == "us" else "人民币"
+        current["note"] = f"{current['note']}；{currency}"
     change_pct = price_data[-1].change_pct if price_data else None
     if len(price_data) < 20:
         price_position = f"样本不足（{len(price_data)} 个交易日），不计算"
@@ -164,7 +197,7 @@ def build_report(symbol: str, name: str, results: list[AnalysisResult],
     ctx = cny_context(ctx)
     from report.builder import ReportBuilder
     from report.market_profile import profile_for
-    from report.quality import build_data_quality, hk_industry_label
+    from report.quality import hk_industry_label
 
     if not ctx.extra_analysis_enabled:
         from analysis.mode import objective_results
@@ -172,17 +205,13 @@ def build_report(symbol: str, name: str, results: list[AnalysisResult],
         results = objective_results(results)
         commentary = {}
     profile = profile_for(ctx.market)
-    quality = build_data_quality(ctx, results, profile=profile)
+    summary, quality, signal = assess_report_signal(ctx, results, signal_cfg)
     facts_only = quality.get("report_scope") == "facts_only"
     if facts_only:
         if any(result.dimension == "technical" for result in results):
             commentary = {}
         results = [result for result in results if result.dimension != "technical"]
-    summary = compute_score_summary(results)
-    summary.score_label = quality.get("score_label", "最终综合得分")
-    if not quality["has_scored_data"]:
-        summary.base_score = None
-        summary.final_score = None
+
     if not quality["has_analysis_data"]:
         commentary = {}
     if ctx.extra_analysis_enabled and quality["has_analysis_data"]:
@@ -209,9 +238,6 @@ def build_report(symbol: str, name: str, results: list[AnalysisResult],
     else:
         industry = "申万行业待补全（数据源不可用）"
 
-    signal = None
-    if signal_cfg is not None and quality["signal_allowed"] and summary.final_score is not None:
-        signal = signal_presentation(summary.final_score, signal_cfg)
     if signal is not None and ctx.market == "us":
         signal = {**signal, "basis": signal["basis"] + "；美股规则信号未做历史回测校准，仅研究参考。"}
 
@@ -221,7 +247,7 @@ def build_report(symbol: str, name: str, results: list[AnalysisResult],
     valuation = next((r for r in results if r.dimension == "valuation"), None)
     return builder.build(
         extra_analysis_enabled=ctx.extra_analysis_enabled,
-        scoring_method=SCORING_METHOD,
+        scoring_method=A_SHARE_SCORING_METHOD if ctx.market == "a-shares" else SCORING_METHOD,
         symbol=symbol,
         name=name,
         market=profile.label,

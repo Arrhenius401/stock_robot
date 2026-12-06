@@ -52,3 +52,22 @@ def test_target_code_only_in_benchmark_does_not_match_factsheet_identity():
     text = "2026年8月31日\n指数代码 930955\n对比基准：沪深300红利低波动指数 930740\n滚动市盈率 99\n市净率 99"
     with pytest.raises(ValueError, match="指数代码"):
         parse_factsheet_text(text, "930740", "csi", date(2026, 10, 2))
+
+
+def test_sw_snapshot_filters_identity_and_date_and_preserves_valid_fields(monkeypatch, tmp_path):
+    import akshare as ak
+    import pandas as pd
+
+    from index.valuation_data import StrategyValuationProvider
+
+    frame = pd.DataFrame([
+        {"指数代码": "801780", "发布日期": "2026-11-27", "市盈率": None, "市净率": 0.54, "股息率": 4.57},
+        {"指数代码": "801790", "发布日期": "2026-11-27", "市盈率": 9, "市净率": 1, "股息率": 2},
+        {"指数代码": "801780", "发布日期": "2026-11-30", "市盈率": 7, "市净率": 1, "股息率": 3},
+    ])
+    monkeypatch.setattr(ak, "index_analysis_daily_sw", lambda **_: frame)
+    provider = StrategyValuationProvider(tmp_path / "valuation.db")
+    result = provider.fetch_sw("801780", date(2026, 11, 27))
+    assert result is not None
+    assert (result.date, result.pe_snapshot, result.pb, result.dividend_yield) == (date(2026, 11, 27), None, 0.54, 4.57)
+    assert result.pe_percentile is None and result.pb_percentile is None

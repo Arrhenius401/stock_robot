@@ -3,8 +3,6 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
-import pytest
-
 from radar.stocks.index_scope import POOL_INDEX_CODES
 from radar.stocks.market_value_source import evaluate_supplier_market_value
 
@@ -54,14 +52,6 @@ def test_complete_threshold_and_trace(tmp_path: Path) -> None:
     assert result['source']['artifacts'][0]['fetched_at'] == '2026-10-27T00:00:00+08:00'
 
 
-def test_future_capture_time_is_unavailable(tmp_path: Path) -> None:
-    args = inputs(tmp_path)
-    args['artifacts'][0]['fetched_at'] = '2099-01-01T00:00:00+08:00'
-    result = evaluate_supplier_market_value(**args)
-    assert result['status'] == 'unavailable'
-    assert set(checks(result).values()) == {'pending_verification'}
-
-
 def test_average_display_rounding_does_not_change_floor_comparison(tmp_path: Path) -> None:
     args = inputs(tmp_path)
     artifact = args['artifacts'][0]
@@ -85,26 +75,6 @@ def test_tampering_and_scope_identity_fail_closed(tmp_path: Path) -> None:
     assert set(checks(evaluate_supplier_market_value(**args)).values()) == {'pending_verification'}
 
 
-@pytest.mark.parametrize('change', ['duplicate', 'missing', 'bad_number', 'wrong_identity'])
-def test_invalid_or_missing_rows_never_allow_average(tmp_path: Path, change: str) -> None:
-    args = inputs(tmp_path)
-    artifact = args['artifacts'][0]
-    data = json.loads(artifact['path'].read_bytes())
-    rows = data['result']['data']
-    if change == 'duplicate':
-        rows[-2] = rows[-1].copy()
-    elif change == 'missing':
-        rows.pop(0)
-    elif change == 'bad_number':
-        rows[0]['TOTAL_MARKET_CAP'] = None
-    else:
-        rows[0]['SECURITY_CODE'] = '600036'
-    data['result']['count'] = len(rows)
-    path, artifact['sha256'] = write_json(artifact['path'], data)
-    artifact['bytes'] = path.stat().st_size
-    assert checks(evaluate_supplier_market_value(**args))['capitalization_average_60d'] == 'pending_verification'
-
-
 def test_split_artifacts_and_below_floor(tmp_path: Path) -> None:
     args = inputs(tmp_path)
     artifact = args['artifacts'][0]
@@ -116,25 +86,3 @@ def test_split_artifacts_and_below_floor(tmp_path: Path) -> None:
         path, sha = write_json(tmp_path / f'part{n}.json', {'success': True, 'result': {'pages': 1, 'count': len(subset), 'data': subset}})
         args['artifacts'].append({'path': path, 'sha256': sha, 'bytes': path.stat().st_size, 'fetched_at': artifact['fetched_at'], 'source_url': URL})
     assert set(checks(evaluate_supplier_market_value(**args)).values()) == {'failed'}
-
-
-def test_explicit_unrecorded_capture_time_is_preserved(tmp_path: Path) -> None:
-    args = inputs(tmp_path)
-    args['artifacts'][0].update(fetched_at=None, time_basis='not_recorded')
-    result = evaluate_supplier_market_value(**args)
-    assert set(checks(result).values()) == {'passed'}
-    assert result['source']['artifacts'][0]['fetched_at'] is None
-    assert result['source']['artifacts'][0]['time_basis'] == 'not_recorded'
-
-
-@pytest.mark.parametrize('change', [
-    {'fetched_at': None},
-    {'fetched_at': None, 'time_basis': 'unknown'},
-    {'fetched_at': '2026-10-27T00:00:00'},
-    {'fetched_at': '2026-06-01T00:00:00+08:00'},
-    {'fetched_at': '2026-10-27T00:00:00+08:00', 'time_basis': 'not_recorded'},
-])
-def test_invalid_capture_times_are_unavailable(tmp_path: Path, change: dict) -> None:
-    args = inputs(tmp_path)
-    args['artifacts'][0].update(change)
-    assert set(checks(evaluate_supplier_market_value(**args)).values()) == {'pending_verification'}

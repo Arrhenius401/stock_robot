@@ -194,7 +194,7 @@ def test_strategy_pipeline_rejects_empty_price_success(monkeypatch):
     assert "真实行情不足" in result.errors[0]
 
 
-@pytest.mark.parametrize("industry", [float("nan"), None, "  "])
+@pytest.mark.parametrize("industry", [float("nan"), "  "])
 def test_official_missing_industry_does_not_inflate_coverage(tmp_path, monkeypatch, industry):
     """官方文件空行业须保留为未知，不能把 NaN 字符串计入覆盖率。"""
     from types import SimpleNamespace

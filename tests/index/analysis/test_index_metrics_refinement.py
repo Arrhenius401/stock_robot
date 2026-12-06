@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+import pytest
+
 from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexPriceData
 from index.analysis.performance import IndexPerformanceAnalyzer
 from index.analysis.technical import IndexTechnicalAnalyzer
@@ -89,6 +91,42 @@ def test_budget_recovers_checkpoint_and_marks_unfinished(mocker, tmp_path):
     process.wait.assert_called_once()
 
 
+def test_slow_valuation_leaves_macro_and_news_available(monkeypatch):
+    from threading import Event
+
+    from data.base import CollectionResult
+    from data.schemas import MacroContext, NewsData
+    from index.collector import IndexDataCollector
+
+    blocked = Event()
+    ctx = context()
+    day = ctx.price_data[-1].trade_date
+    collector = IndexDataCollector(isolate_requests=False, stage_budget=0.25)
+
+    def fetch(symbol, *, data_type, **kwargs):
+        if data_type == "index_valuation":
+            blocked.wait(3)
+        if data_type == "index_price":
+            return CollectionResult(ctx.price_data)
+        if data_type == "index_macro":
+            return CollectionResult([MacroContext(symbol=symbol, fetch_date=day, pmi=50)])
+        if data_type == "index_sentiment":
+            return CollectionResult([NewsData(symbol=symbol, date=day, headlines=["市场新闻"])])
+        return CollectionResult([])
+
+    monkeypatch.setattr(collector, "_fetch_result", fetch)
+    progress = []
+    try:
+        result = collector.collect(ctx.target, on_progress=lambda *event: progress.append(event[-1]))
+    finally:
+        blocked.set()
+    assert result.collection_records["index_valuation"].error_kind == "timeout"
+    assert result.macro is not None and result.macro.pmi == 50
+    assert result.news_items[0]["title"] == "市场新闻"
+    assert progress.index("采集宏观数据") < progress.index("采集估值数据")
+    assert progress.index("采集资金流向数据") < progress.index("采集估值数据")
+
+
 def test_pb_history_is_independent_of_missing_pe():
     from data.schemas import IndexValuationData
     from index.analysis.valuation import IndexValuationAnalyzer
@@ -119,6 +157,24 @@ def test_invalid_ohlc_cannot_create_out_of_range_position():
     result = IndexTechnicalAnalyzer().analyze(ctx)
     assert result.metrics['price_position_pct'] is None
     assert result.metrics['year_high'] is None
+
+
+def test_old_invalid_ohlc_does_not_block_latest_continuous_indicators():
+    ctx = context()
+    old = ctx.price_data[0]
+    assert isinstance(old, IndexPriceData)
+    old.high = 0
+    metrics = IndexTechnicalAnalyzer().analyze(ctx).metrics
+    assert metrics["adx_14"] == 100
+    assert metrics["atr_20"] == 3
+    assert metrics["year_high"] is None
+
+    latest = ctx.price_data[-1]
+    assert isinstance(latest, IndexPriceData)
+    latest.high = 0
+    metrics = IndexTechnicalAnalyzer().analyze(ctx).metrics
+    assert metrics["adx_14"] is None
+    assert metrics["atr_20"] is None
 
 
 def test_wide_index_needs_no_artificial_benchmark():
@@ -183,3 +239,14 @@ def test_source_error_remains_diagnostic(mocker, tmp_path):
     result=provider.fetch('000300',end=date(2026,10,29))
     assert result is not None
     assert any('TimeoutError' in note and 'read timeout=10' in note for note in result.valuation_notes)
+
+
+def test_performance_includes_three_and_five_year_windows():
+    prices = [IndexPriceData(symbol="000300", trade_date=date(2021, 1, 1) + timedelta(days=30*i),
+             open=100+i, high=101+i, low=99+i, close=100+i, volume=1) for i in range(61)]
+    target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", market="a-shares", index_style="broad")
+    result = IndexPerformanceAnalyzer().analyze(IndexAnalysisContext(target=target, price_data=[*prices]))
+    windows = {w["period"]: w for w in result.metrics["windows"]}
+    assert {"36m", "60m"} <= windows.keys()
+    assert windows["60m"]["return_pct"] == pytest.approx(60)
+    assert "历史不足完整窗口" in windows["60m"]["notes"]

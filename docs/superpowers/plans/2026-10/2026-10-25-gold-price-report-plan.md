@@ -4,8 +4,8 @@
 
 ## 工作区与已核验事实
 
-- 独立工作树：`C:/Users/25618/.codex/worktrees/gold-research/stock_robot`，分支 `codex/gold-research`，基点 `e9bbcb5`。
-- 原仓 `D:/code/stock_robot` 的其他未提交改动保持原样。工作树无 `.codegraph/`，不建立索引；原仓定位已先用 CodeGraph。
+- 独立工作树：`gold-research 工作树`，分支 `codex/gold-research`，基点 `e9bbcb5`。
+- 原仓 `仓库根目录` 的其他未提交改动保持原样。工作树无 `.codegraph/`，不建立索引；原仓定位已先用 CodeGraph。
 - 复用原仓虚拟环境的 Junction `.venv`，运行时用本工作树 `src` 作为 PYTHONPATH，不修改原环境 editable 安装。所有 Python 用 `.venv/Scripts/python`。
 - CacheManager.get 会在过期时删除缓存。黄金自行管理缓存包装中的 expires_at，通过不驱逐的原值接口读取，不修改通用缓存语义。
 - 可复用 `radar.provider_request.bounded_provider_call(module,function,kwargs,args,timeout)` 的可终止子进程边界；复用工具不接触雷达池、任务或业务数据。

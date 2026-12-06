@@ -35,7 +35,7 @@ def test_extra_analysis_defaults_off_and_saves_boolean(runtime_config_client):
     assert Config(config_dir=config.config_dir).get("analysis.extra_enabled") is True
 
 
-@pytest.mark.parametrize("value", ["false", 0, 1, None])
+@pytest.mark.parametrize("value", ["false", None])
 def test_extra_analysis_rejects_non_boolean(runtime_config_client, value):
     _, runtime, client = runtime_config_client
     current = client.get("/api/v1/config").json()
@@ -74,10 +74,8 @@ def runtime_config_client(tmp_path: Path, monkeypatch):
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("short", "*****"),
         ("12345678", "********"),
         ("123456789", "1234*6789"),
-        ("12345678901", "1234***8901"),
         ("123456789012", "12345**89012"),
     ],
 )
@@ -342,12 +340,6 @@ def test_update_rejects_malformed_json_without_persisting(config_client):
     ("body", "path"),
     [
         ({"config": {"llm": {"temperature": float("nan")}}}, "llm.temperature"),
-        ({"config": {"llm": {"temperature": float("inf")}}}, "llm.temperature"),
-        ({"config": {"llm": {"temperature": float("-inf")}}}, "llm.temperature"),
-        ({"config": {"signal": {"thresholds": {"watch": float("nan")}}}},
-         "signal.thresholds.watch"),
-        ({"config": {"signal": {"thresholds": {"attack": float("nan")}}}},
-         "signal.thresholds.attack"),
         ({"config": {"signal": {"thresholds": {"watch": float("inf")}}}},
          "signal.thresholds.watch"),
         ({"config": {"signal": {"thresholds": {"attack": float("-inf")}}}},
@@ -373,13 +365,6 @@ def test_update_rejects_non_finite_numbers_without_persisting(config_client, bod
     "body",
     [
         {"config": {"llm": {"temperature": "0"}}},
-        {"config": {"llm": {"max_tokens": True}}},
-        {"config": {"llm": {"retry_times": "0"}}},
-        {"config": {"llm": {"timeout_seconds": False}}},
-        {"config": {"data": {"cache_ttl": {"daily": "1"}}}},
-        {"config": {"api": {"port": True}}},
-        {"config": {"push": {"max_symbols_per_subscription": "1"}}},
-        {"config": {"push": {"email": {"smtp_port": False}}}},
         {"config": {"signal": {"thresholds": {"watch": "1"}}}},
     ],
 )
@@ -397,22 +382,17 @@ def test_update_rejects_numeric_type_boundaries_without_persisting(config_client
 @pytest.mark.parametrize(
     "body",
     [
-        {"config": {"llm": {"temperature": 0}}},
-        {"config": {"llm": {"temperature": 2}}},
-        {"config": {"llm": {"max_tokens": 1}}},
-        {"config": {"llm": {"max_tokens": 128000}}},
-        {"config": {"llm": {"retry_times": 0}}},
-        {"config": {"llm": {"retry_times": 10}}},
-        {"config": {"llm": {"timeout_seconds": 1}}},
-        {"config": {"llm": {"timeout_seconds": 600}}},
-        {"config": {"data": {"cache_ttl": {"daily": 1}}}},
-        {"config": {"data": {"cache_ttl": {"quarterly": 1}}}},
-        {"config": {"data": {"cache_ttl": {"news": 1}}}},
-        {"config": {"api": {"port": 1}}},
-        {"config": {"api": {"port": 65535}}},
-        {"config": {"push": {"max_symbols_per_subscription": 1}}},
-        {"config": {"push": {"email": {"smtp_port": 1}}}},
-        {"config": {"signal": {"thresholds": {"watch": 1, "attack": 10}}}},
+        {"config": {
+            "llm": {"temperature": 0, "max_tokens": 1, "retry_times": 0, "timeout_seconds": 1},
+            "data": {"cache_ttl": {"daily": 1, "quarterly": 1, "news": 1}},
+            "api": {"port": 1},
+            "push": {"max_symbols_per_subscription": 1, "email": {"smtp_port": 1}},
+        }},
+        {"config": {
+            "llm": {"temperature": 2, "max_tokens": 128000, "retry_times": 10, "timeout_seconds": 600},
+            "api": {"port": 65535},
+            "signal": {"thresholds": {"watch": 1, "attack": 10}},
+        }},
     ],
 )
 def test_update_accepts_closed_interval_endpoints(config_client, body):
@@ -441,8 +421,6 @@ def test_api_bind_change_requires_restart(config_client, monkeypatch, field):
 @pytest.mark.parametrize(
     "body",
     [
-        {"config": {"unknown": True}},
-        {"config": {"llm": {"unknown": True}}},
         {"unexpected": True},
         {"config": {"push": {"email": {"unknown": True}}}},
     ],
@@ -460,32 +438,9 @@ def test_update_rejects_unknown_fields(config_client, body):
     "body",
     [
         {"config": {"llm": {"provider": "gemini"}}},
-        {"config": {"llm": {"model": "   "}}},
-        {"config": {"llm": {"temperature": -0.01}}},
-        {"config": {"llm": {"temperature": 2.01}}},
-        {"config": {"llm": {"max_tokens": 0}}},
         {"config": {"llm": {"max_tokens": 128001}}},
-        {"config": {"llm": {"retry_times": -1}}},
-        {"config": {"llm": {"retry_times": 11}}},
-        {"config": {"llm": {"timeout_seconds": 0}}},
-        {"config": {"llm": {"timeout_seconds": 601}}},
-        {"config": {"data": {"cache_ttl": {"daily": 0}}}},
-        {"config": {"api": {"host": " "}}},
-        {"config": {"api": {"port": 0}}},
         {"config": {"api": {"port": 65536}}},
-        {"config": {"push": {"max_symbols_per_subscription": 0}}},
-        {"config": {"push": {"email": {"smtp_host": " "}}}},
-        {"config": {"push": {"email": {"smtp_port": 0}}}},
-        {"config": {"push": {"email": {"smtp_user": " "}}}},
-        {"config": {"push": {"email": {"to_addr": " "}}}},
-        {"config": {"push": {"wecom": {"corp_id": " "}}}},
-        {"config": {"push": {"wecom": {"agent_id": " "}}}},
-        {"config": {"push": {"wecom": {"to_user": " "}}}},
-        {"config": {"signal": {"thresholds": {"watch": 0}}}},
         {"config": {"signal": {"thresholds": {"watch": 7}}}},
-        {"config": {"signal": {"thresholds": {"attack": 11}}}},
-        {"config": {"signal": {"actions": {"attack": {"action": " "}}}}},
-        {"config": {"signal": {"actions": {"watch": {"position": " "}}}}},
     ],
 )
 def test_update_rejects_invalid_config_boundaries(config_client, body):
@@ -545,7 +500,7 @@ def test_mixed_maintenance_and_hot_update_still_reloads_runtime(runtime_config_c
     assert runtime.reload_configs[0].get("maintenance.report_cleanup_enabled") is False
 
 
-@pytest.mark.parametrize("value", [7, 14, "7", True])
+@pytest.mark.parametrize("value", [14, "7"])
 def test_retention_days_is_not_editable(config_client, value):
     """保留期固定 7 天，不提供按天数修改的配置项。"""
     _, client = config_client

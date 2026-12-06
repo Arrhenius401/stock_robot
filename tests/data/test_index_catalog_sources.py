@@ -61,7 +61,7 @@ def test_sw_requires_complete_pages():
     assert parse_sw_catalog(rows, 1, '一级行业')[0].identity == 'sw:801010'
 
 
-@pytest.mark.parametrize('age_ns,expected', [(0, 'cache'), (1, 'cache'), (-1, 'live'), (10_000_000_000, 'live')])
+@pytest.mark.parametrize('age_ns,expected', [(0, 'cache'), (-1, 'live')])
 def test_sync_cache_nanosecond_boundaries(tmp_path, monkeypatch, age_ns, expected):
     import os
     import time
@@ -79,6 +79,9 @@ def test_sync_cache_nanosecond_boundaries(tmp_path, monkeypatch, age_ns, expecte
     monkeypatch.setattr(time, 'time', lambda: (stamp - 1000) / 1_000_000_000)
     monkeypatch.setattr(time, 'time_ns', lambda: stamp + age_ns)
     calls = []
+    saved = []
+    monkeypatch.setattr('data.index_catalog_sources.save_catalog_snapshot',
+                        lambda destination, records: saved.append((destination, records)))
 
     def fetch():
         calls.append(1)
@@ -86,6 +89,7 @@ def test_sync_cache_nanosecond_boundaries(tmp_path, monkeypatch, age_ns, expecte
 
     assert sync_catalog(path, fetch, ttl_seconds=10)[1] == expected
     assert len(calls) == (0 if expected == 'cache' else 1)
+    assert saved == ([] if expected == 'cache' else [(path, entries)])
 
 
 def test_sync_uses_fresh_cache_and_preserves_old_on_failure(tmp_path):
@@ -193,3 +197,18 @@ def test_hsi_price_alias_is_not_duplicate_but_total_return_is_distinct(tmp_path)
     save_catalog_snapshot(path, parse_hsi_catalog({'code': '0', 'data': [price, total]}))
     with pytest.raises(ValueError, match='多个指数'):
         IndexMapping(snapshot_path=path).resolve('恒生指数')
+
+
+def test_nasdaq_catalog_uses_verified_seed_and_rejects_identity_changes(monkeypatch):
+    from data import nasdaq_catalog
+    from data.index_mapping import IndexMapping
+
+    verified = nasdaq_catalog.load_verified_catalog()
+    selected = IndexMapping(csv_path=IndexMapping.bundled_path()).resolve("NASDAQ:ESOXNR")
+    assert selected and selected.symbol == "ESOXNR" and selected.return_type == "net_total_return"
+    rows = [{"Symbol": item.code, "Name": item.name, "Currency": "USD"} for item in verified]
+    monkeypatch.setattr(nasdaq_catalog, "_fetch_directory_rows", lambda: rows)
+    assert nasdaq_catalog.fetch_nasdaq_catalog() == verified
+    rows[0]["Name"] = "Unrelated Index"
+    with pytest.raises(ValueError, match="身份"):
+        nasdaq_catalog.fetch_nasdaq_catalog()

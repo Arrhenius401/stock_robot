@@ -10,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from data.collection_state import make_record
+from data.global_index import GLOBAL_INDEX_MARKETS
 from data.schemas import AnalysisTarget, IndexAnalysisContext
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,8 @@ def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Cal
         process = subprocess.Popen([sys.executable, '-m', 'index.collection_budget'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log_file, env=environment, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         timed_out = False
         deadline = time.monotonic() + budget
-        payload: bytes | None = json.dumps({'target': target.model_dump(mode='json'), 'output': str(output), 'refresh_cache': refresh_cache}).encode()
+        payload: bytes | None = json.dumps({'target': target.model_dump(mode='json'), 'output': str(output),
+            'refresh_cache': refresh_cache, 'stage_budget': min(24, budget / 2.5)}).encode()
         completed = 0
         try:
             while True:
@@ -66,6 +68,8 @@ def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Cal
                 expected += ["index_capital_flow", "index_macro", "index_sentiment"]
             elif target.market == "us":
                 expected += ["index_macro", "index_sentiment"]
+            elif target.market in GLOBAL_INDEX_MARKETS:
+                expected.append("index_macro")
             elif target.index_style == "strategy":
                 expected += ["strategy_data", "benchmark"]
             elif target.index_style != "overseas":
@@ -84,7 +88,7 @@ def main() -> None:
     from index.collector import IndexDataCollector
     config = json.loads(sys.stdin.read())
     output = Path(config['output'])
-    collector = IndexDataCollector(isolate_requests=False, cache_requests=True)
+    collector = IndexDataCollector(isolate_requests=False, cache_requests=True, stage_budget=config.get('stage_budget'))
     collector.checkpoint_path = output
     context = collector.collect(AnalysisTarget.model_validate(config['target']), refresh_cache=config.get('refresh_cache') is True)
     collector._checkpoint(context)

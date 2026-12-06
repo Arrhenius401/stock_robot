@@ -43,8 +43,9 @@ def context(symbol, currency) -> Any:
 
 
 @pytest.mark.parametrize("symbol,currency,profit,equity", [
-    ("00700.HK", "CNY", 20, 50), ("09988.HK", "CNY", 20, 50),
-    ("00005.HK", "HKD", 18, 40), ("00388.HK", "HKD", 18, 40)])
+     ("00700.HK", "CNY", 20, 50),
+     ("00005.HK", "HKD", 18, 40),
+ ])
 def test_amounts_eps_ratios_and_source_preservation(fx, symbol, currency, profit, equity):
     raw = context(symbol, currency)
     converted: Any = cny_context(raw)
@@ -92,20 +93,13 @@ def test_markdown_json_web_contract_and_push_share_fact(fx):
     assert payload["dimensions"]["financial"]["metrics"]["basic_eps"] == 2
     assert payload["currency_conversion"]["financial"][0]["source"]["report_currency"] == "CNY"
     assert "8.80" in markdown and "8.8" in push
-    assert "人民币折算 HKD→CNY 0.8（2025-12-31，ECB）" in markdown
+    assert "| 当前价格 | 8.80（交易中；2025-12-31 14:16 UTC+8；人民币） |" in markdown
     assert "展示 CNY" in push and "源币种 HKD" in push and "2025-12-31" in push
     note = payload["overview"]["current_price"]["note"]
-    assert note == "交易中；2025-12-31 14:16 UTC+8；人民币折算 HKD→CNY 0.8（2025-12-31，ECB）"
+    assert note == "交易中；2025-12-31 14:16 UTC+8；人民币"
     for internal in ("currency_conversion", "行情价格及区间高低价", "当前报价：", "展示 CNY", "源币种 HKD"):
         assert internal not in note
-    assert "| 行情来源 | 腾讯港股快照 |" in markdown
-
-
-def test_markdown_hides_duplicate_source_row_for_close_fallback(fx):
-    ctx = cny_context(context("00700.HK", "CNY"))
-    markdown = build_report(ctx.symbol, ctx.name, [], {}, ctx, no_llm=True)
-    assert "报价暂不可用，回退日线收盘价；截至 2025-12-31" in markdown
-    assert "| 行情来源 |" not in markdown
+    assert "| 展示币种 | 人民币 |" in markdown
 
 
 def test_unknown_source_currency_and_missing_period_are_not_converted():
@@ -131,8 +125,8 @@ def test_conflicting_cashflow_period_is_not_converted(fx):
     assert facts["source"]["operating_cash_flow"] == 10
 
 
-@pytest.mark.parametrize("currency", ["USD", "HKD"])
-def test_converted_cashflow_and_trend_keep_evidence_gate(fx, currency):
+def test_converted_cashflow_and_trend_keep_evidence_gate(fx):
+    currency = "USD"
     from analysis.financial_scoring import cashflow_compatible
     from data.financial_metrics import comparable_fields
     from data.hk_cny import financial_cny

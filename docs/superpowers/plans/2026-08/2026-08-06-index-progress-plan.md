@@ -297,7 +297,7 @@ git commit -m "feat(CLI): index 命令添加 Rich 进度条"
 - [ ] **Step 1: 运行指数相关测试**
 
 ```bash
-cd "D:/code/stock_robot" && python -m pytest tests/index/ -v
+.venv/Scripts/python -m pytest tests/index/ -v
 ```
 
 预期：所有已有测试通过（`on_progress` 默认为 `None`，不影响现有调用路径）。
@@ -305,7 +305,7 @@ cd "D:/code/stock_robot" && python -m pytest tests/index/ -v
 - [ ] **Step 2: 运行完整的快速测试套件**
 
 ```bash
-cd "D:/code/stock_robot" && python -m pytest tests/ -x --timeout=60 -q
+.venv/Scripts/python -m pytest tests/ -x --timeout=60 -q
 ```
 
 预期：全部通过。

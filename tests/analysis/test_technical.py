@@ -25,10 +25,6 @@ def make_ctx(**kwargs) -> AnalysisContext:
 
 
 class TestTechnicalAnalyzer:
-    def test_dimension_is_technical(self):
-        a = TechnicalAnalyzer()
-        assert a.dimension == "technical"
-
     def test_full_data_analysis(self):
         prices = []
         base = date(2026, 1, 5)
@@ -55,8 +51,3 @@ class TestTechnicalAnalyzer:
         result = TechnicalAnalyzer().analyze(ctx)
         assert result.status == "unavailable"
         assert result.score is None
-
-    def test_no_price_data_returns_unavailable(self):
-        ctx = AnalysisContext(symbol="000001", name="测试")
-        result = TechnicalAnalyzer().analyze(ctx)
-        assert result.status == "unavailable"

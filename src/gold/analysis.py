@@ -521,7 +521,8 @@ def _market(
         "unit": series.unit
         if series
         else ("元/克" if key == "domestic" else "美元/金衡盎司"),
-        "source": series.source if series else None,
+        "source": (f"{series.source}（AkShare）" if (series.parser or "").startswith("akshare-") else series.source)
+        if series else None,
         "source_url": series.source_url if series else None,
         "status": ("unavailable" if series is None or series.status == "unavailable"
                    else "ok" if fresh else "stale" if bars else "unavailable"),

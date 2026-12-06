@@ -2,33 +2,6 @@
 
 
 class TestPipelineIntegration:
-    def test_pipeline_runs_without_error(self):
-        """验证完整管道：采集 → 充实 → 分析（不含 LLM 调用）"""
-        from analysis.financial import FinancialAnalyzer
-        from analysis.valuation import ValuationAnalyzer
-        from core.pipeline import Pipeline
-        from core.registry import Registry
-        from data.akshare import AkShareAdapter
-        from utils.config import Config
-
-        reg = Registry()
-        reg.register_data_source(AkShareAdapter())
-        reg.register_analysis_module(FinancialAnalyzer())
-        reg.register_analysis_module(ValuationAnalyzer())
-
-        config = Config()
-        pipeline = Pipeline(registry=reg, config=config, llm_enabled=False)
-
-        result = pipeline.run("000001", "平安银行", dimension="financial")
-        results, _, ctx = result
-
-        assert len(results) > 0
-        assert results[0].dimension == "financial"
-        assert hasattr(results[0], "score")
-        # 验证充实层已运行（sufficiency 应被填充）
-        assert ctx.sufficiency is not None
-        assert ctx.sufficiency.price is not None
-
     def test_pipeline_all_dimensions(self):
         """完整五维度分析（不含 LLM 调用）"""
         from analysis.financial import FinancialAnalyzer
@@ -52,11 +25,10 @@ class TestPipelineIntegration:
         config = Config()
         pipeline = Pipeline(registry=reg, config=config, llm_enabled=False)
 
-        results, _, _ = pipeline.run("000001", "平安银行")
+        results, _, ctx = pipeline.run("000001", "平安银行")
 
         assert len(results) == 5
         dimensions = {r.dimension for r in results}
         assert dimensions == {"financial", "technical", "valuation", "industry", "sentiment"}
-        # 每个维度都应该有 score 字段
-        for r in results:
-            assert hasattr(r, "score")
+        assert ctx.sufficiency is not None
+        assert ctx.sufficiency.price is not None

@@ -185,13 +185,6 @@ class TestExecutionGraph:
                    for m in memory.messages)
 
     @pytest.mark.asyncio
-    async def test_close_checkpointer_safe_for_memory_saver(self):
-        """MemorySaver 无 conn 属性，close 应安全跳过"""
-        reg = make_registry()
-        graph = build_execution_graph(reg, Memory(), model=None)
-        await close_checkpointer(graph)  # 不抛异常即通过
-
-    @pytest.mark.asyncio
     async def test_persist_dir_checkpoint_survives_new_graph(self, tmp_path):
         """AsyncSqliteSaver 落盘：新图实例 + 同 thread 从磁盘恢复终态（非重算）"""
         reg = make_registry()

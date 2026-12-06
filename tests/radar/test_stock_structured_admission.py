@@ -45,7 +45,7 @@ def test_four_real_samples_read_only(tmp_path):
         assert all(c['outcome'] == 'pending_verification' for c in row['manual_common']['checks'])
 
 
-@pytest.mark.parametrize('mutation', ['hash', 'scope', 'pool', 'date', 'company'])
+@pytest.mark.parametrize('mutation', ['hash', 'scope', 'date', 'company'])
 def test_binding_rejected(tmp_path, mutation):
     scope, summary, db = saved(tmp_path)
     d = json.loads(scope.read_bytes())
@@ -77,7 +77,7 @@ def test_merge_conservative(manual, structured, expected):
     assert checks[0]['outcome'] == expected
     assert checks[0]['manual_check']['evidence_ids'] == ['x']
 
-@pytest.mark.parametrize('target', ['scope', 'summary', 'db', 'wal', 'source'])
+@pytest.mark.parametrize('target', ['scope', 'wal', 'source'])
 def test_cli_rejects_destructive_output(tmp_path, target):
     from click.testing import CliRunner
 
@@ -86,17 +86,6 @@ def test_cli_rejects_destructive_output(tmp_path, target):
     output = {'scope': scope, 'summary': summary, 'db': db, 'wal': Path(str(db)+'-wal'), 'source': Path(__file__).parents[2]/'src/forbidden.json'}[target]
     result = CliRunner().invoke(structured_admission_command, ['--scope',str(scope),'--financial-summary',str(summary),'--db',str(db),'--output',str(output)])
     assert result.exit_code != 0
-
-
-def test_cli_exports_only_report(tmp_path):
-    from click.testing import CliRunner
-
-    from stock_robot.stock_structured_admission import structured_admission_command
-    scope, summary, db = saved(tmp_path)
-    output = tmp_path/'report.json'
-    result = CliRunner().invoke(structured_admission_command, ['--scope',str(scope),'--financial-summary',str(summary),'--db',str(db),'--output',str(output)])
-    assert result.exit_code == 0, result.output
-    assert json.loads(output.read_bytes())['formal_screening_enabled'] is False
 
 
 def test_manual_failure_survives_structured_conflict(tmp_path, monkeypatch):

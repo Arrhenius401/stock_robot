@@ -33,3 +33,14 @@ async def test_resolve_readonly_old_snapshot_and_aliases(tmp_path, monkeypatch):
         a = (await client.get('/api/v1/indices/resolve',params={'q':'000300'})).json()
         assert a['entry']['market'] == 'a-shares'
         assert a['entry']['return_type'] == 'price'
+
+
+def test_nasdaq_price_and_total_return_resolve_separately():
+    from data.index_mapping import IndexMapping
+
+    mapping = IndexMapping()
+    price = mapping.resolve("Nasdaq-100")
+    total = mapping.resolve("Nasdaq-100 Total Return")
+    assert price and price.symbol == "NDX" and price.return_type == "price"
+    assert total and total.symbol == "XNDX" and total.return_type == "gross_total_return"
+    assert mapping.split_query("Nasdaq-100 Total Return，SOX") == ["Nasdaq-100 Total Return", "SOX"]

@@ -848,12 +848,12 @@ def create_app(
         """公开指数目录与人工核验的ETF跟踪关系，查询不触发行情采集。"""
         from dataclasses import asdict
 
-        from data.index_mapping import ETFIndexMapping, IndexMapping
+        from data.index_mapping import INDEX_MARKETS, ETFIndexMapping, IndexMapping
 
         mapping = IndexMapping()
         etfs = [item for item in ETFIndexMapping().entries()
                 if not q.strip() or q.strip().casefold() in f"{item.symbol} {item.name}".casefold()]
-        if market not in ("", "a-shares", "hk", "unknown"):
+        if market not in {"", "unknown", *INDEX_MARKETS}:
             raise HTTPException(status_code=422, detail="market 无效")
         matches = {entry.symbol: entry for entry in mapping.search(q) if not market or entry.market == market}
         for item in etfs:
@@ -894,9 +894,11 @@ def create_app(
             fetch_hsi_catalog,
             sync_catalog,
         )
+        from data.nasdaq_catalog import fetch_nasdaq_catalog
 
         fetchers = {"hsi": fetch_hsi_catalog, "cni": fetch_cni_catalog,
-                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2")}
+                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2"),
+                    "nasdaq": fetch_nasdaq_catalog}
         fetch = fetchers.get(source)
         if fetch is None:
             raise HTTPException(status_code=422, detail="不支持的指数目录来源")
@@ -1137,11 +1139,14 @@ def create_app(
     @app.post("/api/v1/index")
     async def index(request: Request):
         body = await request.json()
+        from data.index_mapping import ETFIndexMapping, IndexMapping
+
+        mapping = IndexMapping()
         raw_symbols = body.get("symbols")
         if raw_symbols is None:
             raw_symbols = [str(body.get("symbol", "")).strip()]
         elif isinstance(raw_symbols, str):
-            raw_symbols = raw_symbols.replace(",", " ").split()
+            raw_symbols = mapping.split_query(raw_symbols)
         elif isinstance(raw_symbols, (list, tuple)):
             # null 项直接跳过，避免 str(None) 变成 "None" 干扰后续校验
             raw_symbols = [str(s).strip() for s in raw_symbols if s is not None]
@@ -1158,12 +1163,10 @@ def create_app(
 
         from dataclasses import asdict
 
-        from data.index_mapping import ETFIndexMapping, IndexMapping
         from data.schemas import AnalysisTarget
         from utils.symbols import normalize_index_symbol, validate_index_symbol
 
         index_style = body.get("index_style")
-        mapping = IndexMapping()
         targets: list[AnalysisTarget] = []
         errors: list[str] = []
         etf_mapping = ETFIndexMapping()
@@ -1192,7 +1195,7 @@ def create_app(
                     target_type="index", symbol=normalized, name=normalized,
                     market="a-shares", index_style=index_style)
             else:
-                if entry.market not in ("a-shares", "hk", "us"):
+                if not entry.supported:
                     errors.append(f"指数 {entry.symbol} 的市场尚未核验，暂不可分析")
                     continue
                 target = AnalysisTarget(
@@ -1220,7 +1223,7 @@ def create_app(
             compare = None
             if result.compare is not None:
                 compare = {"headers": result.compare.headers, "valuation_cutoff": getattr(result.compare, "valuation_cutoff", ""),
-                           "rows": result.compare.rows}
+                           "comparison_end": getattr(result.compare, "comparison_end", ""), "rows": result.compare.rows}
             payload = {
                 "reports": [r.model_dump(mode="json") for r in result.reports],
                 "compare": compare,

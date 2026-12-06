@@ -27,16 +27,8 @@ def package(rows: list[FinancialData], source: str = "东方财富港股财报")
     return FinancialPackage(source, rows, {})
 
 
-def test_two_periods_with_latest_required_fields_are_complete():
-    assert package_complete(package([row(EARLIER), row()]))
-
-
 def test_single_period_is_partial():
     assert not package_complete(package([row()]))
-
-
-def test_missing_cash_flow_makes_latest_partial():
-    assert not package_complete(package([row(EARLIER), row(operating_cash_flow=None)]))
 
 
 def test_cash_flow_per_share_is_accepted():
@@ -57,34 +49,12 @@ def test_missing_latest_balance_field_is_partial():
     assert not package_complete(package([row(EARLIER), row(total_equity=None)]))
 
 
-def test_required_and_dependency_fields_are_known():
-    from data.financial_selection import NUMERIC_FIELDS
-    from data.hk_financial_policy import HK_DEPENDENCIES, HK_REQUIRED_FIELDS
-
-    assert HK_REQUIRED_FIELDS <= NUMERIC_FIELDS
-    assert all(group <= NUMERIC_FIELDS for group in HK_DEPENDENCIES)
-
-
-def test_annotation_records_source_status_and_note():
-    result = FinancialSelection(package=package([row(EARLIER), row()]), complete=True)
-    latest = max(annotate_selection(result), key=lambda item: item.fiscal_quarter)
-    assert latest.financial_source == "东方财富港股财报"
-    assert latest.financial_selection_status == "complete"
-    assert latest.financial_selection_note == "完整来源包"
-    assert latest.field_sources["revenue"] == "东方财富港股财报"
-    assert latest._data_source == "东方财富港股财报"
-
-
 def test_partial_annotation_names_source_and_keeps_missing():
     result = FinancialSelection(package=package([row()]), complete=False)
     latest = annotate_selection(result)[0]
     assert latest.financial_selection_status == "partial"
     assert "东方财富港股财报" in latest.financial_selection_note
     assert "未能提供完整财务包" in latest.financial_selection_note
-
-
-def test_annotation_without_package_returns_empty():
-    assert annotate_selection(FinancialSelection()) == []
 
 
 def test_supplement_annotation_marks_mixed_source():

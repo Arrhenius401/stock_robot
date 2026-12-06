@@ -1,6 +1,8 @@
 """单指数报告市场能力与展示口径。"""
 from dataclasses import dataclass
 
+from data.global_index import GLOBAL_INDEX_MARKETS
+
 _BASE = frozenset({"overview", "performance", "technical", "valuation"})
 _FACTS = ("technical", "valuation")
 _PLACEHOLDERS = (
@@ -46,7 +48,12 @@ class IndexProfile:
                 "placeholders": self.placeholders, "limitation": self.limitation}
 
 
-def profile_for(market: str, style: str | None) -> IndexProfile:
+def profile_for(market: str, style: str | None, *, symbol: str = "") -> IndexProfile:
+    if market in GLOBAL_INDEX_MARKETS:
+        return IndexProfile("global", GLOBAL_INDEX_MARKETS[market].label, market, style,
+                            _BASE | {"macro", "sentiment"}, (*_FACTS, "macro", "sentiment"),
+                            macro_kind="study", news_kind="market_search", valuation_kind="index",
+                            limitation="本币价格指数，分红和汇率变动不计入收益。")
     if market == "hk":
         return IndexProfile("hk", "港股指数", market, style, _BASE | {"capital", "macro", "sentiment"},
                             (*_FACTS, "capital", "macro", "sentiment"),
@@ -63,7 +70,7 @@ def profile_for(market: str, style: str | None) -> IndexProfile:
     if market == "us":
         return IndexProfile("us", "美股指数", market, style, _BASE | {"macro", "sentiment"},
                             (*_FACTS, "macro", "sentiment"), macro_kind="us",
-                            news_kind="market_search", valuation_kind="unsupported")
+                            news_kind="market_search", valuation_kind="index" if symbol in {"SPX", "NDX", "SOX", "DJI"} else "unsupported")
     if style == "overseas":
         return IndexProfile("overseas", "海外指数", market, style, _BASE | {"macro", "sentiment"},
                             _FACTS, valuation_kind="unsupported")

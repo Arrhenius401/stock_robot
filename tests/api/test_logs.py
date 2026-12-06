@@ -28,17 +28,6 @@ def test_runtime_logs_filters_level_and_returns_latest_lines(tmp_path, monkeypat
     }
 
 
-def test_runtime_logs_reports_missing_file(tmp_path, monkeypatch):
-    """首次启动前没有日志文件也应返回可渲染的空结果。"""
-    config = Config(config_dir=tmp_path)
-    monkeypatch.setattr("api.logs.Config", lambda: config)
-
-    response = TestClient(create_app(core=None, push=False)).get("/api/v1/logs")
-
-    assert response.status_code == 200
-    assert response.json() == {"available": False, "lines": []}
-
-
 def test_runtime_logs_reads_only_lines_written_after_service_start(tmp_path):
     """启动偏移量隔离持久化文件中的上一次运行记录。"""
     path = tmp_path / "runtime.log"

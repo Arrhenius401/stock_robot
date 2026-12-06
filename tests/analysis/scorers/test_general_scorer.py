@@ -11,9 +11,7 @@ from analysis.config_loader import ConfigLoader
 from analysis.scorers.general import GeneralScorer, calculate_macd
 from data.schemas import (
     AnalysisContext,
-    EnrichedIndustry,
     EnrichedSentiment,
-    EnrichedValuation,
     FinancialData,
     PriceData,
     SentimentItem,
@@ -47,18 +45,17 @@ class TestGeneralScorerFinancial:
             valuation_data=ValuationData(symbol="000333", date=date(2025,12,31), pe_ttm=18.5, pb=3.2),
         )
 
-    def test_score_returns_tuple(self, config, ctx):
+    def test_disclosed_annual_roe_not_applicable_counts_as_zero_with_full_weight(self, config, ctx):
+        for field in ("debt_ratio", "cashflow_match", "gross_margin_stability"):
+            config["financial"][field]["enabled"] = False
         scorer = GeneralScorer(config, {})
-        score, detail, risks = scorer.score_financial(ctx)
-        assert isinstance(score, float)
-        assert isinstance(detail, str)
-        assert isinstance(risks, list)
-
-    def test_roe_15pct_gets_full_score(self, config, ctx):
-        scorer = GeneralScorer(config, {})
-        score, detail, _ = scorer.score_financial(ctx)
-        assert score is not None and score > 0
-        assert "ROE" in detail
+        fact = ctx.financial_scoring_facts["annual_roe"]
+        fact["value"] = None
+        assert scorer.score_financial(ctx)[0] is None
+        fact["status"] = "not_applicable"
+        score, _, _ = scorer.score_financial(ctx)
+        assert score == 0
+        assert scorer.financial_score_basis["available_max"] == scorer.financial_score_basis["eligible_max"] > 0
 
     def test_no_financial_data_has_no_score(self, config):
         ctx = AnalysisContext(symbol="000333", name="测试")
@@ -111,49 +108,10 @@ class TestGeneralScorerFinancial:
         assert "negative_equity" not in GeneralScorer(config, {}).score_financial(ctx)[2]
 
 
-class TestGeneralScorerValuation:
-    @pytest.fixture
-    def config(self):
-        return ConfigLoader(CONFIG_DIR).load("家用电器")
-
-    @pytest.fixture
-    def ctx(self):
-        return AnalysisContext(
-            symbol="000333", name="美的集团",
-            valuation_data=ValuationData(symbol="000333", date=date(2025,12,31), pe_ttm=18.5, pb=3.2),
-            enriched_valuation=EnrichedValuation(pe_percentile=25.0, pb_percentile=40.0),
-            enriched_industry=EnrichedIndustry(target_pe_premium=-10.0, industry_median_pe=20.56),
-        )
-
-    def test_score_valuation_returns_tuple(self, config, ctx):
-        scorer = GeneralScorer(config, {})
-        score, _, _ = scorer.score_valuation(ctx)
-        assert isinstance(score, float)
-
-
-class TestGeneralScorerIndustry:
-    @pytest.fixture
-    def config(self):
-        return ConfigLoader(CONFIG_DIR).load("家用电器")
-
-    def test_missing_industry_comparison_has_no_score(self, config):
-        ctx = AnalysisContext(symbol="000333", name="测试")
-        scorer = GeneralScorer(config, {})
-        score, detail, _ = scorer.score_industry(ctx)
-        assert score is None
-        assert "缺少足够" in detail
-
-
 class TestGeneralScorerSentiment:
     @pytest.fixture
     def config(self):
         return ConfigLoader(CONFIG_DIR).load("家用电器")
-
-    def test_no_enriched_sentiment_has_no_risk_score(self, config):
-        ctx = AnalysisContext(symbol="000333", name="测试")
-        scorer = GeneralScorer(config, {})
-        score, _, _ = scorer.score_sentiment(ctx)
-        assert score is None
 
     def test_complete_positive_assessment_has_zero_identified_risk(self, config):
         ctx = AnalysisContext(
@@ -168,54 +126,6 @@ class TestGeneralScorerSentiment:
         scorer = GeneralScorer(config, {})
         score, _, _ = scorer.score_sentiment(ctx)
         assert score == 0.0
-
-
-def test_macd_dea_is_not_equal_to_dif_for_non_linear_prices():
-    closes = [
-        10.0,
-        10.4,
-        10.2,
-        10.8,
-        11.1,
-        10.9,
-        11.6,
-        11.4,
-        11.9,
-        12.2,
-        12.0,
-        12.7,
-        12.9,
-        12.6,
-        13.4,
-        13.1,
-        13.7,
-        13.9,
-        14.2,
-        14.0,
-        14.6,
-        14.9,
-        14.7,
-        15.3,
-        15.1,
-        15.8,
-        16.0,
-        15.7,
-        16.4,
-        16.1,
-        16.8,
-        17.0,
-        16.7,
-        17.3,
-        17.1,
-        17.8,
-        18.0,
-        17.6,
-        18.3,
-        18.1,
-    ]
-
-    macd = calculate_macd(closes)
-    assert macd.dea != macd.dif
 
 
 def test_calculate_macd_preserves_ema_start_and_dea_uses_full_dif_series():

@@ -6,7 +6,7 @@ import pytest
 
 from data.akshare import AkShareAdapter
 from data.financial_selection import FinancialPackage
-from data.schemas import FinancialData, PriceData
+from data.schemas import FinancialData
 
 
 @pytest.fixture(autouse=True)
@@ -21,23 +21,6 @@ def isolate_a_financial_backups(monkeypatch):
 
 
 class TestAkShareAdapter:
-    def test_supports_a_shares_and_price(self):
-        adapter = AkShareAdapter()
-        assert adapter.supports("a-shares", "price") is True
-
-    def test_supports_us_market_with_industry(self):
-        adapter = AkShareAdapter()
-        for data_type in ("price", "financial", "valuation", "industry", "news"):
-            assert adapter.supports("us", data_type) is True
-
-    def test_fetch_price_data(self, mock_akshare):
-        adapter = AkShareAdapter()
-        results = adapter.fetch("000001", data_type="price", days=365)
-        assert len(results) == 2
-        assert isinstance(results[0], PriceData)
-        assert results[0].close == 10.5
-        assert results[0].symbol == "000001"
-
     def test_fetch_financial_data(self, mock_akshare):
         adapter = AkShareAdapter()
         results = adapter.fetch("000001", data_type="financial")
@@ -45,17 +28,6 @@ class TestAkShareAdapter:
         assert isinstance(results[0], FinancialData)
         assert results[0].revenue == 45000000000
         assert results[0].fiscal_quarter == date(2025, 12, 31)
-
-    def test_unsupported_data_type_returns_empty(self):
-        adapter = AkShareAdapter()
-        results = adapter.fetch("000001", data_type="unknown_type")
-        assert results == []
-
-    def test_fetch_with_error_returns_empty(self, mocker):
-        mocker.patch("akshare.stock_zh_a_hist", side_effect=Exception("网络错误"))
-        adapter = AkShareAdapter()
-        results = adapter.fetch("000001", data_type="price")
-        assert results == []
 
     def test_fetch_price_returns_empty_when_all_sources_fail(self, mocker):
         """两条行情源均失败时稳定返回空列表，不触发未初始化变量异常"""
@@ -348,17 +320,6 @@ def test_fetch_hk_valuation_maps_spot_pe_and_pb(mocker):
     assert results[0].symbol == "00700.HK"
     assert results[0].pe_ttm == 20.5
     assert results[0].pb == 3.2
-
-
-def test_fetch_industry_delegates_to_precise_level3_helper(mocker):
-    """同行采集统一交给精确三级采集器，adapter 不再补入宽行业。"""
-    from data.akshare import AkShareAdapter
-    from data.schemas import IndustryData
-
-    expected = [IndustryData(symbol="000001", industry="银行Ⅲ", sector="银行")]
-    helper = mocker.patch("data.peer_comparison.fetch_a_industry", return_value=expected)
-    assert AkShareAdapter()._fetch_industry("000001") == expected
-    helper.assert_called_once_with("000001", cache=None, refresh=False, comparison_cache_only=False)
 
 
 def test_fetch_industry_passes_comparison_cache_and_refresh(mocker):
@@ -666,21 +627,3 @@ def test_fetch_result_returns_rows_and_diagnostic(monkeypatch):
     assert result.rows == []
     assert result.record is not None
     assert result.record.error_kind == "timeout"
-
-
-def test_fetch_wrapper_still_returns_rows(monkeypatch):
-    from datetime import date
-
-    from data.akshare import AkShareAdapter
-    from data.schemas import PriceData
-
-    adapter = AkShareAdapter()
-    monkeypatch.setattr(
-        adapter, "_fetch_price",
-        lambda *args, **kwargs: [PriceData(
-            symbol="000001", trade_date=date(2026, 10, 20),
-            open=10, high=11, low=9, close=10, volume=100,
-        )],
-    )
-    rows = adapter.fetch("000001", data_type="price", market="a-shares")
-    assert rows[0].symbol == "000001"

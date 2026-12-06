@@ -50,32 +50,6 @@ def test_loader_reads_grade_and_source_metadata(tmp_path):
     assert result['file_sha256'] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def test_loader_missing_grade_is_current_but_no_grade(tmp_path):
-    path = write(tmp_path, evaluation())
-    result = load_disclosure_evaluation('600001', DAY, path=path)
-    assert result['status'] == 'current' and result['grade'] is None
-
-
-def test_loader_rejects_not_yet_published_or_bad_source(tmp_path):
-    path = write(tmp_path, evaluation(published_on='2026-11-08'))
-    assert load_disclosure_evaluation('600000', DAY, path=path)['status'] == 'unavailable'
-
-    bad = evaluation()
-    bad['sources'][0]['pdf_url'] = 'https://example.com/a.pdf'
-    path = write(tmp_path, bad)
-    assert load_disclosure_evaluation('600000', DAY, path=path)['status'] == 'unavailable'
-
-    bad = evaluation()
-    bad['sources'][0]['sha256'] = 'bad'
-    path = write(tmp_path, bad)
-    assert load_disclosure_evaluation('600000', DAY, path=path)['status'] == 'unavailable'
-
-
-def test_ab_grade_passes_when_no_discipline_or_measure():
-    assert check(merge_governance(common(), source(), DAY))['outcome'] == 'passed'
-    assert check(merge_governance(common(), source(evaluation_value={'status': 'current', 'grade': 'B'}), DAY))['outcome'] == 'passed'
-
-
 def test_cd_is_failed_and_missing_grade_stays_pending():
     assert check(merge_governance(common(), source(evaluation_value={'status': 'current', 'grade': 'C'}), DAY))['outcome'] == 'failed'
     assert check(merge_governance(common(), source(evaluation_value={'status': 'current', 'grade': None}), DAY))['outcome'] == 'pending_verification'

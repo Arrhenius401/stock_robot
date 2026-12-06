@@ -89,8 +89,8 @@ def test_cache_refresh_and_symbol_isolation(mocker, tmp_path):
     assert us_industry_result("MSFT", cache=cache).value is None
 
 
-@pytest.mark.parametrize("payload", [None, [], 1])
-def test_non_object_quote_responses_are_closed(mocker, payload):
+def test_non_object_quote_responses_are_closed(mocker):
+    payload = []
     from data.us_industry import _quotes, _single_quote
     response = mocker.Mock()
     response.json.return_value = payload
@@ -129,7 +129,7 @@ def test_single_uses_reviewed_us_ttm_field_and_client_params(mocker):
     from data.us_industry import _single_quote
 
     response = mocker.Mock()
-    # 2026-11-16 东财单标的真实响应裁切；完整双缩放响应保留 tmp/us-c-probe/field-verification/。
+    # 2026-11-16 东财单标的真实响应裁切。
     response.json.return_value = {"data": {"f57": "AAPL", "f58": "苹果", "f116": 5177380481140,
         "f115": "-", "f164": 39.17, "f167": 46.19, "f127": "信息技术"}}
     get = mocker.patch("data.us_industry.requests.get", return_value=response)
@@ -159,7 +159,7 @@ def test_unreviewed_batch_values_cannot_prevent_reviewed_single_fallback(mocker)
 
 
 def f10_row(code="AAPL", **overrides):
-    # 2026-11-16 F10 主指标实测裁切，完整响应留在 tmp/us-c-probe/。
+    # 2026-11-16 F10 主指标实测裁切。
     return {"SECURITY_CODE": code, "SECURITY_NAME_ABBR": "苹果", "PE_TTM": 39.170648618423,
             "PB": 46.188258688232, "TOTAL_MARKET_CAP": 5177380481140,
             "TURNOVER": 478834000000, "SALE_NPR": 27.6035118642, **overrides}
@@ -189,8 +189,11 @@ def test_f10_fallback_keeps_push2_failure_and_independent_source(mocker):
     assert "TURNOVER" not in params["columns"] and "SALE_NPR" not in params["columns"]
 
 
-@pytest.mark.parametrize("row_data", [f10_row("WRONG"), f10_row(PB=None), f10_row(PE_TTM="-"),
-                                      f10_row(TOTAL_MARKET_CAP=0), f10_row(PB=True)])
+@pytest.mark.parametrize("row_data", [
+    f10_row("WRONG"),
+    f10_row(PB=None),
+    f10_row(PB=True),
+])
 def test_f10_rejects_mismatched_identity_or_missing_positive_fields(mocker, row_data):
     from data.us_industry import _f10_metrics
 

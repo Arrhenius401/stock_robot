@@ -1,7 +1,11 @@
 """网络异常重试装饰器 — 对瞬时连接错误指数退避重试"""
 import time
+from collections.abc import Callable
+from concurrent.futures import Future
 from functools import wraps
 from http.client import RemoteDisconnected
+from threading import Thread
+from typing import TypeVar
 
 import requests
 
@@ -13,6 +17,23 @@ NETWORK_ERRORS = (
     requests.exceptions.Timeout,
     requests.exceptions.ChunkedEncodingError,
 )
+
+
+_T = TypeVar("_T")
+
+
+def start_network_request(request: Callable[[], _T], *, name: str) -> Future[_T]:
+    """调用方可限时等待，迟到的网络线程不阻塞采集进程退出。"""
+    future: Future[_T] = Future()
+
+    def run() -> None:
+        try:
+            future.set_result(request())
+        except Exception as exc:  # noqa: BLE001 — 网络线程将原始异常转交调用方
+            future.set_exception(exc)
+
+    Thread(target=run, name=name, daemon=True).start()
+    return future
 
 
 def retry_on_network_error(max_attempts: int = 3, base_delay: float = 0.5):

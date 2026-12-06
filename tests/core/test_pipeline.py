@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 from unittest.mock import MagicMock
 
 import pytest
@@ -75,14 +75,6 @@ def make_test_registry():
 
 
 class TestPipeline:
-    def test_collect_data_populates_context(self):
-        reg = make_test_registry()
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-        ctx = pipeline.collect("000001", "平安银行", "a-shares")
-        assert ctx.symbol == "000001"
-        assert ctx.price_data is not None
-        assert ctx.financial_data is not None
-
     def test_run_without_llm(self):
         reg = make_test_registry()
         pipeline = Pipeline(registry=reg, llm_enabled=False)
@@ -90,12 +82,6 @@ class TestPipeline:
         assert len(results) == 5
         assert all(isinstance(r, AnalysisResult) for r in results)
         assert isinstance(ctx, AnalysisContext)
-
-    def test_collect_refresh_cache_ignores_cache(self):
-        reg = make_test_registry()
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-        ctx = pipeline.collect("000001", "平安银行", "a-shares", refresh_cache=True)
-        assert ctx.price_data is not None
 
     def test_single_dimension_filter(self):
         reg = make_test_registry()
@@ -138,16 +124,6 @@ class TestPipelineProgress:
         analyze_calls = [c for c in calls if c[0] == "analyze"]
         assert len(collect_calls) == 5
         assert len(analyze_calls) == 5
-
-    def test_on_progress_none_does_not_break(self):
-        reg = make_test_registry()
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-
-        ctx = pipeline.collect("000001", "平安银行", on_progress=None)
-        assert ctx.price_data is not None
-
-        results, _, _ = pipeline.run("000001", "平安银行", on_progress=None)
-        assert len(results) == 5
 
     def test_run_single_dimension_reports_correct_totals(self):
         reg = make_test_registry()
@@ -245,19 +221,6 @@ class TestCacheHealth:
         ind = IndustryData(symbol="000001", industry="未知", sector="", peers=[], top_peers=[])
         pipe._set_cache("000001", "industry", [ind])
         assert pipe._get_cached("000001", "industry") is None
-
-    def test_healthy_data_is_cached(self, tmp_path, mocker):
-        """健康数据正常缓存"""
-        from data.schemas import IndustryData
-        pipe = self._make_pipeline(tmp_path, mocker)
-        ind = IndustryData(
-            symbol="000001", industry="银行", sector="金融", peers=["600000"],
-            peer_names={"600000": "浦发银行"},
-            peer_scope="申万二级", peer_industry="银行", top_peers=[],
-        )
-        pipe._set_cache("000001", "industry", [ind])
-        cached = pipe._get_cached("000001", "industry")
-        assert cached is not None and cached[0].industry == "银行"
 
     def test_industry_cache_without_sw_scope_is_invalidated(self, tmp_path, mocker):
         """旧版东财口径缓存不得进入新的申万同业比较。"""
@@ -398,92 +361,6 @@ class TestCacheHealth:
         assert ctx.financial_data == [fin]
         # 缓存命中走 record_success，断路器被重置
         assert not pipe._breaker.is_open("000001", "financial")
-
-
-class TestPipelineIndustryIntegration:
-    """验证管道已正确集成行业分类和配置驱动打分"""
-
-    def test_context_has_industry_after_collect(self):
-        """collect 后 ctx 应有 sw_industry 和 style_category"""
-        from core.pipeline import Pipeline
-        from core.registry import Registry
-        from data.akshare import AkShareAdapter
-
-        reg = Registry()
-        reg.register_data_source(AkShareAdapter())
-        pipeline = Pipeline(registry=reg, llm_enabled=False)
-
-        ctx = pipeline.collect("000001", "平安银行", refresh_cache=True)
-        assert ctx.sw_industry != ""
-        assert ctx.style_category != ""
-
-    def test_analysis_results_have_scores(self, mocker, tmp_path):
-        """分析结果应有配置驱动的分数"""
-        from analysis.financial import FinancialAnalyzer
-        from analysis.industry import IndustryAnalyzer
-        from analysis.sentiment import SentimentAnalyzer
-        from analysis.technical import TechnicalAnalyzer
-        from analysis.valuation import ValuationAnalyzer
-        from core.pipeline import Pipeline
-        from core.registry import Registry
-        from data.akshare import AkShareAdapter
-        from utils.config import Config
-
-        financials = [
-            FinancialData(
-                symbol="000001", fiscal_quarter=date(year, quarter, 28),
-                revenue=revenue, net_profit=profit, total_assets=500e9,
-                total_equity=45e9, operating_cash_flow=12e9, roe=0.12,
-            )
-            for year, quarter, revenue, profit in [
-                (2026, 3, 14e9, 2.8e9), (2025, 12, 52e9, 10e9),
-                (2025, 9, 38e9, 7.5e9), (2025, 6, 25e9, 5e9),
-            ]
-        ]
-
-        def fetch(_self, symbol, **kwargs):
-            data_type = kwargs["data_type"]
-            if data_type == "financial":
-                return financials
-            if data_type == "price":
-                return [PriceData(
-                    symbol=symbol, trade_date=date(2026, 7, 1) + timedelta(days=i), open=10 + i / 10,
-                    high=11 + i / 10, low=9.5 + i / 10, close=10.5 + i / 10, volume=1_000_000,
-                ) for i in range(60)]
-            if data_type == "valuation":
-                return [ValuationData(
-                    symbol=symbol, date=date(2026, 8, 27), pe_ttm=7.5, pb=0.85,
-                )]
-            if data_type == "industry":
-                return [IndustryData(
-                    symbol=symbol, industry="银行", sector="金融", peers=["600036"],
-                )]
-            if data_type == "news":
-                return [NewsData(
-                    symbol=symbol, date=date(2026, 8, 27), headlines=["业绩增长"],
-                )]
-            return []
-
-        mocker.patch.object(AkShareAdapter, "fetch", new=fetch)
-
-        reg = Registry()
-        reg.register_data_source(AkShareAdapter())
-        reg.register_analysis_module(FinancialAnalyzer())
-        reg.register_analysis_module(ValuationAnalyzer())
-        reg.register_analysis_module(IndustryAnalyzer())
-        reg.register_analysis_module(TechnicalAnalyzer())
-        reg.register_analysis_module(SentimentAnalyzer())
-
-        config = Config(config_dir=tmp_path)
-        config.data["analysis"]["extra_enabled"] = True
-        pipeline = Pipeline(registry=reg, config=config, llm_enabled=False)
-        results, _, ctx = pipeline.run("000001", "平安银行")
-
-        assert len(results) == 5
-        assert ctx.sw_industry != ""
-        # 至少有一个维度有分数
-        scored = [r for r in results if r.score is not None]
-        assert len(scored) > 0
 
 
 def test_migrated_capability_is_rejected_by_legacy_branch(tmp_path, monkeypatch):

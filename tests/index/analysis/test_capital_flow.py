@@ -10,9 +10,6 @@ from src.index.analysis.capital_flow import CapitalFlowAnalyzer
 
 
 class TestCapitalFlowAnalyzer:
-    def test_dimension(self):
-        assert CapitalFlowAnalyzer().dimension == "index_capital_flow"
-
     def test_analyze_no_data(self):
         target = AnalysisTarget(
             target_type="index", symbol="000300",

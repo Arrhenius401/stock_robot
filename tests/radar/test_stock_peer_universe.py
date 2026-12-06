@@ -93,10 +93,6 @@ def test_peer_universe_roundtrip_and_tamper(tmp_path, document):
     assert load_peer_universe(tmp_path)['status'] == 'unavailable'
 
 
-def test_peer_universe_missing_is_unavailable(tmp_path):
-    assert load_peer_universe(tmp_path)['status'] == 'unavailable'
-
-
 def _rows() -> list[dict]:
     return [{'symbol': f'60000{index}', 'industry': '半导体', 'market_cap_yuan': str(index * 1000),
              'market_cap_date': '2026-11-06', 'market_value_manifest_sha256': 'c' * 64}

@@ -5,9 +5,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, cast
 
+from data.global_index import GLOBAL_INDEX_MARKETS
 from utils.paths import resource_root
 
 IndexStyle = Literal["broad", "sector", "overseas", "strategy"]
+INDEX_MARKETS = frozenset({"a-shares", "hk", "us", *GLOBAL_INDEX_MARKETS})
 _DATA = resource_root() / "data"
 
 
@@ -29,12 +31,22 @@ class IndexMappingEntry:
     capability: str = "unknown"
     verified_at: str | None = None
 
+    @property
+    def supported(self) -> bool:
+        if self.market in GLOBAL_INDEX_MARKETS:
+            return self.provider == "sina_global" and self.index_style == "overseas" and bool(self.price_symbol)
+        return self.market in INDEX_MARKETS
+
 
 class IndexMapping:
     """从 CSV 加载目录；旧四列格式仍可读取。"""
 
+    @staticmethod
+    def bundled_path() -> Path:
+        return _DATA / "index_mapping.csv"
+
     def __init__(self, csv_path: str | Path | None = None, *, snapshot_path: str | Path | None = None):
-        self._csv_path = Path(csv_path) if csv_path is not None else _DATA / "index_mapping.csv"
+        self._csv_path = Path(csv_path) if csv_path is not None else self.bundled_path()
         self._mapping: dict[str, IndexMappingEntry] = {}
         self.catalog_status: dict[str, bool | float | None] = {
             'hsi_loaded': False, 'hsi_aliases_loaded': False, 'hsi_updated_at': None,
@@ -42,7 +54,7 @@ class IndexMapping:
         self._load()
         if snapshot_path is None and csv_path is None:
             base = Path.cwd() / ".stock_robot"
-            for source in ("hsi", "cni", "csi1", "csi2", "sw"):
+            for source in ("hsi", "cni", "csi1", "csi2", "sw", "nasdaq"):
                 candidate = base / f"index-catalog-{source}.json"
                 if candidate.exists():
                     try:
@@ -66,6 +78,14 @@ class IndexMapping:
         hsi = all(item.provider == 'hsi' and item.market == 'hk' for item in items)
         aliases = load_catalog_aliases(path, items) if hsi else None
         for item in items:
+            if item.provider == "nasdaq":
+                existing = self.lookup(item.code)
+                if (existing and existing.provider == "nasdaq" and existing.verified_at
+                        and item.identity == f"nasdaq:{existing.symbol}" and item.market == "us"
+                        and item.return_type == existing.return_type
+                        and item.name in (existing.name, *existing.aliases)):
+                    additions[existing.symbol] = replace(existing, identity=item.identity)
+                continue
             if item.provider == "hsi" and item.market != "hk":
                 continue
             if item.provider not in ("hsi", "cni", "csi", "sw"):
@@ -114,6 +134,10 @@ class IndexMapping:
                     source_url=row.get("source_url") or "",
                     price_symbol=row.get("price_symbol") or symbol,
                     base_index=row.get("base_index") or "000300",
+                    identity=f"nasdaq:{symbol}" if row.get("provider") == "nasdaq" and row.get("verified_at") else "",
+                    return_type=row.get("return_type") or "price",
+                    capability=row.get("capability") or "unknown",
+                    verified_at=row.get("verified_at") or None,
                 )
 
     def lookup(self, symbol: str) -> IndexMappingEntry | None:
@@ -127,6 +151,18 @@ class IndexMapping:
         return tuple(entry for entry in self.entries() if not key or any(
             key in value.casefold() for value in (entry.symbol, entry.identity, entry.name, *entry.aliases)
         ))
+
+    def split_query(self, query: str) -> list[str]:
+        """分隔多指数输入，保留目录中确切匹配的含空格别名。"""
+        from utils.symbols import index_match_key
+
+        segments = [segment.strip() for segment in query.replace("，", ",").split(",") if segment.strip()]
+        if all(len(segment.split()) == 1 for segment in segments):
+            return segments
+        exact = {index_match_key(value) for entry in self.entries()
+                 for value in (entry.symbol, entry.name, *entry.aliases)}
+        return [part for segment in segments
+                for part in ([segment] if index_match_key(segment) in exact else segment.split())]
 
     def resolve_candidates(self, query: str) -> tuple[IndexMappingEntry, ...]:
         import re

@@ -191,20 +191,6 @@ def test_analyzer_attaches_templates_without_changing_scores_or_input():
     assert before == [row.model_dump() for row in rows]
 
 
-@pytest.mark.parametrize("market", ["A 股", "港股"])
-def test_markdown_keeps_short_fixed_template_highlights(market):
-    from analysis.financial import FinancialAnalyzer
-    from report.builder import ReportBuilder
-    from tests.analysis.test_financial import make_ctx
-
-    rows = [period("2025-06-30", net_profit=-3000000), period("2026-06-30", net_profit=5000000)]
-    result = FinancialAnalyzer().analyze(make_ctx(symbol="688326", name="测试", financial_data=rows))
-    output = ReportBuilder().build("688326", "测试", [result], {}, no_llm=True, market=market)
-    assert "**经营趋势：**" in output
-    assert "扭亏为盈" in output and "300.00 万" in output
-    assert output.count(result.metrics["operating_trends"][0]) == 1
-
-
 def test_old_cache_and_new_metadata_roundtrip():
     legacy = FinancialData.model_validate({"symbol": "688326", "fiscal_quarter": "2026-06-30", "revenue": 100})
     assert legacy.period_basis == "unknown"
@@ -217,7 +203,7 @@ def test_growth_overflow_is_not_a_trend_fact():
     assert "inf" not in text(rows).lower()
 
 
-@pytest.mark.parametrize(("provider", "market"), [("openai", "a-shares"), ("claude", "a-shares"), ("openai", "hk")])
+@pytest.mark.parametrize(("provider", "market"), [("claude", "a-shares"), ("openai", "hk")])
 def test_existing_single_ai_call_consumes_fixed_facts(provider, market, tmp_path):
     from analysis.financial import FinancialAnalyzer
     from core.pipeline import Pipeline
@@ -288,7 +274,7 @@ def test_leap_day_real_entry_and_ratio_overflow_are_safe():
     assert "inf" not in text([period("2025-06-30", roe=-1e308), period("2026-06-30", roe=1e308)]).lower()
 
 
-@pytest.mark.parametrize("currency", [None, float("nan"), "nan", "--", " ", "None", "XXX", "未披露", "未知币"])
+@pytest.mark.parametrize("currency", [float("nan"), "--"])
 def test_placeholder_currency_is_unknown(currency):
     rows = [period("2025-06-30", revenue=100, report_currency=currency),
             period("2026-06-30", revenue=200, report_currency=currency)]

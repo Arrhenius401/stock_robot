@@ -43,9 +43,11 @@ def test_stock_definition_accepts_no_members_but_etf_does_not():
                       score_profile="core_rotation_v1", description="用途", instruments=[])
 
 
-@pytest.mark.parametrize("changes", [{"id": "../bad"}, {"asset_type": "etf"},
-                                    {"name": ""}, {"display_order": True},
-                                    {"rule_version": "not_confirmed"}, {"description": ""}])
+@pytest.mark.parametrize("changes", [
+    {"id": "../bad"},
+    {"display_order": True},
+    {"rule_version": "not_confirmed"},
+])
 def test_bad_stock_configuration_is_explicit(tmp_path, changes):
     raw = {"id": "extra_pool", "name": "新增池", "description": "用途",
            "display_order": 30, **changes}

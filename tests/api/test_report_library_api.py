@@ -1,4 +1,6 @@
 """报告库 HTTP API 测试。"""
+from pathlib import Path
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -13,18 +15,6 @@ async def client(tmp_path, monkeypatch):
     transport = ASGITransport(app=create_app())
     async with AsyncClient(transport=transport, base_url="http://test") as item:
         yield item
-
-
-@pytest.mark.asyncio
-async def test_list_reports_endpoint(client):
-    resp = await client.get("/api/v1/reports")
-
-    assert resp.status_code == 200
-    payload = resp.json()
-    assert payload["total"] == 4
-    assert payload["reports"][0]["type"] == "stock"
-    assert any(report["type"] == "backtest" and report["has_equity_curve"]
-               for report in payload["reports"])
 
 
 @pytest.mark.asyncio
@@ -62,10 +52,21 @@ def test_chat_artifact_preserves_assessment_contract():
 
 
 @pytest.mark.asyncio
-async def test_legacy_report_retains_original_without_invented_snapshot(client):
+async def test_legacy_report_retains_original_without_invented_snapshot(client, tmp_path):
+    original = Path(__file__).parents[1] / "resources/report/qq-00700-unavailable-report.md"
+    data = original.read_bytes()
+    sample_path = tmp_path / "reports" / "stock" / "00700.HK" / "2026-11" / "00700.HK_20261117.md"
+    sample_path.parent.mkdir(parents=True)
+    sample_path.write_bytes(data)
     reports = (await client.get("/api/v1/reports")).json()["reports"]
     legacy = next(report for report in reports if report["legacy"])
-    detail = (await client.get(f"/api/v1/reports/{legacy['id']}")).json()
-    assert detail["report"]["legacy"] is True
-    assert detail["markdown"].replace("\r\n", "\n") == "# 贵州茅台\n\n旧版个股正文"
-    assert detail.get("stock_payload") is None
+    sample = next(report for report in reports if report["symbol"] == "00700.HK")
+    legacy_detail = (await client.get(f"/api/v1/reports/{legacy['id']}")).json()
+    assert legacy_detail["report"]["legacy"] is True
+    assert legacy_detail["markdown"].replace("\r\n", "\n") == "# 贵州茅台\n\n旧版个股正文"
+    assert legacy_detail.get("stock_payload") is None
+
+    sample_detail = await client.get(f"/api/v1/reports/{sample['id']}")
+    assert sample_detail.status_code == 200
+    assert sample_detail.json()["markdown"].encode("utf-8") == data
+    assert sample_detail.json().get("stock_payload") is None

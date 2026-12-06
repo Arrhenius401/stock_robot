@@ -543,6 +543,22 @@ class Pipeline:
             except Exception as error:  # noqa: BLE001 — 年度补取边界失败只跳过缺失子项
                 logger.warning("年度财务评分依据获取失败 %s: %s", symbol, type(error).__name__)
                 ctx.financial_scoring_facts = {"annual_roe": {"value": None, "reason": "年度依据获取失败"}}
+        if market == "a-shares" and dimension in (None, "financial") and ctx.industry_data is not None:
+            industry = ctx.industry_data.industry
+            if "银行" in industry or "保险" in industry or industry == "非银金融":
+                from data.a_financial_sources import financial_special_facts
+                from radar.provider_request import (
+                    ProviderRequestError,
+                    bounded_provider_call,
+                )
+
+                try:
+                    ctx.financial_special = bounded_provider_call(
+                        financial_special_facts.__module__, financial_special_facts.__name__,
+                        args=(symbol, datetime.now().astimezone().date()), timeout=10,
+                    )
+                except ProviderRequestError as error:
+                    logger.warning("金融专项数据获取失败 %s: %s", symbol, type(error).__name__)
         sentiment_enricher = SentimentEnricher()
         has_main_data = any(
             getattr(ctx.sufficiency, key).level != SufficiencyLevel.INSUFFICIENT
@@ -557,7 +573,9 @@ class Pipeline:
             ctx = sentiment_stage.enrich(ctx)
 
         # 加载按真实市场分类匹配的计分配置
-        industry_config = (self._config_loader.load_for_context(ctx)
+        from analysis.stock_model import load_stock_scoring_config
+
+        industry_config = (load_stock_scoring_config(ctx, self._config_loader)
                            if self._extra_analysis_enabled else None)
 
         results = []
@@ -617,6 +635,7 @@ class Pipeline:
                              context: AnalysisContext | None = None) -> dict[str, str]:
         """单次批量 LLM 调用，生成结构化解读"""
         commentary = {}
+        from analysis.stock_model import A_SHARE_WEIGHTS
         from report.quality import build_data_quality, has_analysis_data
         from report.scoring import compute_score_summary, participation_score
 
@@ -674,7 +693,9 @@ class Pipeline:
                     break
             available = r is not None and r.status in {"ok", "partial"}
             scoring_applicable = not (context is not None and context.market == "us" and dim == "sentiment")
-            scored = participation_score(r) is not None
+            if context is not None and context.market == "a-shares":
+                scoring_applicable = dim in A_SHARE_WEIGHTS
+            scored = scoring_applicable and participation_score(r) is not None
             scores.append({
                 "label": label,
                 "score": r.score if available and r and scored else None,
@@ -717,7 +738,9 @@ class Pipeline:
                 industry_note=industry_note,
                 name=name, symbol=symbol, scores=scores,
                 risk_flags=all_risk_flags,
-                score_summary=compute_score_summary(results),
+                score_summary=compute_score_summary(
+                    results, weights=A_SHARE_WEIGHTS if context and context.market == "a-shares" else None,
+                ),
                 covered_dims="、".join(covered) if covered else "无",
                 missing_dims="、".join(missing) if missing else "无",
                 analysis_facts=json.dumps([

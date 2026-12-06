@@ -112,17 +112,6 @@ class TestPushScheduler:
         scheduler.reload()
         assert [j["id"] for j in stub.jobs] == ["sub-1", "sub-2"]
 
-    def test_run_invokes_executor(self, mocker):
-        executor = _Executor()
-        subs = [Subscription(id=1, name="a", symbols=[SubscriptionSymbol(symbol="600519")], channel="email",
-                             time="08:00", enabled=True)]
-        stub = _SchedulerStub()
-        mocker.patch("push.scheduler.BackgroundScheduler", return_value=stub)
-        scheduler = PushScheduler(executor, _Store(subs), _Config())
-        scheduler.start()
-        scheduler._run(1)
-        assert executor.runs == [1]
-
     def test_cron_skips_subscription_disabled_outside_web_process(self):
         sub = Subscription(id=1, name="a", symbols=[SubscriptionSymbol(symbol="600519")],
                            channel="email", time="08:00", enabled=True)

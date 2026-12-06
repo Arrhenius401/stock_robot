@@ -18,13 +18,14 @@ def main() -> None:
     parser.add_argument("--budget", type=float, default=30)
     parser.add_argument("--retries", type=int, default=0)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--keep-raw", action="store_true", help="限期保留诊断原件")
     args = parser.parse_args()
     try:
         root = Path(__file__).resolve().parents[1]
         output = args.output or root / "tmp" / f"index-probe-{uuid4().hex}"
         result = run_probe(args.symbol, args.source, args.date, output,
                            root=root, provider=args.provider,
-                           timeout=args.timeout, budget=args.budget, retries=args.retries)
+                           timeout=args.timeout, budget=args.budget, retries=args.retries, keep_raw=args.keep_raw)
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))

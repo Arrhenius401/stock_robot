@@ -15,6 +15,7 @@ import requests
 
 from radar.provider_request import bounded_provider_call
 from radar.stocks.research_store import _symbol
+from radar.stocks.source_evidence import source_record
 from radar.stocks.structured_collect import _atomic, _json, _safe_path
 
 logger = logging.getLogger(__name__)
@@ -125,7 +126,7 @@ def collect_dividend(symbol: str, as_of: date, cache_dir: Path, *,
         manifest = root / f'{source}-{symbol}-{as_of.isoformat()}.json'
         _safe_path(manifest)
         try:
-            saved = _json(manifest.read_bytes())
+            saved = source_record(_json(manifest.read_bytes()), root, store=False)
             raw = base64.b64decode(saved['raw'], validate=True)
             fetched = datetime.fromisoformat(saved['fetched_at'])
             if (saved['version'] != VERSION or saved['url'] != url or saved['source'] != source or saved['symbol'] != symbol or saved['as_of'] != as_of.isoformat()
@@ -174,7 +175,7 @@ def collect_dividend(symbol: str, as_of: date, cache_dir: Path, *,
                                             else '分红原文结构或完整性校验未通过')
                     break
                 complete = {**result, 'status': 'complete'}
-                _atomic(manifest, json.dumps(complete, ensure_ascii=False).encode())
+                _atomic(manifest, json.dumps(source_record(complete, root, store=True), ensure_ascii=False).encode())
                 result = complete
                 result['cache_status'] = 'live'
                 break

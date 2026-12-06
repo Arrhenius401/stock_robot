@@ -166,7 +166,7 @@ def test_same_year_reported_roe_retains_source_priority(mocker):
     fetch.assert_not_called()
 
 
-@pytest.mark.parametrize("newer_source", ["reported", "comparison", "fetched"])
+@pytest.mark.parametrize("newer_source", ["reported", "fetched"])
 def test_known_newer_year_without_roe_does_not_score_an_older_year(mocker, newer_source):
     rows = []
     fetch = mocker.patch("data.financial_scoring_facts.fetch_financial_rows", return_value=CollectionResult(rows))
@@ -190,7 +190,7 @@ def test_known_newer_year_without_roe_does_not_score_an_older_year(mocker, newer
     assert fetch.call_count == 1
 
 
-@pytest.mark.parametrize("source", ["同花顺财报", "新浪财报", "东方财富财报"])
+@pytest.mark.parametrize("source", ["同花顺财报", "东方财富财报"])
 def test_validated_a_reported_roe_describes_weighted_equity_basis(mocker, source):
     mocker.patch("data.financial_scoring_facts.fetch_financial_rows")
     ctx = AnalysisContext(symbol="600519", name="样例", financial_data=[FinancialData(

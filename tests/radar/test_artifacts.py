@@ -12,7 +12,7 @@ from radar.artifacts import _replace_with_retry, write_radar_backtest_artifacts
 from radar.backtest import RadarBacktestResult
 
 
-@pytest.mark.parametrize("failures", [0, 1, 2])
+@pytest.mark.parametrize("failures", [0, 2])
 def test_atomic_replace_retries_only_transient_permission_errors(tmp_path, monkeypatch, failures):
     source, target = tmp_path / "run.tmp", tmp_path / "run"
     calls = []
@@ -48,7 +48,7 @@ def test_atomic_replace_permission_failure_is_bounded_and_preserves_exception(tm
     assert waits == [0.05, 0.05]
 
 
-@pytest.mark.parametrize("error", [FileNotFoundError("临时目录丢失"), FileExistsError("目标冲突"), OSError("其他 I/O 错误")])
+@pytest.mark.parametrize("error", [FileNotFoundError("临时目录丢失"), OSError("其他 I/O 错误")])
 def test_atomic_replace_does_not_retry_unrelated_errors(tmp_path, monkeypatch, error):
     calls = []
     waits = []

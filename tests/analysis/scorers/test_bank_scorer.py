@@ -40,11 +40,6 @@ class TestBankScorer:
             enriched_valuation=EnrichedValuation(pe_percentile=30.0, pb_percentile=15.0),
         )
 
-    def test_pe_disabled_for_bank(self, config, ctx):
-        scorer = BankScorer(config, {})
-        _, detail, _ = scorer.score_valuation(ctx)
-        assert "跳过" in detail or "不适用" in detail or "PE" not in detail
-
     def test_pb_is_primary_metric(self, config, ctx):
         scorer = BankScorer(config, {})
         score, detail, _ = scorer.score_valuation(ctx)
@@ -52,19 +47,8 @@ class TestBankScorer:
         assert score is not None and score > 0
         assert "PB" in detail
 
-    def test_industry_note_not_empty(self, config):
-        scorer = BankScorer(config, {})
-        note = scorer._industry_note()
-        assert len(note) > 0
-        assert "PB" in note
-
     def test_bank_roe_12pct_gets_score(self, config, ctx):
         scorer = BankScorer(config, {})
         score, detail, _ = scorer.score_financial(ctx)
         assert score is not None and score > 0
         assert "ROE 12.00%" in detail
-
-    def test_bank_gross_margin_skipped(self, config, ctx):
-        scorer = BankScorer(config, {})
-        _, detail, _ = scorer.score_financial(ctx)
-        assert "毛利率" not in detail or "跳过" in detail

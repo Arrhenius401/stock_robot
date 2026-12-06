@@ -197,6 +197,9 @@ class FinancialData(BaseModel):
     cash_flow_period_start: "date | None" = None
     # 显式持久化来源，不依赖不会进入 model_dump 的 _data_source。
     financial_source: str = ""
+    disclosed_on: date | None = None
+    version_on: date | None = None
+    parent_equity: float | None = None
     field_sources: dict[str, str] = Field(default_factory=dict)
     field_positions: dict[str, dict[str, str]] = Field(default_factory=dict)
     # 精度与业务等效位置分离；旧缓存缺证据，不能升级为原生精度。
@@ -275,6 +278,8 @@ class ValuationData(BaseModel):
     pe_history: dict[DateType, float] = Field(default_factory=dict)
     pb_history: dict[DateType, float] = Field(default_factory=dict)
     history_source: str = ""
+    listing_date: "date | None" = None
+    observed_valuation_dates: list[DateType] = Field(default_factory=list)
     history_window_days: int = 365
     history_window_label: str = "近一年"
     extended_pe_history: dict[DateType, float] = Field(default_factory=dict)
@@ -432,6 +437,7 @@ class AnalysisContext(BaseModel):
     enriched_valuation: EnrichedValuation | None = None
     enriched_industry: EnrichedIndustry | None = None
     enriched_sentiment: EnrichedSentiment | None = None
+    stock_scoring_config: dict[str, Any] | None = None
     financial_scoring_facts: dict[str, Any] = Field(default_factory=dict)
     financial_special: dict[str, Any] = Field(default_factory=dict)
     # 新版由额外分析流程启用；历史上下文仍走旧解读契约。
@@ -465,9 +471,18 @@ class AnalysisTarget(BaseModel):
     return_type: str = "price"
 
 
+class IndexDividendPoints(BaseModel):
+    """指定区间内逐交易日核验的累计股息点数。"""
+    start_date: date
+    end_date: date
+    trading_days: int = Field(gt=0)
+    points: float = Field(ge=0, allow_inf_nan=False)
+
+
 class IndexPriceData(PriceData):
     """指数日线行情（继承 PriceData 的 OHLCV 字段）"""
     turnover: float | None = None
+    dividend_points_12m: IndexDividendPoints | None = None
     change_pct: float | None = None
 
 
@@ -477,7 +492,14 @@ class IndexClosePriceData(BaseModel):
     symbol: str
     trade_date: date
     close: float = Field(ge=0)
+    dividend_points_12m: IndexDividendPoints | None = None
     change_pct: float | None = None
+
+
+class IndexRangePriceData(IndexClosePriceData):
+    """官方披露日高、日低与收盘点位，开盘点位未知。"""
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
 
 
 class IndexValuationData(BaseModel):
@@ -485,6 +507,7 @@ class IndexValuationData(BaseModel):
     symbol: str
     date: date
     pe_ttm: float | None = None
+    pe_ntm: float | None = None
     pb: float | None = None
     pe_percentile: float | None = None
     pb_percentile: float | None = None
@@ -506,7 +529,12 @@ class IndexValuationData(BaseModel):
     pb_source_url: str = ""
     pe_sample_count: int = 0
     pb_sample_count: int = 0
+    monthly_pe: "dict[date, float]" = Field(default_factory=dict)
+    monthly_pb: "dict[date, float]" = Field(default_factory=dict)
+    monthly_dividend_yield: "dict[date, float]" = Field(default_factory=dict)
+    monthly_valuation_source: str = ""
     valuation_notes: list[str] = Field(default_factory=list)
+    external_evidence: dict[str, dict[str, str]] = Field(default_factory=dict)
 
 
 class CapitalFlowData(BaseModel):
@@ -538,6 +566,7 @@ class MacroContext(BaseModel):
     pmi: float | None = None
     usd_cny: float | None = None
     indicator_dates: dict[str, str] = Field(default_factory=dict)
+    local_evidence: list[dict[str, str | float]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     shibor_percentile: float | None = None
     pmi_percentile: float | None = None
@@ -583,7 +612,7 @@ class IndexAnalysisContext(BaseModel):
     target: AnalysisTarget
     extra_analysis_enabled: bool = True
     collection_records: dict[str, DataCollectionRecord] = Field(default_factory=dict)
-    price_data: list[IndexPriceData | IndexClosePriceData] = Field(default_factory=list)
+    price_data: list[IndexPriceData | IndexRangePriceData | IndexClosePriceData] = Field(default_factory=list)
     valuation_data: IndexValuationData | None = None
     capital_flow: CapitalFlowData | None = None
     macro: MacroContext | None = None

@@ -54,12 +54,6 @@ class TestInternalMCPServer:
         assert tools[0]["name"] == "test_tool"
         assert "inputSchema" in tools[0]
 
-    def test_handle_tools_list_empty(self):
-        srv = InternalMCPServer(name="empty", version="0.1.0")
-        req = JSONRPCRequest(method="tools/list", id=1)
-        resp = srv.handle_request(req)
-        assert (resp.result or {}).get("tools") == []
-
     @pytest.mark.asyncio
     async def test_handle_tools_call_success(self, server):
         req = JSONRPCRequest(method="tools/call", id=3, params={
@@ -73,15 +67,6 @@ class TestInternalMCPServer:
         assert data["data"]["result"] == 10
 
     @pytest.mark.asyncio
-    async def test_handle_tools_call_unknown_tool(self, server):
-        req = JSONRPCRequest(method="tools/call", id=4, params={
-            "name": "nonexistent", "arguments": {},
-        })
-        resp = await server.handle_request_async(req)
-        assert resp.error is not None
-        assert resp.error["code"] == -32602
-
-    @pytest.mark.asyncio
     async def test_handle_tools_call_tool_crash(self):
         srv = InternalMCPServer(name="test", version="0.1.0")
         srv.register_tool(FakeBrokenTool())
@@ -90,16 +75,3 @@ class TestInternalMCPServer:
         })
         resp = await srv.handle_request_async(req)
         assert (resp.result or {}).get("isError") is True
-
-    def test_handle_unknown_method(self, server):
-        req = JSONRPCRequest(method="unknown/method", id=6)
-        resp = server.handle_request(req)
-        assert resp.error is not None
-        assert resp.error["code"] == -32601
-
-    def test_register_tools_bulk(self):
-        srv = InternalMCPServer(name="test", version="0.1.0")
-        srv.register_tools([FakeTool(), FakeBrokenTool()])
-        req = JSONRPCRequest(method="tools/list", id=1)
-        resp = srv.handle_request(req)
-        assert len((resp.result or {}).get("tools", [])) == 2

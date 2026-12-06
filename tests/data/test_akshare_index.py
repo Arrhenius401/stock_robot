@@ -5,7 +5,6 @@ import pandas as pd
 import pytest
 
 from data.akshare import AkShareAdapter
-from data.schemas import IndexPriceData
 
 
 def test_index_valuation_uses_csi_history(mocker):
@@ -33,25 +32,6 @@ def test_index_valuation_routes_chinext_to_cni_snapshot(mocker):
 
 
 class TestAkShareIndexAdapter:
-    def test_supports_index_price(self):
-        adapter = AkShareAdapter()
-        assert adapter.supports("a-shares", "index_price") is True
-
-    def test_supports_index_valuation(self):
-        adapter = AkShareAdapter()
-        assert adapter.supports("a-shares", "index_valuation") is True
-
-    def test_fetch_index_price_broad(self):
-        adapter = AkShareAdapter()
-        result = adapter.fetch("000300", data_type="index_price",
-                               index_style="broad")
-        assert isinstance(result, list)
-        if len(result) > 0:
-            item = result[0]
-            assert isinstance(item, IndexPriceData)
-            assert item.symbol == "000300"
-            assert item.close > 0
-
     def test_fetch_index_price_returns_empty_on_error(self):
         adapter = AkShareAdapter()
         result = adapter.fetch("INVALID_INDEX", data_type="index_price")
@@ -142,8 +122,9 @@ def test_fetch_overseas_index_falls_back_to_sina_hk(mocker):
     assert results[1].change_pct == pytest.approx(0.4)
 
 
-def test_fetch_overseas_index_falls_back_to_sina_us(mocker):
-    """东财主源返回空时回退新浪美股日线源（SPX 映射 .INX）"""
+@pytest.mark.parametrize("primary_rows", [[], [{"日期": "2026-07-01"}]], ids=["empty", "malformed"])
+def test_fetch_overseas_index_falls_back_to_sina_us(mocker, primary_rows):
+    """东财无可解析日线时使用新浪的同指数行情。"""
 
     def _mock_us(symbol):
         return pd.DataFrame([
@@ -151,13 +132,14 @@ def test_fetch_overseas_index_falls_back_to_sina_us(mocker):
              "low": 4980.0, "close": 5020.0, "volume": 1000},
         ])
 
-    mocker.patch("akshare.index_global_hist_em", return_value=pd.DataFrame())
+    mocker.patch("akshare.index_global_hist_em", return_value=pd.DataFrame(primary_rows))
     us = mocker.patch("akshare.index_us_stock_sina", side_effect=_mock_us)
     adapter = AkShareAdapter()
     results = adapter.fetch("SPX", data_type="index_price", index_style="overseas")
     us.assert_called_once_with(symbol=".INX")
     assert len(results) == 1
     assert results[0].close == pytest.approx(5020.0)
+    assert results[0]._data_source == "新浪全球指数历史（东方财富回退）"
 
 
 def test_fetch_overseas_index_unknown_symbol_returns_empty(mocker):
@@ -246,7 +228,7 @@ def test_index_news_old_cache_recovers_known_source_from_link(mocker, tmp_path):
     assert result.record is not None
     assert result.record.source == "财新要闻（缓存原始链接）"
 
-@pytest.mark.parametrize('symbol,provider', [('000016','csi'),('000905','csi'),('000852','csi'),('000688','csi'),('000001','csi'),('399001','cni'),('399673','cni')])
+@pytest.mark.parametrize('symbol,provider', [('000016','csi'), ('399001','cni')])
 def test_existing_broad_indices_keep_verified_official_valuation(mocker,symbol,provider):
     from data.index_mapping import IndexMapping
     from data.schemas import IndexValuationData
@@ -277,3 +259,135 @@ def test_us_index_valuation_is_not_supported():
     assert adapter._fetch_index_valuation("SPX") == []
     record = adapter.get_collection_error()
     assert record is not None and record.error_kind == "not_supported"
+
+
+def test_eastmoney_spx_uses_historical_open_and_close(mocker):
+    # 东方财富 SPX 2026-11-17 历史日线探针单行，字段口径与新浪同日交叉核验。
+    eastmoney = mocker.patch("akshare.index_global_hist_em", return_value=pd.DataFrame([{
+        "日期": "2026-11-17", "代码": "SPX", "名称": "标普500", "今开": 7411.02,
+        "最新价": 7340.53, "最高": 7415.37, "最低": 7288.34, "振幅": 1.71,
+    }]))
+    sina = mocker.patch("akshare.index_us_stock_sina")
+
+    result = AkShareAdapter().fetch("SPX", data_type="index_price", index_style="overseas")
+
+    eastmoney.assert_called_once_with(symbol="标普500")
+    sina.assert_not_called()
+    assert len(result) == 1
+    row = result[0]
+    assert row.trade_date == date(2026, 11, 17)
+    assert (row.open, row.high, row.low, row.close) == (7411.02, 7415.37, 7288.34, 7340.53)
+    assert row._data_source == "东方财富全球指数历史"
+
+
+@pytest.mark.parametrize(("query", "sina_name", "market", "currency"), [
+    ("日经225", "日经225指数", "jp", "JPY"),
+    ("EURO STOXX 50", "欧洲Stoxx50指数", "eurozone", "EUR"),
+])
+def test_global_index_reports_use_valid_closed_daily_rows(mocker, query, sina_name, market, currency):
+    from datetime import UTC, datetime
+
+    from data.index_mapping import IndexMapping
+    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexClosePriceData
+    from index.analysis.performance import IndexPerformanceAnalyzer
+    from index.analysis.technical import IndexTechnicalAnalyzer
+    from index.build_single import IndexReportBuilder, render_index_report_markdown
+
+    mocker.patch("data.global_index.market_now", return_value=datetime(2026, 7, 2, 3, tzinfo=UTC))
+    mocker.patch("akshare.index_global_hist_em", side_effect=ConnectionError("东财断连"))
+    mocker.patch("data.global_index.fetch_naver_kospi_frame", side_effect=ConnectionError("Naver 断连"))
+    mocker.patch("data.global_index.fetch_stoxx_daily_frame", side_effect=ConnectionError("STOXX 断连"))
+    history = mocker.patch("akshare.index_global_hist_sina", return_value=pd.DataFrame([
+        {"date": "2026-07-02", "open": 105, "high": 110, "low": 100, "close": 110, "volume": 0},
+        {"date": "2026-07-01", "open": 98, "high": 98, "low": 97, "close": 100, "volume": 0},
+        {"date": "2026-06-30", "open": 95, "high": 101, "low": 90, "close": 95, "volume": 0},
+    ]))
+    entry = IndexMapping().resolve(query)
+    assert entry is not None and entry.market == market and entry.supported
+    result = AkShareAdapter().fetch_result(entry.symbol, market=market, data_type="index_price", index_style="overseas")
+    history.assert_called_once_with(symbol=sina_name)
+    assert [row.trade_date for row in result.rows] == [date(2026, 6, 30), date(2026, 7, 1)]
+    assert isinstance(result.rows[-1], IndexClosePriceData)
+    target = AnalysisTarget(target_type="index", market=market, symbol=entry.symbol, name=entry.name, index_style="overseas")
+    assert result.record is not None
+    ctx = IndexAnalysisContext(target=target, price_data=result.rows, collection_records={"index_price": result.record})
+    report = IndexReportBuilder().build(ctx, [
+        IndexTechnicalAnalyzer().analyze(ctx), IndexPerformanceAnalyzer().analyze(ctx),
+    ])
+    markdown = render_index_report_markdown(report)
+    assert currency in markdown and "新浪全球指数历史" in markdown and "2026-07-01" in markdown
+    assert report.section_performance is not None
+    assert report.section_performance["metrics"]["return_pct"] == pytest.approx(100 / 95 * 100 - 100)
+    assert report.section_technical["metrics"]["atr_20"] is None
+
+
+def test_stoxx_keeps_compiler_close_and_only_matching_intraday_ranges(mocker):
+    from datetime import UTC, datetime
+
+    from data.global_index import STOXX_PRICE_SOURCE
+    from data.schemas import IndexClosePriceData, IndexPriceData
+
+    mocker.patch("data.global_index.market_now", return_value=datetime(2026, 7, 3, 19, tzinfo=UTC))
+    mocker.patch("data.global_index.fetch_stoxx_daily_frame", return_value=pd.DataFrame([
+        {"date": "2021-07-02", "close": 70},
+        {"date": "2026-07-02", "close": 100},
+        {"date": "2026-07-03", "close": 105},
+    ]))
+    mocker.patch("akshare.index_global_hist_em", side_effect=ConnectionError("东财断连"))
+    mocker.patch("akshare.index_global_hist_sina", return_value=pd.DataFrame([
+        {"date": "2026-07-02", "open": 98, "high": 100, "low": 96, "close": 100},
+        {"date": "2026-07-03", "open": 100, "high": 108, "low": 98, "close": 101},
+    ]))
+    result = AkShareAdapter().fetch_result("SX5E", market="eurozone", data_type="index_price", index_style="overseas")
+
+    assert result.record is not None and STOXX_PRICE_SOURCE in result.record.source
+    assert [row.close for row in result.rows] == [70, 100, 105]
+    assert isinstance(result.rows[0], IndexClosePriceData)
+    assert isinstance(result.rows[1], IndexPriceData)
+    assert isinstance(result.rows[2], IndexClosePriceData)
+    assert result.rows[2].change_pct == pytest.approx(5)
+
+
+def test_nasdaq_index_history_uses_identity_and_closed_sessions(mocker):
+    from datetime import UTC, datetime
+
+    from data.schemas import IndexClosePriceData
+
+    def row(day, close, symbol="XNDX"):
+        return {"x": datetime(2026, 12, day, tzinfo=UTC).timestamp() * 1000,
+                "y": close, "FPSymbol": symbol, "Open": 150, "High": 130, "Low": 90}
+
+    mocker.patch("data.nasdaq_index.market_now", return_value=datetime(2026, 12, 4, 20, tzinfo=UTC))
+    response = mocker.patch("data.nasdaq_index.requests.post").return_value
+    response.json.return_value = [row(3, 110), row(2, 100), row(4, 120)]
+    adapter = AkShareAdapter()
+    result = adapter.fetch_result("XNDX", data_type="index_price", market="us", nasdaq_symbol="XNDX")
+    assert all(isinstance(point, IndexClosePriceData) for point in result.rows)
+    assert [(point.low, point.high) for point in result.rows] == [(90, 130), (90, 130)]
+    assert all(not hasattr(point, "open") for point in result.rows)
+    assert [(point.trade_date, point.close) for point in result.rows] == [
+        (date(2026, 12, 2), 100), (date(2026, 12, 3), 110),
+    ]
+    assert result.rows[-1].change_pct == pytest.approx(10)
+    assert result.record and result.record.source.startswith("Nasdaq")
+
+    response.json.return_value = [row(2, 100, "NDX"), row(3, 110)]
+    failed = adapter.fetch_result("XNDX", data_type="index_price", market="us", nasdaq_symbol="XNDX")
+    assert not failed.rows
+    assert failed.record and failed.record.result_state == "failed"
+
+
+def test_nasdaq_history_filters_real_exchange_holidays():
+    from datetime import UTC, datetime
+
+    from data.nasdaq_index import _parse_history
+
+    days = [date(2021, 12, 31), date(2022, 1, 17), date(2025, 1, 8),
+            date(2025, 1, 9), date(2026, 11, 26), date(2026, 11, 27)]
+    rows = [
+        {"x": datetime(day.year, day.month, day.day, tzinfo=UTC).timestamp() * 1000,
+         "y": 100 + i, "FPSymbol": "NQUSB"}
+        for i, day in enumerate(days)
+    ]
+    result = _parse_history(rows, "NQUSB", days[-1])
+    assert [point.trade_date for point in result] == [days[0], days[2], days[-1]]

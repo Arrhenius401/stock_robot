@@ -11,6 +11,7 @@ from analysis.industry import IndustryAnalyzer
 from analysis.sentiment import SentimentAnalyzer
 from analysis.technical import TechnicalAnalyzer
 from analysis.valuation import ValuationAnalyzer
+from api.report_library import get_report_detail, list_reports
 from core.pipeline import Pipeline
 from core.registry import Registry
 from data.akshare import AkShareAdapter
@@ -123,9 +124,14 @@ def test_real_financial_rows_survive_price_outage_through_saved_report(tmp_path,
         cached = pipeline.collect(symbol, name, market="hk", data_types=["financial"])
         assert cached.collection_records["financial"].cache_status == "cache"
         assert "现金流量表" in cached.collection_records["financial"].error_message
-    saved = ReportFormatter.save(markdown, symbol, category="stock", stock_payload=payload)
-    assert saved.read_text(encoding="utf-8") == markdown
-    saved_payload = json.loads(saved.with_suffix(".report.json").read_text(encoding="utf-8"))["payload"]
+    root = tmp_path / "reports"
+    saved = ReportFormatter.save(markdown, symbol, output_dir=root, category="stock", stock_payload=payload)
+    assert saved.parent.parent.name == "00700.HK"
+    summary, = list_reports(root)
+    detail = get_report_detail(root, summary.id)
+    assert detail.markdown == markdown
+    saved_payload = detail.stock_payload
+    assert saved_payload is not None and saved_payload["symbol"] == symbol
     assert saved_payload["market"] == "hk"
     assert saved_payload["dimensions"]["financial"]["metrics"]["revenue"] == 396431000000
     assert saved_payload["dimensions"]["financial"]["metrics"]["gross_margin_basis"] == latest.gross_margin_basis

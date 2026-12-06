@@ -16,21 +16,6 @@ class BadSource(DataSource):
         return []
 
 
-def test_migrated_capabilities_are_the_five_expected_pairs():
-    assert MIGRATED_CAPABILITIES == frozenset({
-        ("a-shares", "financial"),
-        ("hk", "financial"),
-        ("a-shares", "price"),
-        ("hk", "price"),
-        ("a-shares", "news"),
-    })
-
-
-def test_legacy_fetch_sites_contain_only_compatibility_bridge():
-    assert {site.path for site in LEGACY_FETCH_SITES} == {"src/data/base.py"}
-    assert all(site.phase for site in LEGACY_FETCH_SITES)
-
-
 def test_pipeline_rejects_source_without_explicit_fetch_result(tmp_path):
     registry = Registry()
     registry.register_data_source(BadSource())

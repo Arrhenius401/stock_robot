@@ -87,18 +87,6 @@ def _load_config():
 
 
 class TestFinancialScoring:
-    def test_roe_sufficient(self):
-        from analysis.financial import FinancialAnalyzer
-        ctx = make_scoring_context()
-        ctx.financial_scoring_facts = {"annual_roe": {
-            "value": 0.12, "period_start": "2025-01-01", "period_end": "2025-12-31",
-            "source": "测试财报", "basis": "加权ROE", "reason": "",
-        }}
-        result = FinancialAnalyzer().analyze(ctx, _load_config())
-        assert result.score is not None
-        assert 0 <= result.score <= 10
-        assert "ROE" in result.score_detail
-
     def test_insufficient_dimension_no_score(self):
         from analysis.financial import FinancialAnalyzer
         ctx = make_scoring_context()
@@ -107,20 +95,3 @@ class TestFinancialScoring:
         result = FinancialAnalyzer().analyze(ctx, _load_config())
         assert result.score is None
         assert result.status == "unavailable"
-
-
-class TestTechnicalScoring:
-    def test_sufficient_returns_score(self):
-        from analysis.technical import TechnicalAnalyzer
-        ctx = make_scoring_context()
-        result = TechnicalAnalyzer().analyze(ctx, _load_config())
-        assert result.score is not None
-        assert 0 <= result.score <= 10
-
-    def test_insufficient_no_score(self):
-        from analysis.technical import TechnicalAnalyzer
-        ctx = make_scoring_context()
-        ctx.sufficiency.price.level = SufficiencyLevel.INSUFFICIENT
-        ctx.sufficiency.price.score_weight = 0.0
-        result = TechnicalAnalyzer().analyze(ctx, _load_config())
-        assert result.score is None

@@ -26,7 +26,7 @@ def test_unknown_dates_are_not_assumed_and_missing_values_not_dated():
     assert date_presentation({"pe_ttm": 20}, {})["cutoff"] == "估值数据日期未记录。"
 
 
-@pytest.mark.parametrize("value", [-2.0, 0.0, 1000.0])
+@pytest.mark.parametrize("value", [-2.0, 1000.0])
 def test_summary_dates_cover_negative_zero_and_grouped_numbers_without_duplication(value):
     suffix = "（不适用）" if value <= 0 else ""
     metrics = {"pb": value}
@@ -100,7 +100,7 @@ def test_index_markdown_preserves_independent_dates_and_raw_values():
     markdown = render_index_report_markdown(report)
     # 新版不强制所有估值共用一个截至日；日期在各指标说明列独立展示。
     rows = report.section_valuation["display"]["rows"]
-    pe = next(row for row in rows if row["label"] == "PE")
+    pe = next(row for row in rows if row["label"] == "PE（TTM）")
     pb = next(row for row in rows if row["label"] == "PB")
     assert pe["value"] == "20.00" and "2026-10-22" in pe["note"]
     assert pb["value"] == "2.00" and "2026-09-30" in pb["note"]

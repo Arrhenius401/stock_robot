@@ -47,9 +47,9 @@
 
 ## 测试与验收
 
-所有pytest使用D:/code/stock_robot/.venv/Scripts/python -m pytest，PYTHONPATH本树src；tmp/pytest/<scope>-<PID>-<GUID>每次唯一，缓存同目录。Ruff/Pyright复用主仓.venv工具。代理只运行自己相关范围，主会话最终按改动范围整合验证，必要时Changed -Files，无自动Full。
+所有pytest使用./.venv/Scripts/python -m pytest，PYTHONPATH本树src；tmp/pytest/<scope>-<PID>-<GUID>每次唯一，缓存同目录。Ruff/Pyright复用主仓.venv工具。代理只运行自己相关范围，主会话最终按改动范围整合验证，必要时Changed -Files，无自动Full。
 
-独立规格审查和质量审查（S级）+修复复核。正式入口使用D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765且PYTHONPATH指本树，隔离配置/缓存/输出。浏览器真实提交000300/399006，验证返回与真实来源说明、库/抽屉、历史兼容、错误/重试；390px与宽屏测量，无页面溢出。前端/会话变更覆盖真实发送、切换/返回与可见错误，AI真实付费调用不增加，用关闭模式真实验收并测试失败分支。截图日志tmp，记录未覆盖的真实模型质量等风险。
+独立规格审查和质量审查（S级）+修复复核。正式入口使用./.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765且PYTHONPATH指本树，隔离配置/缓存/输出。浏览器真实提交000300/399006，验证返回与真实来源说明、库/抽屉、历史兼容、错误/重试；390px与宽屏测量，无页面溢出。前端/会话变更覆盖真实发送、切换/返回与可见错误，AI真实付费调用不增加，用关闭模式真实验收并测试失败分支。截图日志tmp，记录未覆盖的真实模型质量等风险。
 
 最后同事项源/测试/设计/计划一笔中文本地提交，git diff --cached --check。未授权push/merge/release。主仓不改、预览不提交。
 

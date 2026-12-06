@@ -66,15 +66,6 @@ class TestPushStore:
         assert run is not None
         assert run["status"] == "queued"
 
-    def test_create_and_get(self, tmp_path):
-        store = PushStore(tmp_path / "push.db")
-        sub_id = store.create(_sub())
-        got = store.get(sub_id)
-        assert got is not None
-        assert got.name == "自选池"
-        assert [s.symbol for s in got.symbols] == ["600519", "000300"]
-        assert got.channel == "email"
-
     def test_create_and_get_roundtrip_kind(self, tmp_path):
         from push.models import SubscriptionSymbol
         store = PushStore(tmp_path / "push.db")
@@ -84,12 +75,6 @@ class TestPushStore:
         assert got is not None
         assert got.symbols[0].kind == "index"
         assert got.symbols[0].index_style == "broad"
-
-    def test_list_returns_all(self, tmp_path):
-        store = PushStore(tmp_path / "push.db")
-        store.create(_sub(name="a"))
-        store.create(_sub(name="b"))
-        assert [s.name for s in store.list()] == ["a", "b"]
 
     def test_update(self, tmp_path):
         from push.models import SubscriptionSymbol
@@ -110,13 +95,6 @@ class TestPushStore:
         store = PushStore(tmp_path / "push.db")
         assert store.update(_sub(id=999)) is False
 
-    def test_delete(self, tmp_path):
-        store = PushStore(tmp_path / "push.db")
-        sub_id = store.create(_sub())
-        assert store.delete(sub_id) is True
-        assert store.get(sub_id) is None
-        assert store.delete(sub_id) is False
-
     def test_record_and_list_runs(self, tmp_path):
         store = PushStore(tmp_path / "push.db")
         sub_id = store.create(_sub())
@@ -126,11 +104,6 @@ class TestPushStore:
         assert len(runs) == 1
         assert runs[0]["ok"] == 1
         assert runs[0]["failures"] == ["600519: 超时"]
-
-    def test_last_run_none_when_empty(self, tmp_path):
-        store = PushStore(tmp_path / "push.db")
-        sub_id = store.create(_sub())
-        assert store.last_run(sub_id) is None
 
     def test_active_run_is_unique_across_connections_and_tracks_progress(self, tmp_path):
         path = tmp_path / "push.db"

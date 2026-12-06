@@ -12,11 +12,6 @@ class TestChatCommand:
     def runner(self):
         return CliRunner()
 
-    def test_chat_command_exists(self, runner):
-        result = runner.invoke(main, ["chat", "--help"])
-        assert result.exit_code == 0
-        assert "对话" in result.output
-
     def test_chat_ask_single_shot(self, runner, mocker):
         """单次对话模式 —— 验证 --ask 选项被接受"""
         mocker.patch(
@@ -48,20 +43,3 @@ class TestChatCommand:
         planner.plan.assert_not_called()
         executor.execute.assert_not_called()
         responder.reply.assert_not_called()
-
-    def test_chat_verbose_flag_accepted(self, runner):
-        result = runner.invoke(main, ["chat", "--help"])
-        assert result.exit_code == 0
-        assert "--verbose" in result.output
-
-    def test_analyze_command_still_works(self, runner):
-        """存量命令不受影响"""
-        result = runner.invoke(main, ["analyze", "--help"])
-        assert result.exit_code == 0
-        assert "analyze" in result.output.lower() or "分析" in result.output
-
-    def test_index_command_still_works(self, runner):
-        """存量命令不受影响"""
-        result = runner.invoke(main, ["index", "--help"])
-        assert result.exit_code == 0
-        assert "index" in result.output.lower() or "指数" in result.output

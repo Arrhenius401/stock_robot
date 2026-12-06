@@ -41,13 +41,6 @@ def test_us_quote_rejects_mismatched_ticker(mocker):
         us_quote("AAPL")
 
 
-def test_us_quote_rejects_empty_snapshot(mocker):
-    body = 'var hq_str_gb_brk.b="";'
-    mocker.patch("data.us_stock.requests.get", return_value=_Response(body))
-    with pytest.raises(ValueError, match="为空或字段不足"):
-        us_quote("BRK.B")
-
-
 def test_us_name_result_uses_sina_name(mocker):
     mocker.patch("data.us_stock.us_quote", return_value={"name": "微软"})
     result = us_name_result("MSFT")

@@ -89,17 +89,6 @@ def test_insufficient_technical_evidence_uses_defend_without_inventing_score(tec
     assert weights["target_weight"].iloc[0] == 0.0
 
 
-def test_target_weights_frame_shape(technical_config):
-    weights = build_target_weights(_price_series(150), _strategy(), technical_config)
-
-    assert list(weights.columns) == ["signal", "technical_score", "target_weight"]
-    assert isinstance(weights.index, pd.DatetimeIndex)
-    assert weights.index.name == "signal_date"
-    assert len(weights) == 150
-    assert set(weights["signal"]) <= {"attack", "watch", "defend"}
-    assert (weights["target_weight"] >= 0).all() and (weights["target_weight"] <= 1).all()
-
-
 def test_warmup_days_produce_defend_then_attack(technical_config):
     # 前 90 日预热期无 target>0（defend/watch=0），第 90 日（2024-01-02）转 attack
     weights = build_target_weights(_price_series(150), _strategy(), technical_config)

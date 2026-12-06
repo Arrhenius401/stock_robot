@@ -10,6 +10,7 @@ from data.schemas import (
     AnalysisResult,
     IndexAnalysisContext,
     IndexPriceData,
+    IndexRangePriceData,
     SufficiencyLevel,
 )
 from index.enricher import tag_technical
@@ -63,19 +64,26 @@ class IndexTechnicalAnalyzer(AnalysisModule):
             day=min(end.day, calendar.monthrange(end.year - 1, end.month)[1]),
         )
         year_prices = [p for p in sorted_prices if p.trade_date >= start]
-        ohlc = [
-            p
+        ohlc = {
+            p.trade_date: p
             for p in sorted_prices
-            if isinstance(p, IndexPriceData)
-            and all(math.isfinite(v) and v > 0 for v in (p.high, p.low, p.open))
-            and p.low <= min(p.open, p.close) <= max(p.open, p.close) <= p.high
-        ]
-        year_ohlc = [p for p in ohlc if p.trade_date >= start]
+            if isinstance(p, (IndexPriceData, IndexRangePriceData))
+            and math.isfinite(p.high) and 0 < p.low <= p.close <= p.high
+            and (not isinstance(p, IndexPriceData) or p.low <= p.open <= p.high)
+        }
+        year_ohlc = [p for day, p in ohlc.items() if day >= start]
         valid_range = len(year_ohlc) == len(year_prices) and bool(year_ohlc)
         year_high = max(p.high for p in year_ohlc) if valid_range else None
         year_low = min(p.low for p in year_ohlc) if valid_range else None
+        # 从最新交易日向前取连续有效的 OHLC，旧异常不影响其后的计算。
+        recent_ohlc = []
+        for row in reversed(sorted_prices):
+            valid_row = ohlc.get(row.trade_date)
+            if valid_row is None:
+                break
+            recent_ohlc.append(valid_row)
         tr, plus, minus = [], [], []
-        for prev, cur in pairwise(ohlc):
+        for prev, cur in pairwise(reversed(recent_ohlc)):
             tr.append(
                 max(
                     cur.high - cur.low,
@@ -95,17 +103,11 @@ class IndexTechnicalAnalyzer(AnalysisModule):
                 out.append((out[-1] * (n - 1) + value) / n)
             return out
 
-        # OHLC异常会破坏连续指标，因此拒绝计算而非拼接不相邻样本。
-        usable = len(ohlc) == len(sorted_prices)
-        atrs = smooth(tr, 20) if usable else []
-        dx = (
-            [
-                100 * abs(p - m) / (p + m) if p + m else 0
-                for p, m in zip(smooth(plus, 14), smooth(minus, 14))
-            ]
-            if usable
-            else []
-        )
+        atrs = smooth(tr, 20)
+        dx = [
+            100 * abs(p - m) / (p + m) if p + m else 0
+            for p, m in zip(smooth(plus, 14), smooth(minus, 14))
+        ]
         adxs = smooth(dx, 14)
         adx, atr = adxs[-1] if adxs else None, atrs[-1] if atrs else None
 
@@ -148,7 +150,8 @@ class IndexTechnicalAnalyzer(AnalysisModule):
             if adx >= 20
             else "趋势强度不足",
             "methodology": "ADX14与ATR20采用Wilder平滑；ADX不表示方向；价格位置为近12个月高低区间位置，不是历史分位",
-            "notes": (["缺少或存在异常OHLC，未计算ADX、ATR及受影响的年内高低/价格位置"] if not usable else [])
+            "notes": (["连续有效日高低点样本不足，部分趋势或波动指标不可用"] if adx is None or atr is None else [])
+            + (["近12个月日高低点不完整，区间高低及价格位置不可用"] if not valid_range else [])
             + (["样本不足完整12个月"] if sorted_prices[0].trade_date > start else []),
         }
 
@@ -163,7 +166,7 @@ class IndexTechnicalAnalyzer(AnalysisModule):
                 metrics=metrics,
             )
 
-        status = "partial" if len(closes) < 60 or not usable else "ok"
+        status = "partial" if len(closes) < 60 or adx is None or atr is None or not valid_range else "ok"
         summary = (
             f"行情数据截至 {sorted_prices[-1].trade_date.isoformat()}；"
             f"最新价 {latest_close:.2f}；{metrics['direction_short']}；{metrics['direction_medium']}"

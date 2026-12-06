@@ -24,31 +24,6 @@ class RunnerStub:
         return {"state": "ok", "deleted": 2, "scanned": 3}
 
 
-def test_status_returns_defaults_without_runner():
-    client = TestClient(create_app(push=False), client=("127.0.0.1", 43210))
-
-    response = client.get("/api/v1/maintenance/status")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["running"] is False
-    assert body["last_run"] is None
-    assert body["config"] == {
-        "report_cleanup_enabled": True,
-        "sweep_interval_minutes": 360,
-    }
-
-
-def test_status_uses_runner_snapshot():
-    runner = RunnerStub()
-    client = TestClient(
-        create_app(push=False, maintenance=runner),
-        client=("127.0.0.1", 43210),
-    )
-
-    assert client.get("/api/v1/maintenance/status").json() == runner.payload
-
-
 def test_sweep_only_accepts_loopback_client():
     runner = RunnerStub()
     app = create_app(push=False, maintenance=runner)

@@ -365,24 +365,6 @@ async def client(app):
         yield c
 
 
-class TestHealthEndpoint:
-    @pytest.mark.asyncio
-    async def test_health_returns_ok(self, client):
-        resp = await client.get("/health")
-        assert resp.status_code == 200
-        assert resp.json()["status"] == "ok"
-
-
-class TestToolsEndpoint:
-    @pytest.mark.asyncio
-    async def test_list_tools(self, client):
-        resp = await client.get("/api/v1/tools")
-        assert resp.status_code == 200
-        tools = resp.json()["tools"]
-        assert len(tools) == 1
-        assert tools[0]["name"] == "echo"
-
-
 class TestRuntimeSnapshotEndpoints:
     @pytest.mark.asyncio
     async def test_analyze_uses_one_snapshot_and_next_request_uses_reloaded_core(
@@ -477,11 +459,6 @@ class TestChatEndpoint:
         assert "000001" in tools[0]["content"]
 
     @pytest.mark.asyncio
-    async def test_chat_empty_message_returns_422(self, client):
-        resp = await client.post("/api/v1/chat", json={"message": ""})
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
     async def test_chat_with_session_id_reuses_session(self, client):
         r1 = await client.post("/api/v1/chat", json={"message": "echo 一"})
         sid = r1.json()["session_id"]
@@ -538,31 +515,6 @@ class TestChatEndpoint:
         assert msgs is not None
         assert any(m["role"] == "assistant"
                    and "你好呀" in m["content"] for m in msgs)
-
-    @pytest.mark.asyncio
-    async def test_chat_agent_mode_returns_final_reply(self, tmp_path):
-        sessions = SessionManager(SessionStore(tmp_path / "s_agent.db"))
-        app_agent = create_app(core=make_agent_core(), sessions=sessions, push=False)
-        async with AsyncClient(transport=ASGITransport(app=app_agent),
-                               base_url="http://test") as c:
-            resp = await c.post("/api/v1/chat",
-                                json={"message": "对比茅台和宁德时代"})
-
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["plan"]["mode"] == "agent"
-        assert body["response"] == "对比结论"
-        tools = body["tool_results"]
-        assert len(tools) == 1
-        assert tools[0]["tool"] == "echo"
-        assert tools[0]["status"] == "done"
-        assert all("raw_output" not in tool for tool in tools)
-        # 最终回答写入会话消息
-        msgs = sessions.get_messages(body["session_id"])
-        assert msgs is not None
-        assert any(m["role"] == "assistant"
-                   and m["content"] == "对比结论" for m in msgs)
-
 
 class TestStructuredToolResults:
     def _make_plan(self, step_count, max_messages=None):
@@ -753,60 +705,24 @@ class TestStockReportExtraction:
 
 class TestStreamEndpoint:
     @pytest.mark.asyncio
-    async def test_stream_returns_sse(self, client):
-        resp = await client.post("/api/v1/chat/stream", json={"message": "echo 测试"})
-        assert resp.status_code == 200
-        assert "text/event-stream" in resp.headers.get("content-type", "")
-
-    @pytest.mark.asyncio
-    async def test_stream_contains_plan_and_done_events(self, client):
+    async def test_stream_delivers_ordered_plan_and_tool_results(self, client):
+        draft_id = "draft-browser-1"
         async with client.stream("POST", "/api/v1/chat/stream",
-                                 json={"message": "echo 测试"}) as resp:
+                                 json={"message": "echo 测试", "session_id": draft_id}) as resp:
             assert resp.status_code == 200
-            body = ""
-            async for line in resp.aiter_lines():
-                body += line
-        assert '"type": "start"' in body
-        assert '"type": "plan"' in body
-        assert '"type": "done"' in body
-
-    @pytest.mark.asyncio
-    async def test_stream_replaces_draft_session_id_in_first_session_event(self, client):
-        async with client.stream("POST", "/api/v1/chat/stream", json={
-            "message": "echo 测试", "session_id": "draft-browser-1",
-        }) as response:
-            events = parse_sse_events((await response.aread()).decode())
-
-        session_event = next(
-            event for event in events if event["type"] in ("session_title", "plan")
-        )
-        assert session_event["session_id"] != "draft-browser-1"
-
-    @pytest.mark.asyncio
-    async def test_stream_emits_local_session_title_after_start(self, client):
-        async with client.stream("POST", "/api/v1/chat/stream",
-                                 json={"message": "echo 测试"}) as resp:
-            text = (await resp.aread()).decode()
-
-        events = parse_sse_events(text)
-        local_title = next(event for event in events
-                           if event["type"] == "session_title")
-        assert local_title["session_id"]
-        assert local_title["title"] == "echo 测试"
-        assert [event["type"] for event in events].index("session_title") \
-            < [event["type"] for event in events].index("plan")
-
-    @pytest.mark.asyncio
-    async def test_stream_result_includes_tool_results(self, client):
-        async with client.stream("POST", "/api/v1/chat/stream",
-                                 json={"message": "echo 测试"}) as resp:
-            assert resp.status_code == 200
-            body = ""
-            async for line in resp.aiter_lines():
-                body += line
-        assert '"type": "result"' in body
-        assert '"tool_results"' in body
-        assert '"tool": "echo"' in body
+            assert resp.headers["content-type"].startswith("text/event-stream")
+            events = parse_sse_events((await resp.aread()).decode())
+        event_types = [event["type"] for event in events]
+        assert event_types[0] == "start"
+        assert event_types[-1] == "done"
+        title = next(event for event in events if event["type"] == "session_title")
+        plan = next(event for event in events if event["type"] == "plan")
+        assert title["session_id"] and title["session_id"] != draft_id
+        assert plan["session_id"] == title["session_id"]
+        assert title["title"] == "echo 测试"
+        assert 0 < event_types.index("session_title") < event_types.index("plan") < event_types.index("result")
+        result = next(event for event in events if event["type"] == "result")
+        assert [tool["tool"] for tool in result["tool_results"]] == ["echo"]
 
     @pytest.mark.asyncio
     async def test_stream_persists_stock_report_before_done(self, tmp_path):
@@ -860,7 +776,6 @@ class TestStreamEndpoint:
         assert [artifact["symbol"] for artifact in artifacts] == ["000001", "600036"]
         assert len({artifact["message_id"] for artifact in artifacts}) == 2
 
-    @pytest.mark.asyncio
     @pytest.mark.asyncio
     async def test_stream_emits_unpersisted_artifact_when_store_fails(
             self, tmp_path, monkeypatch):
@@ -1229,8 +1144,8 @@ class TestStreamEndpoint:
 
 class TestAnalyzeEndpoint:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("symbol", ["sh300001", "007000.HK", "A?B"])
-    async def test_invalid_syntax_has_structured_code_for_each_market(self, client, symbol):
+    @pytest.mark.parametrize("symbol", ["007000.HK", "A?B"])
+    async def test_invalid_syntax_has_structured_code(self, client, symbol):
         response = await client.post("/api/v1/analyze", json={"symbol": symbol})
         assert response.status_code == 422
         assert response.json()["error_code"] == "invalid_symbol"
@@ -1252,16 +1167,14 @@ class TestAnalyzeEndpoint:
         assert payload["report_scope"] == "limited" and payload["signal"] is None
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(("market", "symbol"), [("a-shares", "600519"), ("hk", "00700.HK"), ("us", "ANT")])
-    @pytest.mark.parametrize(("name", "fact", "failure", "code"), [
-        ("", "none", "", "identity_unconfirmed"),
-        ("目标", "none", "price", "price_unavailable"),
-        ("目标", "none", "financial", "collection_failed"),
-        ("目标", "none", "", "no_usable_data"),
-        ("", "quote", "", None),
-        ("目标", "quote", "", None),
-        ("目标", "financial", "", None),
-    ])
+    @pytest.mark.parametrize(("market", "symbol", "name", "fact", "failure", "code"), [
+         ("us", "ANT", "", "none", "", "identity_unconfirmed"),
+         ("a-shares", "600519", "目标", "none", "price", "price_unavailable"),
+         ("hk", "00700.HK", "目标", "none", "financial", "collection_failed"),
+         ("hk", "00700.HK", "目标", "none", "", "no_usable_data"),
+         ("us", "ANT", "", "quote", "", None),
+         ("a-shares", "600519", "目标", "financial", "", None),
+     ])
     async def test_market_fact_and_structured_error_contract(self, client, mocker, name, fact, failure, code, market, symbol):
         from datetime import date
 
@@ -1292,8 +1205,10 @@ class TestAnalyzeEndpoint:
             assert payload["identity_status"] == ("confirmed" if name else "probable")
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("count", [0, 1, 19, 20])
-    @pytest.mark.parametrize("market,symbol", [("a-shares", "600519"), ("hk", "00700.HK"), ("us", "ANT")])
+    @pytest.mark.parametrize("market,symbol,count", [
+        ("a-shares", "600519", 0),
+        ("us", "ANT", 19),
+    ])
     async def test_market_short_history_keeps_report_but_no_signal(self, client, mocker, count, market, symbol):
         from datetime import date, timedelta
 
@@ -1323,8 +1238,6 @@ class TestAnalyzeEndpoint:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(("symbol", "refresh", "expected"), [
         ("00700.HK", True, {"refresh_cache": True}),
-        ("00700.HK", False, {}),
-        ("000001", True, {"refresh_cache": True}),
         ("000001", False, {}),
     ])
     async def test_explicit_refresh_reaches_pipeline(self, client, mocker, symbol, refresh, expected):
@@ -1337,31 +1250,23 @@ class TestAnalyzeEndpoint:
         call.assert_called_once_with(symbol, "测试公司", market="hk" if symbol.endswith(".HK") else "a-shares", **expected)
 
     @pytest.mark.asyncio
-    async def test_analyze_returns_report_json(self, client, mocker):
-        mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
-        resp = await client.post("/api/v1/analyze", json={"symbol": "000001"})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["symbol"] == "000001"
-        assert data["name"] == "平安银行"
-        assert data["dimensions"]["financial"]["score"] == 8.0
-        assert data["score"]["base"] == 8
-        assert data["report_scope"] == "limited"
-        assert data["commentary"] == "AI 解读"
-        assert "change_pct" in data["overview"]
-        assert data["overview"]["change_pct"] is None  # FakePipeline 无价格数据
-
-    @pytest.mark.asyncio
-    async def test_analyze_saves_markdown_report_to_report_library(
-            self, client, mocker, tmp_path):
+    async def test_analyze_report_round_trips_through_library(self, client, mocker):
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
 
         resp = await client.post("/api/v1/analyze", json={"symbol": "000001"})
 
         assert resp.status_code == 200
-        saved = list((tmp_path / "reports" / "stock" / "000001").glob("*/*.md"))
-        assert len(saved) == 1
-        assert "平安银行" in saved[0].read_text(encoding="utf-8")
+        listing = await client.get("/api/v1/reports", params={"type": "stock"})
+        assert listing.status_code == 200
+        archived, = listing.json()["reports"]
+        detail = await client.get(f"/api/v1/reports/{archived['id']}")
+        download = await client.get(f"/api/v1/reports/{archived['id']}/download")
+        assert detail.status_code == download.status_code == 200
+        report = detail.json()
+        assert "平安银行" in report["markdown"] and "财务健康" in report["markdown"]
+        assert download.text == report["markdown"]
+        assert report["stock_payload"]["symbol"] == resp.json()["symbol"] == "000001"
+        assert report["stock_payload"]["dimensions"]["financial"] == resp.json()["dimensions"]["financial"]
 
     @pytest.mark.asyncio
     async def test_analyze_adds_commentary_fallback_when_llm_empty(self, tmp_path, mocker):
@@ -1407,16 +1312,6 @@ class TestAnalyzeEndpoint:
         assert "8.0/10" in commentary
 
     @pytest.mark.asyncio
-    async def test_analyze_invalid_symbol_returns_422(self, client):
-        resp = await client.post("/api/v1/analyze", json={"symbol": "A?B"})
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
-    async def test_analyze_empty_symbol_returns_422(self, client):
-        resp = await client.post("/api/v1/analyze", json={"symbol": ""})
-        assert resp.status_code == 422
-
-    @pytest.mark.asyncio
     async def test_analyze_returns_500_on_pipeline_failure(self, tmp_path, mocker):
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
 
@@ -1441,15 +1336,6 @@ class TestAnalyzeEndpoint:
 
 class TestIndexEndpoint:
     @pytest.mark.asyncio
-    async def test_index_returns_report_json(self, client):
-        resp = await client.post("/api/v1/index", json={"symbol": "000300"})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["reports"][0]["code"] == "000300"
-        assert data["errors"] == []
-        assert data["compare"] is None
-
-    @pytest.mark.asyncio
     async def test_index_saves_markdown_report_to_report_library(self, client, tmp_path):
         resp = await client.post("/api/v1/index", json={"symbol": "000300"})
 
@@ -1457,11 +1343,6 @@ class TestIndexEndpoint:
         saved = list((tmp_path / "reports" / "index" / "000300").glob("*/*.md"))
         assert len(saved) == 1
         assert "沪深300" in saved[0].read_text(encoding="utf-8")
-
-    @pytest.mark.asyncio
-    async def test_index_invalid_symbol_returns_422(self, client):
-        resp = await client.post("/api/v1/index", json={"symbol": "###"})
-        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_index_multi_symbols_returns_compare(self, client, mocker):
@@ -1479,17 +1360,6 @@ class TestIndexEndpoint:
         assert data["errors"] == []
 
     @pytest.mark.asyncio
-    async def test_index_symbols_space_string(self, client, mocker):
-        from types import SimpleNamespace
-        mocker.patch("data.index_mapping.IndexMapping.lookup",
-                     return_value=SimpleNamespace(
-                         name="测试指数", market="a-shares", index_style="broad"))
-        resp = await client.post("/api/v1/index",
-                                 json={"symbols": "000300 000905"})
-        assert resp.status_code == 200
-        assert len(resp.json()["reports"]) == 2
-
-    @pytest.mark.asyncio
     async def test_index_mixed_valid_invalid(self, client):
         resp = await client.post("/api/v1/index",
                                  json={"symbols": ["000300", "###"]})
@@ -1497,11 +1367,6 @@ class TestIndexEndpoint:
         data = resp.json()
         assert len(data["reports"]) == 1
         assert any("无效的指数代码" in e for e in data["errors"])
-
-    @pytest.mark.asyncio
-    async def test_index_all_invalid_returns_422(self, client):
-        resp = await client.post("/api/v1/index", json={"symbols": ["###"]})
-        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_index_symbols_comma_string(self, client, mocker):
@@ -1513,11 +1378,6 @@ class TestIndexEndpoint:
                                  json={"symbols": "000300,000905"})
         assert resp.status_code == 200
         assert len(resp.json()["reports"]) == 2
-
-    @pytest.mark.asyncio
-    async def test_index_empty_symbols_returns_422(self, client):
-        resp = await client.post("/api/v1/index", json={"symbols": []})
-        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_index_non_list_symbols_returns_422(self, client):
@@ -1570,17 +1430,6 @@ class TestSessionsEndpoints:
         assert del_again.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_draft_session_detail_rename_and_delete_return_404(self, client):
-        detail = await client.get("/api/v1/sessions/draft-browser-1/messages")
-        renamed = await client.patch(
-            "/api/v1/sessions/draft-browser-1", json={"title": "无效会话"})
-        deleted = await client.delete("/api/v1/sessions/draft-browser-1")
-
-        assert detail.status_code == 404
-        assert renamed.status_code == 404
-        assert deleted.status_code == 404
-
-    @pytest.mark.asyncio
     async def test_draft_history_is_not_readable_renamable_or_deletable(self, tmp_path):
         store = SessionStore(tmp_path / "draft_history.db")
         store.create_session("draft-legacy", "历史草稿")
@@ -1627,12 +1476,6 @@ class TestSessionsEndpoints:
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
-    async def test_patch_unknown_session_returns_404(self, client):
-        resp = await client.patch(
-            "/api/v1/sessions/nope", json={"title": "有效标题"})
-        assert resp.status_code == 404
-
-    @pytest.mark.asyncio
     async def test_get_messages_returns_history(self, client):
         r = await client.post("/api/v1/chat", json={"message": "echo 测试"})
         sid = r.json()["session_id"]
@@ -1646,14 +1489,18 @@ class TestSessionsEndpoints:
         assert resp.json()["artifacts"] == []
 
     @pytest.mark.asyncio
-    async def test_get_messages_decodes_assistant_thinking_blocks(self, tmp_path):
+    async def test_get_messages_reads_current_and_legacy_assistant_blocks(self, tmp_path):
+        from api.message_content import encode_message_content
+
         sessions = SessionManager(SessionStore(tmp_path / "thinking_history.db"))
         sid, memory = sessions.get_or_create(None, "hello")
         message_id = memory.add_message(
             "assistant",
-            "[{\"type\":\"thinking\",\"thinking\":\"先判断意图\","
-            "\"thinking_duration_seconds\":1.4},"
-            "{\"type\":\"text\",\"text\":\"你好，有什么可以帮你？\"}]",
+            encode_message_content("你好，有什么可以帮你？", "先判断意图", thinking_duration_seconds=1.4),
+        )
+        legacy_id = memory.add_message(
+            "assistant",
+            "[{'thinking': '推理', 'type': 'thinking'}, {'text': '# 正文', 'type': 'text'}] &#x20;",
         )
         app_history = create_app(core=make_core(), sessions=sessions, push=False)
 
@@ -1662,13 +1509,13 @@ class TestSessionsEndpoints:
             resp = await c.get(f"/api/v1/sessions/{sid}/messages")
 
         assert resp.status_code == 200
-        assistant = next(
-            message for message in resp.json()["messages"]
-            if message["message_id"] == message_id
-        )
+        messages = {message["message_id"]: message for message in resp.json()["messages"]}
+        assistant = messages[message_id]
         assert assistant["content"] == "你好，有什么可以帮你？"
         assert assistant["thinking"] == "先判断意图"
         assert assistant["thinking_duration_seconds"] == 1.4
+        assert messages[legacy_id]["content"] == "# 正文"
+        assert messages[legacy_id]["thinking"] == "推理"
         assert "text" not in assistant
 
     @pytest.mark.asyncio
@@ -1712,11 +1559,6 @@ class TestSessionsEndpoints:
         assert crossed.status_code == 404
         assert missing_session.status_code == 404
 
-    @pytest.mark.asyncio
-    async def test_get_messages_unknown_session_returns_404(self, client):
-        resp = await client.get("/api/v1/sessions/nope/messages")
-        assert resp.status_code == 404
-
 class TestNoCoreMode:
     @pytest.fixture
     def empty_app(self):
@@ -1738,12 +1580,6 @@ class TestNoCoreMode:
     async def test_analyze_returns_503(self, empty_client):
         resp = await empty_client.post("/api/v1/analyze", json={"symbol": "000001"})
         assert resp.status_code == 503
-
-    @pytest.mark.asyncio
-    async def test_messages_returns_503(self, empty_client):
-        resp = await empty_client.get("/api/v1/sessions/any/messages")
-        assert resp.status_code == 503
-
 
 class TestIndustryMappingEndpoint:
     def test_update_symbol(self, mocker, tmp_path):

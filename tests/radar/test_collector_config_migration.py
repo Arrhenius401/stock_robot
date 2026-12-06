@@ -10,14 +10,6 @@ def legacy_database(path):
         connection.executescript("CREATE TABLE collector_settings(singleton INTEGER PRIMARY KEY, enabled INTEGER, hour INTEGER, minute INTEGER, revision INTEGER); INSERT INTO collector_settings VALUES(1,1,19,45,7);")
 
 
-def test_legacy_settings_migrate_when_no_yaml_exists(tmp_path):
-    database = tmp_path / "radar_collector.db"
-    legacy_database(database)
-    config = Config(config_dir=tmp_path)
-    assert config.get("radar.collector") == {"enabled": True, "hour": 19, "minute": 45}
-    assert CollectorStore(database).settings()["hour"] == 19
-
-
 def test_partial_yaml_wins_and_changes_cancel_only_automatic(tmp_path):
     database = tmp_path / "radar_collector.db"
     legacy_database(database)

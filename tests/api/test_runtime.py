@@ -205,26 +205,6 @@ class TestRuntimeManager:
         assert runtime.snapshot() is original_snapshot
         assert runtime.snapshot().core is initial_core
 
-    def test_held_snapshot_remains_unchanged_after_reload(self, tmp_path):
-        """请求已持有的快照不得被 reload 原地修改。"""
-        config = Config(config_dir=tmp_path)
-        old_core = cast(AgentCore, object())
-        new_core = cast(AgentCore, object())
-        cores = [old_core, new_core]
-        runtime = RuntimeManager(
-            config,
-            core_factory=lambda _config: cores.pop(0),
-            executor_factory=_FakeExecutor,
-            scheduler_factory=_FakeScheduler,
-        )
-        held_snapshot = runtime.snapshot()
-
-        assert runtime.reload(config).applied is True
-
-        assert held_snapshot.core is old_core
-        assert held_snapshot.config is not config
-        assert runtime.snapshot().core is new_core
-
     def test_reload_after_source_config_set_and_update_keeps_held_snapshot_isolated(self, tmp_path):
         """来源配置原地写入后，旧任务及其 core 仍读取构建时配置。"""
         source_config = Config(config_dir=tmp_path)

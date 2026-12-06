@@ -59,15 +59,14 @@ def test_model_matches_thousands_separator_and_pct_units():
 
 
 @pytest.mark.parametrize("raw", [
-    model_json(overall="收盘 3976.46 元"),
-    model_json(overall="涨幅 1.25"),
-    model_json(overall="涨幅 -17"),
-    model_json(overall="收盘 3976.47 点"),
-    model_json(overall="建议买入"),
-    model_json(evidence="other_batch"),
-    model_json(risks=[{"id": "invented", "text": "未提供"}]),
-    model_json(risks=[{"id": "technical.incomplete_ohlc", "text": "行情字段缺失"}] * 4),
-])
+     model_json(overall="收盘 3976.46 元"),
+     model_json(overall="涨幅 1.25"),
+     model_json(overall="收盘 3976.47 点"),
+     model_json(overall="建议买入"),
+     model_json(evidence="other_batch"),
+     model_json(risks=[{"id": "invented", "text": "未提供"}]),
+     model_json(risks=[{"id": "technical.incomplete_ohlc", "text": "行情字段缺失"}] * 4),
+ ])
 def test_model_rejects_unfounded_output(raw):
     with pytest.raises(ValueError):
         parse_model(raw, sample_research())

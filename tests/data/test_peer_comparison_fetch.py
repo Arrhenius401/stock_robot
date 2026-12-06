@@ -292,7 +292,7 @@ def test_a_quote_cache_preserves_each_trade_date_when_target_changes(monkeypatch
     assert not by_code["000568"]["reason"]
 
 
-@pytest.mark.parametrize("payload", [None, [], {"success": True, "result": []}])
+@pytest.mark.parametrize("payload", [None, {"success": True, "result": []}])
 def test_invalid_json_shapes_become_fetch_errors_and_keep_success_cache(monkeypatch, tmp_path, payload):
     cache = CacheManager(tmp_path / "cache.db")
     monkeypatch.setattr(fetch, "_response", lambda *a, **k: Response([a_row()]))

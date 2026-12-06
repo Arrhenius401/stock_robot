@@ -20,7 +20,8 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from gold.models import GoldBar, GoldObservation, GoldSeries, SourceKey
+from gold.models import GoldBar, GoldObservation, GoldRules, GoldSeries, SourceKey
+from gold.treasury_store import clean_legacy, read_year, store_year
 
 logger = logging.getLogger(__name__)
 
@@ -370,7 +371,59 @@ def _published(content: bytes) -> datetime | None:
     return None
 
 
-def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *, historical_cache_seconds: int = 2592000) -> dict[str, Any]:
+def _price_bars(key: SourceKey, now: datetime, cutoff: date, url: str,
+                rules: GoldRules) -> tuple[list[GoldBar], str]:
+    from gold.policy import classify_gold
+
+    primary: list[GoldBar] = []
+    parser = 'sge-json' if key == 'domestic' else 'sina-jsonp'
+    primary_error: Exception | None = None
+    try:
+        primary = (parse_sge(_fetch(url, data={'instid': 'Au99.99'}), start=cutoff)
+                   if key == 'domestic' else parse_sina(_fetch(url), start=cutoff))
+    except (requests.RequestException, ValueError) as error:
+        primary_error = error
+        logger.warning("黄金行情主路径失败 %s: %s", key, type(error).__name__)
+
+    local = now.astimezone(ZoneInfo('Asia/Shanghai'))
+    completed = local.date() if (local.hour, local.minute) >= (15, 30) else local.date() - timedelta(days=1)
+    if key == 'international':
+        completed = now.astimezone(ZoneInfo('America/New_York')).date() - timedelta(days=2)
+
+    def state(bars: list[GoldBar]) -> str:
+        series = empty_series(key, now, '')
+        series.status = 'ok'
+        series.bars = [bar for bar in bars if bar.trade_date <= completed or bar.trade_date > now.date()]
+        return classify_gold(series, None, now, rules)
+
+    if state(primary) == 'complete':
+        return primary, parser
+    try:
+        import akshare as ak
+
+        frame: Any = (ak.spot_hist_sge(symbol='Au99.99') if key == 'domestic'
+                      else ak.futures_foreign_hist(symbol='XAU'))
+        backup = _deduplicate([
+            GoldBar(trade_date=_day(row['date']), open=_number(row['open']),
+                    high=_number(row['high']), low=_number(row['low']), close=_number(row['close']))
+            for row in frame.to_dict('records') if cutoff <= _day(row['date'])
+        ], 'trade_date')
+        closes = {bar.trade_date: bar.close for bar in primary}
+        if any(abs(bar.close - closes[bar.trade_date]) > 0.005
+               for bar in backup if bar.trade_date <= completed and bar.trade_date in closes):
+            raise SourceParseError('黄金备用行情与现有收盘不一致')
+        if state(backup) == 'complete' and max((bar.trade_date for bar in backup if bar.trade_date <= completed), default=date.min) >= max(
+                (bar.trade_date for bar in primary if bar.trade_date <= completed), default=date.min):
+            return backup, f'akshare-{parser}'
+    except Exception as error:  # noqa: BLE001 — 隔离 AkShare 备用接口
+        logger.warning("黄金行情备用路径失败 %s: %s", key, type(error).__name__)
+    if primary_error is not None:
+        raise primary_error
+    return primary, parser
+
+
+def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *, historical_cache_seconds: int = 2592000,
+                 price_rules: dict[str, Any] | None = None) -> dict[str, Any]:
     """在可终止进程中运行；整个来源的多请求也受父进程单源预算约束。"""
     now = datetime.fromisoformat(now_iso)
     cutoff = date(now.year - 5, now.month, min(now.day, calendar.monthrange(now.year - 5, now.month)[1])) - timedelta(days=30)
@@ -380,12 +433,10 @@ def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *
     if key == 'global_reserves':
         return empty_series(key, now, 'IMF 全球数量序列尚未通过接入验收；未自动扫描国家或以美元估值替代数量').model_dump(mode='json')
     if key == 'domestic':
-        result.bars = parse_sge(_fetch(url, data={'instid': 'Au99.99'}), start=cutoff)
-        result.parser = 'sge-json'
+        result.bars, result.parser = _price_bars(key, now, cutoff, url, GoldRules.model_validate(price_rules or {}))
     elif key == 'international':
         endpoint = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_XAU=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU'
-        result.bars = parse_sina(_fetch(endpoint), start=cutoff)
-        result.parser = 'sina-jsonp'
+        result.bars, result.parser = _price_bars(key, now, cutoff, endpoint, GoldRules.model_validate(price_rules or {}))
         result.notes.append('新浪页面标注CFD参考行情，非官方基准价')
         result.metadata['request_url'] = endpoint
     elif key == 'real_yield':
@@ -393,24 +444,48 @@ def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *
         for year in range(now.year, now.year - 7, -1):
             path = Path(history_dir) / f'treasury-real-{year}.xml' if history_dir else None
             old_year = year < now.year
-            if path and old_year and path.exists() and now.timestamp() - path.stat().st_mtime < historical_cache_seconds:
-                content = path.read_bytes()
-            else:
-                content = _fetch(f'{url}?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}')
-                if year == now.year:
-                    try:
-                        root = ET.fromstring(content)
-                    except ET.ParseError as exc:
-                        raise SourceParseError('财政部当前年度 XML 无效') from exc
-                    if (root.tag.rsplit('}', 1)[-1] == 'feed'
-                            and not any(node.tag.rsplit('}', 1)[-1] == 'entry' for node in root.iter())):
-                        result.notes.append('当前年度尚无日观察值，继续读取上一年度；仍按原观察日判断新鲜度')
-                        continue
-                parse_treasury(content)
-                if path and old_year:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_bytes(content)
-            points.extend(parse_treasury(content))
+            annual_url = f'{url}?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}'
+            if path and path.is_file() and not path.is_symlink() and old_year:
+                try:
+                    fetched = path.stat().st_mtime
+                    legacy = path.read_bytes()
+                    store_year(path.parent, year, legacy, fetched, annual_url, legacy_path=path)
+                    clean_legacy(path.parent, year, apply=True)
+                except (FileNotFoundError, PermissionError, ValueError, ET.ParseError) as exc:
+                    logger.warning("财政部旧缓存迁移未完成 %s：%s", path, exc)
+            saved = read_year(path.parent, year) if path else None
+            if saved and old_year and now.timestamp() - saved[0] < historical_cache_seconds:
+                points.extend(GoldObservation(observation_date=date.fromisoformat(d), value=v["TC_10YEAR"])
+                              for d, v in saved[1].items() if "TC_10YEAR" in v)
+                continue
+            try:
+                content = _fetch(annual_url)
+            except requests.RequestException:
+                if not saved:
+                    raise
+                points.extend(GoldObservation(observation_date=date.fromisoformat(d), value=v["TC_10YEAR"])
+                              for d, v in saved[1].items() if "TC_10YEAR" in v)
+                result.notes.append(f"{year}年财政部数据刷新失败，沿用已入库观测")
+                continue
+            if year == now.year:
+                try:
+                    root = ET.fromstring(content)
+                except ET.ParseError as exc:
+                    raise SourceParseError('财政部当前年度 XML 无效') from exc
+                if (root.tag.rsplit('}', 1)[-1] == 'feed'
+                        and not any(node.tag.rsplit('}', 1)[-1] == 'entry' for node in root.iter())):
+                    result.notes.append('当前年度尚无日观察值，继续读取上一年度；仍按原观察日判断新鲜度')
+                    continue
+            try:
+                observations = parse_treasury(content)
+                if path:
+                    store_year(path.parent, year, content, now.timestamp(), annual_url)
+            except (ValueError, ET.ParseError) as exc:
+                if path:
+                    from data.source_files import keep_failure
+                    keep_failure(path.parents[2] if path.parent.parts[-2:] == ("gold", "history") else path.parent, "treasury-real", "parse", content)
+                raise SourceParseError(f"财政部年度数据无效：{year}") from exc
+            points.extend(observations)
         result.observations = _deduplicate(points, 'observation_date')
         result.parser = 'treasury-xml'
     elif key in ('dollar', 'fx'):

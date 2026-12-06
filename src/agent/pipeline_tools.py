@@ -202,7 +202,7 @@ class AnalyzeIndexTool:
         try:
             mapping = IndexMapping()
             entry = mapping.resolve(symbol)
-            if entry is None or entry.market not in ("a-shares", "hk", "us"):
+            if entry is None or not entry.supported:
                 return ToolResult(status="error", error=f"无法确定指数 {symbol} 的市场，请先选择已核验目录项",
                                   metadata={"source": "pipeline", "symbol": symbol})
             target = AnalysisTarget(

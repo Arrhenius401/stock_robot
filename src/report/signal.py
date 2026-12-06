@@ -37,6 +37,9 @@ class SignalConfig:
         default_factory=lambda: dict(DEFAULT_SIGNAL_ACTIONS)
     )
 
+    model: str = "default"
+    database: str = ""
+
 
 def derive_signal(final_score: float, thresholds: dict[Signal, float]) -> Signal:
     """由综合得分推导操作信号（确定性规则，可回测）"""
@@ -79,4 +82,10 @@ def load_signal_config(config: Config) -> SignalConfig:
             action=str(item.get("action") or default.action),
             position=str(item.get("position") or default.position),
         )
-    return SignalConfig(thresholds=thresholds, actions=actions)
+    from analysis.nitori import MODEL
+
+    model = raw.get("model", "default")
+    if model not in ("default", MODEL):
+        raise ValueError(f"未知个股信号模型：{model}")
+    return SignalConfig(thresholds=thresholds, actions=actions, model=model,
+                        database=str(raw.get("database") or ""))

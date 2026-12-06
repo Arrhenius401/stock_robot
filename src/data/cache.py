@@ -1,3 +1,4 @@
+import hashlib
 import sqlite3
 import time
 from dataclasses import dataclass
@@ -31,6 +32,29 @@ class CacheManager:
         conn = sqlite3.connect(str(self._db_path))
         conn.execute("PRAGMA journal_mode=WAL")
         return conn
+
+    @property
+    def folder(self) -> Path:
+        return self._db_path.parent
+
+    def publish_source_snapshot(self, kind: str, symbol: str, key: str, parsed: str,
+                                fetched_at: float, ttl: int, *, legacy_value: str | None = None) -> None:
+        """同事务保存解析批次与当前快照。旧版迁移须命中原值，延迟请求只归档。"""
+        revision = hashlib.sha256(parsed.encode()).hexdigest()
+        with self._get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("""CREATE TABLE IF NOT EXISTS source_snapshots (
+                kind TEXT, symbol TEXT, key TEXT, revision TEXT, parsed TEXT NOT NULL, fetched_at REAL NOT NULL,
+                PRIMARY KEY(kind,symbol,key,revision))""")
+            conn.execute("INSERT OR IGNORE INTO source_snapshots VALUES (?,?,?,?,?,?)",
+                         (kind, symbol, key, revision, parsed, fetched_at))
+            if legacy_value is not None:
+                conn.execute("UPDATE cache SET value=? WHERE data_type=? AND symbol=? AND date_key=? AND value=?",
+                             (parsed, kind, symbol, key, legacy_value))
+            else:
+                conn.execute("""INSERT INTO cache VALUES (?,?,?,?,?,?) ON CONFLICT(data_type,symbol,date_key)
+                    DO UPDATE SET value=excluded.value, created_at=excluded.created_at, ttl_seconds=excluded.ttl_seconds
+                    WHERE excluded.created_at >= cache.created_at""", (kind, symbol, key, parsed, fetched_at, ttl))
 
     def _init_db(self):
         with self._get_conn() as conn:

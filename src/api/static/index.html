@@ -101,7 +101,7 @@
           <div class="analysis-entry-controls">
             <div class="entry-input-wrap">
               <input id="indexInput" autocomplete="off" aria-label="指数代码、名称或ETF代码" placeholder="指数代码、名称或 ETF，如 515300、国证自由现金流">
-              <div class="analysis-entry-hint">支持名称、别名与已关联 ETF；多个对象用空格分隔</div>
+              <div class="analysis-entry-hint">支持名称、别名与已关联 ETF；多个对象可用逗号分隔</div>
             </div>
             <button id="indexBtn" type="button">生成研报</button>
             <label class="index-refresh-option"><input id="indexRefreshCache" type="checkbox"> 刷新数据</label>
@@ -110,8 +110,8 @@
         <details class="index-directory" id="indexDirectory">
           <summary class="panel-title">指数目录</summary>
           <p class="dim-sum">目录表示可识别的研究对象，市场待核验的指数暂不能分析；行情与专项数据可用性在报告中逐项说明。ETF 输入将分析其跟踪指数。</p>
-          <div class="index-directory-filters"><input id="indexDirectorySearch" type="search" autocomplete="off" aria-label="搜索指数目录" placeholder="按代码、名称或别名搜索"><select id="indexDirectoryMarket" aria-label="指数市场"><option value="">全部市场</option><option value="a-shares">A股</option><option value="hk">港股</option><option value="unknown">市场待核验</option></select></div>
-          <div class="index-directory-refresh"><select id="indexDirectorySource" aria-label="目录来源"><option value="hsi">恒生</option><option value="cni">国证</option><option value="csi1">中证</option><option value="csi2">上证</option></select><button id="indexDirectoryRefresh" class="btn-refresh" type="button">更新所选目录</button><span id="indexDirectoryRefreshStatus" role="status" aria-live="polite"></span></div>
+          <div class="index-directory-filters"><input id="indexDirectorySearch" type="search" autocomplete="off" aria-label="搜索指数目录" placeholder="按代码、名称或别名搜索"><select id="indexDirectoryMarket" aria-label="指数市场"><option value="">全部市场</option><option value="a-shares">A股</option><option value="hk">港股</option><option value="us">美股</option><option value="unknown">市场待核验</option></select></div>
+          <div class="index-directory-refresh"><select id="indexDirectorySource" aria-label="目录来源"><option value="hsi">恒生</option><option value="cni">国证</option><option value="csi1">中证</option><option value="csi2">上证</option><option value="nasdaq">Nasdaq</option></select><button id="indexDirectoryRefresh" class="btn-refresh" type="button">更新所选目录</button><span id="indexDirectoryRefreshStatus" role="status" aria-live="polite"></span></div>
           <div id="indexDirectoryResults" aria-live="polite"></div>
         </details>
       </div>
@@ -155,6 +155,6 @@
     <div id="reportDrawerContent"></div>
   </aside>
 </div>
-    <script type="module" src="/js/app.js?v=20261127-price-note"></script>
+    <script type="module" src="/js/app.js?v=20261204-global-index"></script>
 </body>
 </html>

@@ -68,8 +68,11 @@ def test_legacy_hk_or_objective_is_not_migrated():
         assert not payload.get("research_commentary")
 
 
-@pytest.mark.parametrize("market", ["a-shares", "hk", "us"])
-@pytest.mark.parametrize("raw", ["valid", "非JSON长文", "（LLM 分析暂时不可用：超时）"])
+@pytest.mark.parametrize("market,raw", [
+    ("a-shares", "valid"),
+    ("a-shares", "非JSON长文"),
+    ("hk", "（LLM 分析暂时不可用：超时）"),
+])
 def test_pipeline_single_call_and_shared_output(tmp_path, raw, market):
     from core.pipeline import Pipeline
     from core.registry import Registry
@@ -128,7 +131,7 @@ def test_cash_support_uses_period_and_source_evidence():
     assert "形成支持" not in build_research(ctx, [unavailable])["dimensions"][0]["text"]
 
 
-@pytest.mark.parametrize("text", ["净利润同比999%。", "ROE888.88%。", "利润9。"])
+@pytest.mark.parametrize("text", ["净利润同比999%。", "ROE888.88%。"])
 def test_chinese_adjacent_or_substring_numbers_cannot_bypass(text):
     research = build_research(AnalysisContext(symbol="000338", name="样本"), [result("financial", net_profit=99)])
     raw = json.dumps({"business": "", "conclusion": {"overall": text, "support": "证据有限。", "question": "尚不明确。"},

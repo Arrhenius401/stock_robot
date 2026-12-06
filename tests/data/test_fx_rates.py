@@ -6,8 +6,8 @@ import pytest
 from data import fx_rates
 
 
-@pytest.mark.parametrize("currency,rate", [("HKD", 0.9), ("USD", 7.0)])
-def test_single_day_and_success_cache(mocker, currency, rate):
+def test_single_day_and_success_cache(mocker):
+    currency, rate = ("HKD", 0.9)
     request = mocker.patch("data.fx_rates._request", return_value={
         "amount": 1.0, "base": currency, "date": "2025-01-03", "rates": {"CNY": rate}})
     result = fx_rates.rate_on(currency, day=date(2025, 1, 3))
@@ -43,9 +43,13 @@ def test_no_data_or_wrong_pair_or_future_date(mocker, payload):
     assert "汇率未核实" in result.note()
 
 
-def test_network_failure_is_explained_not_cached_as_success():
-    result = fx_rates.average_rate("USD", date(2025, 1, 1), date(2025, 1, 5))
-    assert result.rate is None and "ConnectionError" in result.reason
+def test_network_failure_keeps_technical_details_in_logs(mocker, caplog):
+    mocker.patch.object(fx_rates, "_load", side_effect=fx_rates.requests.exceptions.SSLError("握手中断"))
+    day = date(2025, 1, 3)
+    for result in (fx_rates.rate_on("HKD", day=day), fx_rates.average_rate("USD", day, day)):
+        assert result.rate is None
+        assert result.reason == "汇率数据获取失败"
+    assert "握手中断" in caplog.text
 
 
 def test_partial_period_coverage_is_rejected(mocker):

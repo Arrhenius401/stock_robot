@@ -22,7 +22,7 @@ from report.formatter import format_metrics
 from report.payload import build_stock_payload
 
 
-@pytest.mark.parametrize("classification", ["Conglomerates", "未映射行业", "无财报"])
+@pytest.mark.parametrize("classification", ["Conglomerates", "无财报"])
 def test_hk_fallback_template_is_visible_in_actual_report_and_api(classification):
     ctx = AnalysisContext(symbol="00001.HK", name="样例", market="hk", industry_data=IndustryData(
         symbol="00001.HK", industry="综合企业", sector=classification), financial_data=[] if classification == "无财报" else [FinancialData(
@@ -39,8 +39,12 @@ def test_hk_fallback_template_is_visible_in_actual_report_and_api(classification
     assert format_metrics(result.metrics)["评分模板"] == visible["metrics"]["评分模板"]
 
 
-@pytest.mark.parametrize("market", ["hk", "a-shares"])
-@pytest.mark.parametrize("snapshot", [None, "nonpositive", "valid"])
+@pytest.mark.parametrize("snapshot, market", [
+    (None, "hk"),
+    ("nonpositive", "hk"),
+    ("nonpositive", "a-shares"),
+    ("valid", "hk"),
+])
 def test_independent_comparison_premium_survives_original_insufficient_gate(market, snapshot):
     symbol = "00700.HK" if market == "hk" else "600519"
     ctx = AnalysisContext(symbol=symbol, name="样例", market=market)
@@ -55,6 +59,9 @@ def test_independent_comparison_premium_survives_original_insufficient_gate(mark
                                              "sample_count": 5, "status": "ok"}]}})
     config = ConfigLoader().load("机械设备")
     result = ValuationAnalyzer().analyze(ctx, config)
+    if market == "a-shares":
+        assert result.score is None
+        return
     assert result.score == 10
     assert result.status == "partial"
     assert ctx.sufficiency.valuation.level == original_level
@@ -89,4 +96,4 @@ def test_a_insufficient_history_cannot_reuse_residual_percentiles(has_comparison
     result = ValuationAnalyzer().analyze(ctx, ConfigLoader().load("机械设备"))
     assert result.metrics["pe_percentile"] is None
     assert result.metrics["pb_percentile"] is None
-    assert result.score == (10 if has_comparison else None)
+    assert result.score is None

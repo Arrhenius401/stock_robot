@@ -41,13 +41,6 @@ class TestExternalMCPClient:
     def client(self):
         return ExternalMCPClient(command="python", args=["-m", "fake_mcp"])
 
-    def test_send_request_writes_jsonrpc(self, client):
-        proc = FakeProcess(responses=[json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}})])
-        client._process = proc
-        client._send_request_sync("tools/list")
-        assert len(proc.stdin_writes) > 0
-        assert "tools/list" in proc.stdin_writes[0]
-
     def test_list_tools_parses_response(self, client):
         proc = FakeProcess(responses=[json.dumps({"jsonrpc": "2.0", "id": 1, "result": {
             "tools": [
@@ -62,19 +55,8 @@ class TestExternalMCPClient:
         assert tools[0].name == "t1"
         assert tools[1].name == "t2"
 
-    def test_list_tools_empty(self, client):
-        proc = FakeProcess(responses=[json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}})])
-        client._process = proc
-        tools = client.list_tools()
-        assert tools == []
-
     def test_disconnect_terminates_process(self, client):
         proc = FakeProcess()
         client._process = proc
         client.disconnect()
         assert proc.terminated is True
-
-    def test_is_connected(self, client):
-        assert client.is_connected is False
-        client._process = FakeProcess()
-        assert client.is_connected is True

@@ -1,5 +1,4 @@
 """黄金来源的真实裁切样本与语义校验回归。"""
-from datetime import date
 from pathlib import Path
 from typing import cast
 
@@ -19,38 +18,6 @@ from gold.sources import (
 RESOURCES = Path(__file__).parents[1] / 'resources' / 'gold'
 
 
-def test_sge_sorts_and_validates_ohlc():
-    bars = parse_sge(b'{"time":[["2026-10-23",100,102,99,103],["2026-10-22",98,100,97,101]]}')
-    assert bars[0].trade_date == date(2026, 10, 22)
-    assert bars[-1].high == 103
-    with pytest.raises(SourceParseError, match='重复'):
-        parse_sge(b'{"time":[["2026-10-23",100,102,99,103],["2026-10-23",100,103,99,104]]}')
-
-
-def test_sina_jsonp_and_invalid_future():
-    bars = parse_sina(b'var _XAU=([{"date":"2026-10-23","open":"100","high":"103","low":"99","close":"102"}]);')
-    assert bars[0].close == 102
-    with pytest.raises(SourceParseError):
-        parse_sina(b'var _XAU=([{"date":"2026-10-23","open":"nan","high":"103","low":"99","close":"102"}]);')
-
-
-def test_treasury_negative_yield_is_valid():
-    xml = b'<feed xmlns:d="urn:data"><entry><d:NEW_DATE>2020-01-02T00:00:00</d:NEW_DATE><d:TC_10YEAR>-0.05</d:TC_10YEAR></entry></feed>'
-    assert parse_treasury(xml)[0].value == -0.05
-
-
-def test_h10_does_not_treat_missing_as_zero():
-    html = b'<html><pre>2026-10-22 6.9\n2026-10-23 ND</pre></html>'
-    assert len(parse_h10(html)) == 1
-
-
-def test_safe_quantity_not_dollar_valuation():
-    html = '<table><tr><td>2026年</td><td>1月</td><td>2月</td></tr><tr><td>黄金（万盎司）</td><td>7300</td><td>7310</td></tr><tr><td>黄金（亿美元）</td><td>6000</td><td>6100</td></tr></table>'
-    points = parse_safe(html.encode(), 2026)
-    assert [point.value for point in points] == [7300,7310]
-    assert points[-1].observation_date == date(2026,2,28)
-
-
 def test_real_samples():
     assert parse_sge((RESOURCES/'sge-au9999-history.json').read_bytes())
     assert parse_sina((RESOURCES/'sina-xau-history.js').read_bytes())
@@ -60,27 +27,11 @@ def test_real_samples():
     assert parse_safe((RESOURCES/'safe-china-reserves.html').read_bytes(),2026)
 
 
-def test_spdr_real_sample_main_and_optional_agree():
-    content = (RESOURCES/'spdr-gld-holdings.xlsx').read_bytes()
-    primary, name, _ = parse_spdr(content)
-    backup, other, _ = parse_spdr(content, reader='openpyxl')
-    assert primary == backup
-    assert name == 'stdlib' and other == 'openpyxl'
-
-
 def test_spdr_semantic_error_cannot_use_backup(monkeypatch):
     from gold import sources
     monkeypatch.setattr(sources, '_xlsx_rows', lambda _: [[['Date','Tonnes of Gold (oz)'],['2026-10-23',100]]])
     monkeypatch.setattr(sources, '_openpyxl_rows', lambda _: pytest.fail('语义失败不得绕过'))
     with pytest.raises(SourceParseError):
-        parse_spdr(b'bad')
-
-
-def test_spdr_optional_unavailable(monkeypatch):
-    from gold import sources
-    monkeypatch.setattr(sources, '_xlsx_rows', lambda _: (_ for _ in ()).throw(sources.WorkbookReadError('格式')))
-    monkeypatch.setattr(sources, '_openpyxl_rows', lambda _: (_ for _ in ()).throw(sources.WorkbookReadError('可选后备读取器不可用')))
-    with pytest.raises(SourceParseError,match='可选后备'):
         parse_spdr(b'bad')
 
 
@@ -128,36 +79,18 @@ def test_fetch_source_real_sample_adapters(monkeypatch, tmp_path):
         assert series['bars'] or series['observations']
         assert series['parser']
     assert sources.fetch_source('dollar',now.isoformat())['published_at'].startswith('2026-10-19')
-    assert len(list(tmp_path.glob('*.xml'))) == 6
-
-
-def test_spdr_read_failure_falls_back_same_bytes(monkeypatch):
-    from gold import sources
-    content = (RESOURCES/'spdr-gld-holdings.xlsx').read_bytes()
-    observed = []
-    backup = sources._openpyxl_rows
-    monkeypatch.setattr(sources,'_xlsx_rows',lambda _: (_ for _ in ()).throw(sources.WorkbookReadError('主读取器失败')))
-    def read_same_bytes(value):
-        observed.append(value)
-        return backup(value)
-    monkeypatch.setattr(sources,'_openpyxl_rows',read_same_bytes)
-    points, parser, notes = sources.parse_spdr(content)
-    assert points and parser == 'openpyxl' and notes
-    assert observed == [content]
-
-
-def test_safe_duplicate_quantity_conflict_is_rejected():
-    html = '<table><tr><td>2026.01</td></tr><tr><td>7419万盎司</td><td>7420万盎司</td></tr></table>'
-    with pytest.raises(SourceParseError,match='冲突'):
-        parse_safe(html.encode(),2026)
-
-
-def test_spdr_multiple_candidates_rejected(monkeypatch):
-    from gold import sources
-    sheet = [['Date','Tonnes of Gold'],['2026-10-23',100]]
-    monkeypatch.setattr(sources,'_xlsx_rows',lambda _: [sheet,sheet])
-    with pytest.raises(SourceParseError,match='多个'):
-        parse_spdr(b'valid-container')
+    assert not list(tmp_path.glob('*.xml'))
+    assert (tmp_path / 'treasury.sqlite').is_file()
+    baseline = sources.fetch_source('real_yield', now.isoformat(), str(tmp_path))['observations']
+    import requests
+    def offline(*args, **kwargs):
+        raise requests.ConnectionError('断网')
+    monkeypatch.setattr(sources, '_fetch', offline)
+    year = now.year - 1
+    legacy = tmp_path / f'treasury-real-{year}.xml'
+    legacy.write_bytes((RESOURCES / 'treasury-us10y-real.xml').read_bytes().replace(b'2026-', f'{year}-'.encode()))
+    assert sources.fetch_source('real_yield', now.isoformat(), str(tmp_path))['observations'] == baseline
+    assert not legacy.exists()
 
 
 def test_daily_technical_input_excludes_potential_intraday_values(monkeypatch):

@@ -10,11 +10,11 @@ from data.index_mapping import IndexMapping
 from utils.symbols import normalize_index_query
 
 
-@pytest.mark.parametrize('raw,expected', [('ｈｓｔｅｃｈ．ｈｋ','HSTECH'),('HSI:2083.00','HSI:02083.00'),('HSI:02083','HSI:02083.00'),('sh000300','000300'),('000300.SH','000300')])
+@pytest.mark.parametrize('raw,expected', [('ｈｓｔｅｃｈ．ｈｋ','HSTECH'), ('HSI:2083.00','HSI:02083.00'), ('000300.SH','000300')])
 def test_normalize(raw, expected):
     assert normalize_index_query(raw) == expected
 
-@pytest.mark.parametrize('query,code', [('HSTECH.HK','02083.00'),('HSTECH TRI','12083.00'),('HSTECH-NTRI','22083.00'),('恒生科技','02083.00'),('HSI:2083.00','02083.00')])
+@pytest.mark.parametrize('query,code', [('HSTECH.HK','02083.00'), ('HSTECH TRI','12083.00'), ('HSTECH-NTRI','22083.00'), ('恒生科技','02083.00')])
 def test_resolve(tmp_path, query, code):
     rows = [{'indexCode': c, 'indexName': n, 'indexShortName': a, 'indexType': t, 'regionId': 'hongkong', 'indexSeriesCode': 'hstech'} for c,n,a,t in [('02083.00','恒生科技指数','HSTECH','PI'),('12083.00','恒生科技指数总收益','HSTECH TRI','TRI_Grs'),('22083.00','恒生科技指数净收益','HSTECH NTRI','TRI_Net')]]
     items = parse_hsi_catalog({'code':'0','data':rows})

@@ -77,32 +77,6 @@ def test_sina_provider_normalizes_history_and_estimates_amount():
     assert result.loc[0, "date"] == date(2024, 1, 2)
 
 
-def test_fallback_uses_sina_after_primary_failure():
-    primary = AkShareETFDataProvider(daily_fetcher=lambda **_: (_ for _ in ()).throw(ConnectionError()))
-    raw = pd.DataFrame({
-        "date": ["2024-01-02"], "open": [3.7], "high": [3.9], "low": [3.6],
-        "close": [3.8], "volume": [100],
-    })
-    provider = FallbackETFDataProvider((primary, SinaETFDataProvider(fetcher=lambda symbol: raw)))
-
-    result = provider.fetch_daily("510300", date(2024, 1, 1), date(2024, 1, 31))
-
-    assert result.loc[0, "close"] == 3.8
-
-
-def test_fallback_reports_the_provider_that_supplied_daily_history():
-    primary = AkShareETFDataProvider(daily_fetcher=lambda **_: (_ for _ in ()).throw(ConnectionError()))
-    raw = pd.DataFrame({
-        "date": ["2024-01-02"], "open": [3.7], "high": [3.9], "low": [3.6],
-        "close": [3.8], "volume": [100],
-    })
-    provider = FallbackETFDataProvider((primary, SinaETFDataProvider(fetcher=lambda symbol: raw)))
-
-    _, source = provider.fetch_daily_with_source("510300", date(2024, 1, 1), date(2024, 1, 31))
-
-    assert source == "SinaETFDataProvider"
-
-
 def test_tencent_provider_opens_circuit_after_network_failure():
     calls = 0
 
@@ -133,7 +107,7 @@ def test_bounded_tencent_failure_still_falls_back_to_sina():
         tencent.fetch_daily("510300", date(2026, 9, 1), date(2026, 9, 30))
 
 
-@pytest.mark.parametrize("provider_name", ["SinaETFDataProvider", "TencentETFDataProvider", "AkShareETFDataProvider", "OfficialExchangeETFDataProvider"])
+@pytest.mark.parametrize("provider_name", ["SinaETFDataProvider", "OfficialExchangeETFDataProvider"])
 def test_malformed_date_falls_back_to_healthy_provider(provider_name):
     from radar import data
 

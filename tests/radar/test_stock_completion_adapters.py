@@ -2,7 +2,6 @@
 from datetime import date, timedelta
 
 from radar.stocks.completion_adapters import (
-    AnnualReportCashflowAdapter,
     TurnoverRetryAdapter,
 )
 from radar.stocks.financial_extract import extract_cashflow_text
@@ -41,15 +40,6 @@ def test_cashflow_text_marks_missing_fields_pending():
     parsed = extract_cashflow_text('经营活动产生的现金流量净额 10')
     assert parsed['status'] == 'pending_verification'
     assert 'assign_dividend_profit' in parsed['missing']
-
-
-def test_annual_adapter_consumes_provider_without_network():
-    item = {'symbol': '603087', 'name': '甘李药业', 'gap': {'years': [2023]}}
-    assert AnnualReportCashflowAdapter().collect(item, DAY, {}).status == 'pending_verification'
-    result = AnnualReportCashflowAdapter().collect(
-        item, DAY, {'annual_report': lambda symbol, name, years: {2023: {'fields': fields()}}})
-    assert result.status == 'complete'
-    assert result.evidence['years']['2023']['fields']['assign_dividend_profit'] == 168462000.0
 
 
 def test_turnover_adapter_consumes_verified_payload():

@@ -280,7 +280,8 @@ def help_command(ctx: click.Context, command_path: tuple[str, ...]) -> None:
 @click.option("--no-llm", is_flag=True, help="仅输出数据，跳过 LLM 解读")
 @click.option("--verbose", "-v", is_flag=True, help="显示采集和分析过程")
 @click.option("--with-market", is_flag=True, help="在报告中嵌入大盘环境分析")
-def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market):
+@click.option("--as-of", type=click.DateTime(formats=["%Y-%m-%d"]), help="用所选逐日模型生成指定收盘日的信号报告")
+def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_of=None):
     """分析股票并生成研报"""
     from report.formatter import ReportFormatter
     from utils.config import Config
@@ -305,6 +306,22 @@ def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market):
 
     symbol = normalize_symbol(symbol)
     market = symbol_market(symbol)
+
+    if as_of:
+        from analysis.nitori import MODEL, TITLE, report_signal
+
+        if market != "a-shares" or config.get("signal.model") != MODEL:
+            raise click.ClickException("指定收盘日需要选择 Nitori 模型和 A 股代码")
+        if dimension or refresh_cache or with_market:
+            raise click.ClickException("指定收盘日只生成逐日库模型信号报告")
+        day = as_of.date().isoformat()
+        signal, reason = report_signal(config.get("signal.database"), symbol, day)
+        if signal is None:
+            raise click.ClickException(reason)
+        report = f"# {symbol} · {TITLE}\n\n{signal['label']}\n\n{signal['basis']}\n"
+        saved_path = ReportFormatter.save(report, symbol, category="stock")
+        click.echo(f"{report}\n报告已保存至 {saved_path}")
+        return
 
     llm_enabled = not no_llm and config.get("llm.enabled", True)
     pipeline = _build_pipeline(llm_enabled=llm_enabled)
@@ -475,7 +492,7 @@ def index(symbols, style, output, compare_only):
                     f"无法识别指数 {normalized}，请用 --style 指定类别 (broad/sector/overseas/strategy)")
             index_style, name, market = style, raw, "a-shares"
         else:
-            if entry.market not in ("a-shares", "hk", "us"):
+            if not entry.supported:
                 raise click.ClickException(f"指数 {entry.symbol} 的市场尚未核验，暂不可分析")
             index_style, name, market = entry.index_style, entry.name, entry.market
             normalized = entry.symbol
@@ -549,6 +566,32 @@ def backtest(symbol, strategy, start, end, benchmark):
         sys.exit(1)
     symbol = normalize_symbol(symbol)
 
+    from analysis.nitori import MODEL
+
+    if strategy == MODEL or (not strategy and config.get("signal.model") == MODEL):
+        import json
+        import sqlite3
+        from uuid import uuid4
+
+        from backtest.nitori import replay
+
+        if benchmark:
+            raise click.ClickException("Nitori 逐股独立账户只统计绝对收益，请省略 --benchmark")
+        database = config.get("signal.database")
+        if not database:
+            raise click.ClickException("请将 signal.database 配置为逐日 SQLite 的路径")
+        try:
+            result_data = replay(Path(database), symbol, start.date().isoformat(), end.date().isoformat())
+            output_dir = Path("reports/backtest") / uuid4().hex
+            output_dir.mkdir(parents=True)
+            output_file = output_dir / f"{symbol}-{MODEL}.json"
+            output_file.write_text(json.dumps(result_data, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        except (OSError, ValueError, sqlite3.Error) as error:
+            raise click.ClickException(str(error)) from error
+        click.echo(f"{MODEL} 净收益 {result_data['metrics']['net_return']:.2%}，"
+                   f"最大回撤 {result_data['metrics']['max_drawdown']:.2%}，明细 {output_file}")
+        return
+
     strategy_id = strategy or config.get("backtest.default_strategy")
     benchmark_id = benchmark or config.get("backtest.default_benchmark")
 
@@ -596,6 +639,31 @@ def backtest(symbol, strategy, start, end, benchmark):
     for warning in result.warnings:
         console.print(f"[yellow]⚠ {warning}[/yellow]")
     console.print(f"[green]报告已保存: {output}[/green]")
+
+
+@main.command("backtest-monthly")
+@click.argument("input_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--output", required=True, type=click.Path(dir_okay=False, path_type=Path), help="结果 JSON 路径")
+def backtest_monthly(input_file: Path, output: Path) -> None:
+    """用离线时点快照回放 A 股三维月度信号。"""
+    import json
+
+    from backtest.data import BacktestDataError
+    from backtest.monthly_replay import MonthlyReplayInput, replay_monthly
+    from report.signal import load_signal_config
+
+    config = Config()
+    if not _check_disclaimer(config):
+        return
+    try:
+        data = MonthlyReplayInput.model_validate_json(input_file.read_bytes())
+        result = replay_monthly(data, load_signal_config(config))
+        payload = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False, default=str)
+        with output.open("x", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+    except (OSError, ValueError, BacktestDataError) as error:
+        raise click.ClickException(str(error)) from error
+    click.echo(f"月度回测结果已保存：{output}")
 
 
 @main.command("industry-mapping")

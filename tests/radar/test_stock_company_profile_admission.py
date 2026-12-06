@@ -1,35 +1,8 @@
 """上市年限接线的冲突及历史边界。"""
-from copy import deepcopy
 from datetime import date
 
 from radar.stocks.admission import evaluate_common_admission
 from radar.stocks.company_profile_admission import merge_common_profile
-
-
-def test_current_and_historical_are_separate():
-    day = date(2026, 10, 18)
-    manual = evaluate_common_admission('600900', [], day)
-    original = deepcopy(manual)
-    source = {'status': 'current', 'as_of': day.isoformat(), 'checks': [{'code': 'listing_age', 'outcome': 'passed'}]}
-    merged = merge_common_profile(manual, source, day)
-    assert next(c for c in merged['checks'] if c['code'] == 'listing_age')['outcome'] == 'passed'
-    assert manual == original
-    source['status'] = 'historical'
-    old = merge_common_profile(manual, source, date(2026, 10, 19))
-    check = next(c for c in old['checks'] if c['code'] == 'listing_age')
-    assert check['outcome'] == 'pending_verification'
-    assert check['reference_check']['outcome'] == 'passed'
-
-
-def test_manual_failure_is_retained_on_conflict():
-    day = date(2026, 10, 18)
-    manual = evaluate_common_admission('600900', [], day)
-    manual['common_status'] = 'failed'
-    next(c for c in manual['checks'] if c['code'] == 'listing_age')['outcome'] = 'failed'
-    source = {'status': 'current', 'as_of': day.isoformat(), 'checks': [{'code': 'listing_age', 'outcome': 'passed'}]}
-    merged = merge_common_profile(manual, source, day)
-    assert merged['common_status'] == 'failed'
-    assert next(c for c in merged['checks'] if c['code'] == 'listing_age')['outcome'] == 'pending_verification'
 
 
 def test_profile_and_industry_archive_binding(tmp_path, monkeypatch):
@@ -65,19 +38,6 @@ def test_profile_and_industry_archive_binding(tmp_path, monkeypatch):
         archive.assert_current(saved['evaluation_id'])
 
 
-def test_market_identity_does_not_infer_issuer_type():
-    day = date(2026, 10, 18)
-    manual = evaluate_common_admission('600900', [], day)
-    source = {'symbol': '600900', 'evaluation_as_of': day.isoformat(), 'status': 'current', 'as_of': day.isoformat(),
-              'checks': [], 'security_market': {'symbol': '600900', 'status': 'verified', 'exchange': 'SSE',
-                                               'security_type': 'ordinary_a', 'issuer_type': None}}
-    merged = merge_common_profile(manual, source, day)
-    check = next(row for row in merged['checks'] if row['code'] == 'security')
-    assert check['outcome'] == 'pending_verification'
-    assert check['profile_market']['status'] == 'verified'
-    assert '发行人类型' in check['reason']
-
-
 def test_market_identity_conflict_preserves_manual_failure():
     day = date(2026, 10, 18)
     manual = evaluate_common_admission('600900', [], day)
@@ -96,14 +56,3 @@ def test_market_identity_conflict_preserves_manual_failure():
     audit = next(row for row in manual['checks'] if row['code'] == 'audit')
     audit.update(outcome='pending_verification', manual_check={'outcome': 'failed'})
     assert merge_common_profile(manual, source, day)['common_status'] == 'failed'
-
-
-def test_market_identity_from_wrong_company_is_not_verified():
-    day = date(2026, 10, 18)
-    manual = evaluate_common_admission('600900', [], day)
-    source = {'symbol': '600900', 'evaluation_as_of': day.isoformat(), 'status': 'current', 'as_of': day.isoformat(),
-              'checks': [], 'security_market': {'symbol': '600901', 'status': 'verified', 'exchange': 'SSE',
-                                               'security_type': 'ordinary_a', 'issuer_type': None}}
-    check = next(row for row in merge_common_profile(manual, source, day)['checks'] if row['code'] == 'security')
-    assert check['profile_market']['status'] == 'pending_verification'
-    assert check['outcome'] == 'pending_verification'

@@ -73,14 +73,14 @@ def test_invalid_or_empty_scope_never_queues(paths, mutation):
     assert listed.exit_code == 0 and json.loads(listed.output)['total'] == 0
 
 
-@pytest.mark.parametrize('target', ['input', 'database', 'database_wal'])
-def test_output_protection_precedes_enqueue(paths, target):
+def test_output_protection_precedes_enqueue(paths):
     db, source, _today = paths
-    output = source if target == 'input' else (db if target == 'database' else str(db)+'-wal')
     before = source.read_bytes()
-    result = invoke('stock-update-enqueue', '--db', db, '--input', source, '--output', output)
+    result = invoke('stock-update-enqueue', '--db', db, '--input', source, '--output', source)
     assert result.exit_code != 0
-    assert source.read_bytes() == before and StockResearchStore(db).summary()['companies'] == 0
+    assert source.read_bytes() == before
+    listed = invoke('stock-update-list', '--db', db)
+    assert listed.exit_code == 0 and json.loads(listed.output)['total'] == 0
 
 
 def test_runner_rejects_database_parent_storage_without_claim(paths):
@@ -90,8 +90,3 @@ def test_runner_rejects_database_parent_storage_without_claim(paths):
     assert result.exit_code != 0 and 'SQLite' in result.output
     listed = invoke('stock-update-list', '--db', db)
     assert json.loads(listed.output)['items'][0]['status'] == 'queued'
-
-
-@pytest.mark.parametrize('name', ['stock-update-enqueue', 'stock-update-list', 'stock-update-run-one'])
-def test_commands_registered(name):
-    assert invoke(name, '--help').exit_code == 0

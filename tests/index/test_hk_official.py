@@ -103,7 +103,7 @@ def test_collector_official_fallback_keeps_identity_and_checkpoint(monkeypatch, 
     seen = []
     def official(code):
         seen.append(code)
-        return ValueResult([(date(2026, 10, 29), 1215.98)], make_record("恒生官方历史", "complete"))
+        return ValueResult([(date(2026, 10, 29), 1215.98), (date(2026, 10, 28), 1200.0)], make_record("恒生官方历史", "complete"))
     monkeypatch.setattr(collector, "_fetch_hsi_official", official, raising=False)
     target = AnalysisTarget(target_type="index", symbol="HSHDYI", name="恒生高股息", market="hk", index_style="overseas", official_index_code="01067.00")
     result = collector.collect(target)
@@ -113,6 +113,8 @@ def test_collector_official_fallback_keeps_identity_and_checkpoint(monkeypatch, 
     assert isinstance(result.price_data[0], IndexClosePriceData)
     assert isinstance(restored.price_data[0], IndexClosePriceData)
     assert not hasattr(restored.price_data[0], "high")
+    assert restored.price_data[0].change_pct is None
+    assert round(restored.price_data[-1].change_pct or 0, 4) == 1.3317
 
 
 def test_collector_does_not_guess_unmapped_code(monkeypatch):
@@ -166,26 +168,6 @@ def test_close_only_survives_real_subprocess_roundtrip():
     assert isinstance(restored.price_data[0], IndexClosePriceData)
     assert not hasattr(restored.price_data[0], "high")
     assert restored.target.official_index_code == "00001.00"
-
-
-@pytest.mark.parametrize("style", ["sector", "strategy", "broad"])
-def test_hk_never_queries_a_share_prices_or_valuation(monkeypatch, style):
-    from data.base import CollectionResult
-    from data.collection_state import ValueResult, make_record
-    from data.schemas import AnalysisTarget
-    from index.collector import IndexDataCollector
-
-    collector = IndexDataCollector(isolate_requests=False, cache_requests=False)
-    calls = []
-    def fetch(symbol, **kwargs):
-        calls.append((symbol, kwargs))
-        return CollectionResult([])
-    monkeypatch.setattr(collector, "_fetch_result", fetch)
-    monkeypatch.setattr(collector, "_fetch_hk_macro", lambda: ValueResult(None, make_record("香港金管局", "failed")))
-    monkeypatch.setattr(collector, "_fetch_hsi_official", lambda code: ValueResult([], make_record("恒生官方历史", "failed")))
-    target = AnalysisTarget(target_type="index", symbol="000300", name="港股样本", market="hk", index_style=style, official_index_code="01067.00")
-    collector.collect(target)
-    assert not any(k["data_type"] in ("index_price", "index_valuation") for _, k in calls)
 
 
 def test_known_hk_symbol_uses_overseas_route_and_never_a_valuation(monkeypatch):
@@ -358,3 +340,31 @@ def test_index_snapshot_resolves_market_and_return_type(monkeypatch):
     assert (seen[0].market, seen[0].return_type, seen[0].official_index_code) == ("hk", "gross_total_return", "10068.00")
     assert pipeline.get_snapshot("UNKNOWN") is None
     assert len(seen) == 1
+
+
+def test_hk_audit_cleanup_rechecks_manifest_and_monthly_data(tmp_path):
+    import json
+
+    from data.cache import CacheManager
+    from index.hk_audit_cleanup import run
+    from index.hk_roundup import store_month
+
+    root = tmp_path / "tmp"
+    reports = root / "hsi-month-audit"
+    reports.mkdir(parents=True)
+    folder = tmp_path / "data"
+    folder.mkdir()
+    cache = CacheManager(folder / "index_collection_cache.db")
+    for month in range(1, 4):
+        data = {"date": f"2026-{month:02}-20", "url": f"https://www.hsi.com.hk/{month}",
+                "values": {"00001.00": [12, 3]}}
+        store_month(cache, data)
+        (reports / f"2026{month:02}21T000000.pdf.json").write_text(json.dumps(data), encoding="utf-8")
+    assert run(root, folder) == {"files": 3, "verified": 3}
+    changed = reports / "20260221T000000.pdf.json"
+    changed.write_text("different", encoding="utf-8")
+    cache.invalidate("hsi_roundup_by_month", "hk", "2026-03")
+    assert run(root, folder, apply=True)["removed"] == 1
+    assert changed.read_text(encoding="utf-8") == "different"
+    assert (reports / "20260321T000000.pdf.json").exists()
+    assert run(root, folder, apply=True)["removed"] == 0

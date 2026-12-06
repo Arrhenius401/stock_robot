@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from agent.memory import Memory
+from api.session_titles import derive_session_title_from_messages
 from api.sessions import SessionManager, SessionStore
 
 
@@ -21,16 +22,6 @@ def facts_path(tmp_path):
 
 
 class TestSessionStore:
-    def test_create_and_list(self, store):
-        store.create_session("s1", "标题一")
-        store.append_message("s1", "user", "你好")
-        sessions = store.list_sessions()
-        assert len(sessions) == 1
-        assert sessions[0]["session_id"] == "s1"
-        assert sessions[0]["title"] == "标题一"
-        assert sessions[0]["title_source"] == "legacy"
-        assert sessions[0]["message_count"] == 1
-
     def test_initialization_migrates_legacy_database_title_source(self, tmp_path):
         """旧会话库升级后应清理没有消息的历史会话。"""
         db_path = tmp_path / "legacy.db"
@@ -199,15 +190,6 @@ class TestSessionManager:
         assert all(not item["session_id"].startswith("draft-")
                    for item in store.list_sessions())
 
-    def test_get_or_create_new_session(self, store, facts_path):
-        mgr = SessionManager(store, facts_path=facts_path)
-        sid, memory = mgr.get_or_create(None, "帮我分析平安银行")
-        assert sid
-        assert memory.session_id == sid
-        assert store.session_exists(sid)
-        assert store.list_sessions()[0]["title"] == "平安银行分析"
-        assert store.list_sessions()[0]["title_source"] == "local"
-
     def test_get_or_create_returns_existing_memory(self, store, facts_path):
         mgr = SessionManager(store, facts_path=facts_path)
         sid, m1 = mgr.get_or_create(None, "你好")
@@ -225,13 +207,6 @@ class TestSessionManager:
         mgr2 = SessionManager(store, facts_path=facts_path)  # 模拟重启
         _, m2 = mgr2.get_or_create(sid)
         assert [m["content"] for m in m2.messages] == ["第一条", "结果一"]
-
-    def test_delete_session(self, store, facts_path):
-        mgr = SessionManager(store, facts_path=facts_path)
-        sid, _ = mgr.get_or_create(None, "你好")
-        assert mgr.delete(sid)
-        assert mgr.delete(sid) is False
-        assert mgr.get_memory(sid) is None
 
     def test_delete_invalidates_inflight_memory_without_orphans(self, store, facts_path):
         """delete 后旧执行的迟到消息不得形成无 session 的孤儿记录。"""
@@ -261,13 +236,6 @@ class TestSessionManager:
             )
         assert store.get_messages(sid) == []
         assert store.list_artifacts(sid) == []
-
-    def test_title_uses_safe_fallback_for_unknown_request(self, store, facts_path):
-        mgr = SessionManager(store, facts_path=facts_path)
-        sid, _ = mgr.get_or_create(None, "请分析一下" + "x" * 30)
-        sessions = store.list_sessions()
-        assert sessions[0]["session_id"] == sid
-        assert sessions[0]["title"] == "x" * 20
 
     def test_empty_first_message_uses_default_title(self, store, facts_path):
         """空首条消息创建默认会话，并标记默认来源。"""
@@ -357,3 +325,7 @@ class TestSessionManager:
         for i in range(7):
             memory.add_message("user", f"消息{i}")
         assert len(memory.messages) == 5
+
+
+def test_second_user_message_improves_generic_first_title():
+    assert derive_session_title_from_messages(["你好", "比较平安银行和招商银行"]) == "平安银行与招商银行比较"

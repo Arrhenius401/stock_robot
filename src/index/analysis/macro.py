@@ -3,7 +3,9 @@ from datetime import date, datetime
 from typing import Any, Literal
 
 from analysis.base import AnalysisModule
+from data.global_index import GLOBAL_STUDY_SYMBOLS
 from data.schemas import AnalysisResult, IndexAnalysisContext
+from data.us_cpi import CPI_MAX_AGE_DAYS, cpi_freshness_day
 from utils.numbers import is_finite_number
 
 
@@ -14,6 +16,24 @@ class MacroAnalyzer(AnalysisModule):
 
     def analyze(self, context: IndexAnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        if context.target.symbol in GLOBAL_STUDY_SYMBOLS and context.macro and context.macro.local_evidence:
+            observations = context.macro.local_evidence
+            collection = context.collection_records.get("index_macro")
+            background = {}
+            if context.target.market == "us":
+                background = self._analyze_us(context).metrics
+            elif context.target.market == "a-shares":
+                background = self.analyze(context.model_copy(update={
+                    "macro": context.macro.model_copy(update={"local_evidence": []}),
+                })).metrics
+            return AnalysisResult(
+                dimension=self.dimension, status="ok" if len(observations) == 2 and not (
+                    collection and collection.result_state == "partial"
+                ) else "partial", summary="",
+                metrics={**background, "local_evidence": observations, "notes": context.macro.notes,
+                         "indicator_dates": {**background.get("indicator_dates", {}),
+                                             **{str(item["label"]): str(item["as_of"]) for item in observations}}},
+            )
         if context.target.market == "hk":
             macro = context.macro
             if macro is None:
@@ -77,24 +97,27 @@ class MacroAnalyzer(AnalysisModule):
         notes, signals = list(macro.notes), []
         metrics: dict[str, Any] = {"indicator_dates": macro.indicator_dates, "notes": notes}
         for key, label, value, max_days in (
-            ("us_cpi_yoy", "美国CPI年率", macro.us_cpi_yoy, 90),
+            ("us_cpi_yoy", "美国CPI年率", macro.us_cpi_yoy, CPI_MAX_AGE_DAYS),
             ("us_10y_yield", "美国10年期国债收益率", macro.us_10y_yield, 14),
         ):
             raw_day = macro.indicator_dates.get(key, "")
+            released = macro.indicator_dates.get(f"{key}_release")
             metrics[key] = None
             try:
                 observed = date.fromisoformat(raw_day)
+                published = date.fromisoformat(released) if released else None
             except ValueError:
                 if value is not None:
                     notes.append(f"{label}日期未取得")
                 continue
-            if not 0 <= (today - observed).days <= max_days:
+            freshness_day = cpi_freshness_day(observed, published) if key == "us_cpi_yoy" else observed
+            if not observed <= freshness_day <= today or (today - freshness_day).days > max_days:
                 notes.append(f"{label}（{raw_day}）日期无效或已过期")
                 continue
             if is_finite_number(value):
                 metrics[key] = value
-                released = macro.indicator_dates.get(f"{key}_release")
-                dates = f"{observed:%Y-%m}，发布日期 {released}" if released else raw_day
+                dates = f"{observed:%Y-%m}，发布日期 {released}" if released else (
+                    f"{observed:%Y-%m}" if key == "us_cpi_yoy" else raw_day)
                 signals.append(f"{label} {value:g}%（{dates}）")
         status = "ok" if len(signals) == 2 and not notes else "partial" if signals or notes else "unavailable"
         return AnalysisResult(dimension=self.dimension, status=status, metrics=metrics,

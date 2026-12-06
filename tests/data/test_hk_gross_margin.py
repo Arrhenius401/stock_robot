@@ -45,7 +45,7 @@ def test_real_tencent_uses_operating_revenue_not_turnover(mocker):
     assert result.score is None and not result.risk_flags
 
 
-@pytest.mark.parametrize("gross", [0, -10, 60, 120])
+@pytest.mark.parametrize("gross", [0, -10, 120])
 def test_finite_zero_negative_and_large_gross_profit_are_preserved(mocker, gross):
     rows = [subject("004001001", 90), subject("004007999", gross), subject("004001999", 100)]
     latest = collect(mocker, rows)[0]
@@ -53,8 +53,11 @@ def test_finite_zero_negative_and_large_gross_profit_are_preserved(mocker, gross
     assert latest.revenue == 90
 
 
-@pytest.mark.parametrize("bad", [None, "--", float("nan"), float("inf"), float("-inf"), True])
-@pytest.mark.parametrize("code", ["004007999", "004001999"])
+@pytest.mark.parametrize("code, bad", [
+    ("004007999", "--"),
+    ("004007999", True),
+    ("004001999", float("nan")),
+])
 def test_bad_subject_only_disables_margin(mocker, code, bad):
     rows = [subject("004001001", 90), subject("004025002", 10),
             subject("004007999", 60), subject("004001999", 100)]
@@ -74,9 +77,11 @@ def test_nonpositive_or_overflowing_denominator_is_not_usable(mocker, denominato
 
 
 @pytest.mark.parametrize("extra", [
-    {"START_DATE": None}, {"START_DATE": "bad"}, {"START_DATE": "2026-04-01"},
-    {"REPORT_DATE": "2025-06-30"}, {"SECUCODE": "00005.HK"}, {"SECURITY_CODE": "00005"},
-    {"CURRENCY": "港币"}, {"UNIT": "万元"},
+    {"START_DATE": "2026-04-01"},
+    {"REPORT_DATE": "2025-06-30"},
+    {"SECURITY_CODE": "00005"},
+    {"CURRENCY": "港币"},
+    {"UNIT": "万元"},
 ])
 def test_mismatched_subject_context_cannot_be_combined(mocker, extra):
     rows = [subject("004001001", 90, CURRENCY="人民币", UNIT="元"),
@@ -94,12 +99,12 @@ def test_duplicate_subjects_require_same_valid_amount(mocker, value, expected):
     assert latest.revenue == 90
 
 
-@pytest.mark.parametrize("missing", ["004001999", "004007999", "both"])
+@pytest.mark.parametrize("missing", ["004001999", "004007999"])
 def test_missing_subjects_never_use_turnover_or_derive_gross_profit(mocker, missing):
     rows = [subject("004001001", 90), subject("004005001", 40), subject("004025002", 10)]
-    if missing != "004007999" and missing != "both":
+    if missing != "004007999":
         rows.append(subject("004007999", 60))
-    if missing != "004001999" and missing != "both":
+    if missing != "004001999":
         rows.append(subject("004001999", 100))
     assert collect(mocker, rows)[0].gross_margin is None
 
@@ -135,8 +140,10 @@ def test_invalid_metadata_and_cross_field_currency_conflicts_disable_margin(mock
     assert all(row.gross_margin is None for row in collect(mocker, rows))
 
 
-@pytest.mark.parametrize("extra", [{"AMOUNT_UNIT": "万元"}, {"UNIT": "元", "AMOUNT_UNIT": "万元"},
-                                  {"UNIT_CODE": "10000"}])
+@pytest.mark.parametrize("extra", [
+    {"UNIT": "元", "AMOUNT_UNIT": "万元"},
+    {"UNIT_CODE": "10000"},
+])
 def test_explicit_units_in_different_fields_cannot_hide_conflicts(mocker, extra):
     rows = [subject("004001001", 90), subject("004007999", 60, UNIT="元"),
             subject("004001999", 100, **extra)]

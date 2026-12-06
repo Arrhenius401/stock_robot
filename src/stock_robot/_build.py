@@ -16,6 +16,7 @@ class BuildPy(build_py):
             "hk_stock_connect.snapshot.json", "hk_hsics_industry.csv",
             "hk_hsics_industry.snapshot.json",
         ))
+        resources.extend((root / "models/nitori/twin-250/v1").glob("*.json"))
         resources.append(root / "scripts/run-radar-collector.py")
         for source in resources:
             destination = target / source.relative_to(root)

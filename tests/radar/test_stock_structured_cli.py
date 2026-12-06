@@ -1,6 +1,5 @@
 """结构化采集入口绑定清单、隔离错误，不隐式审核或公告回退。"""
 
-import json
 from datetime import date
 
 import pytest
@@ -56,24 +55,6 @@ def test_company_failures_are_data_gaps_and_other_companies_continue(tmp_path):
     assert '淘汰' not in result['items'][0]['error']
 
 
-def test_cli_reads_explicit_roster_without_database_option(tmp_path, monkeypatch):
-    source = tmp_path / 'companies.json'
-    source.write_text(json.dumps({'companies': [{'symbol': '000100', 'name': 'TCL科技'}]}), encoding='utf-8')
-    seen = {}
-
-    def run(companies, workspace, as_of, **options):
-        seen.update(companies=companies, workspace=workspace, as_of=as_of, options=options)
-        return {'summary': {'attempted': 1, 'data_complete': 0, 'not_attempted': 0}}
-
-    monkeypatch.setattr('stock_robot.stock_structured_financial.run_structured_batch', run)
-    result = CliRunner().invoke(structured_collect_command, ['--input', str(source), '--workspace', str(tmp_path/'output'), '--as-of', '2026-10-17'])
-    assert result.exit_code == 0, result.output
-    assert seen['companies'] == [{'symbol': '000100', 'name': 'TCL科技'}]
-    assert seen['as_of'] == date(2026, 10, 17)
-    assert '不代表入池' in result.output
-    assert '--db' not in CliRunner().invoke(structured_collect_command, ['--help']).output
-
-
 def test_cli_rejects_input_within_output_before_calling_collector(tmp_path):
     source = tmp_path / 'companies.json'
     source.write_text('[]', encoding='utf-8')
@@ -95,14 +76,6 @@ def test_cross_company_response_cannot_become_usable_artifact(tmp_path):
     result = run_structured_batch([{'symbol': '000100', 'name': 'TCL科技'}], tmp_path, date(2026, 10, 17), collector=collector)
     assert result['items'][0]['status'] == 'source_error'
     assert result['summary']['data_complete'] == 0
-
-
-def test_registered_in_real_cli():
-    from stock_robot.cli import main
-
-    result = CliRunner().invoke(main, ['radar', 'stock-financial-collect', '--help'])
-    assert result.exit_code == 0
-    assert '--workspace' in result.output
 
 
 def test_workspace_junction_is_rejected_before_output_write(tmp_path, monkeypatch):

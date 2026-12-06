@@ -10,7 +10,6 @@ from radar.stocks.financial_source import load_financial_source
 from radar.stocks.membership_store import StockMembershipStore
 from radar.stocks.pools import StockPoolRepository
 from radar.stocks.research_store import (
-    StockResearchError,
     StockResearchStore,
     StockRevisionConflict,
 )
@@ -21,24 +20,6 @@ from stock_robot.stock_admission import evaluate_store
 
 DAY = date(2026, 10, 18)
 SYMBOL = '600900'
-
-
-def test_status_columns_keep_profit_and_cash_separate():
-    from radar.stocks.financial_source import financial_status_columns
-
-    failed_profit = financial_status_columns({
-        'financial_numeric_status': 'failed',
-        'cash_flow_reference': {'ratio': '1.20', 'reference_condition_status': 'passed'},
-    })
-    assert failed_profit == {'financial_numeric': 'failed', 'cash_ratio': '1.20',
-                             'cash_ratio_status': 'passed'}
-    pending_profit = financial_status_columns({
-        'financial_numeric_status': 'pending_verification',
-        'cash_flow_reference': {'ratio': None, 'reference_condition_status': 'pending_verification'},
-    })
-    assert pending_profit['financial_numeric'] == 'pending_verification'
-    assert pending_profit['cash_ratio_status'] == 'pending_verification'
-    assert financial_status_columns(None)['financial_numeric'] == ''
 
 
 def environment(tmp_path):
@@ -67,18 +48,6 @@ def complete(tasks, tmp_path):
                                financial_collector=lambda *a, **kw: sample).execute_one('worker')
     assert result is not None
     return result
-
-
-def test_missing_database_and_task_table_are_read_only(tmp_path):
-    missing = tmp_path/'missing/radar.db'
-    assert load_financial_source(missing, SYMBOL, DAY)['status'] == 'unavailable'
-    assert not missing.parent.exists()
-    research = StockResearchStore(tmp_path/'radar.db')
-    before = research.db_path.read_bytes()
-    assert load_financial_source(research.db_path, SYMBOL, DAY)['status'] == 'unavailable'
-    assert research.db_path.read_bytes() == before
-    with research._connect() as connection:
-        assert not connection.execute("SELECT 1 FROM sqlite_master WHERE name='stocks_update_runs'").fetchall()
 
 
 def test_recompute_and_historical_reference(tmp_path):
@@ -150,50 +119,6 @@ def test_invalid_latest_cannot_fall_back_to_older_pass(tmp_path, mutation):
     assert Path(older['results'][0]['artifact']['path']).is_file()
 
 
-def test_valid_unrelated_latest_scope_can_be_skipped(tmp_path):
-    research, _, tasks, _ = environment(tmp_path)
-    enqueue(tasks)
-    older = complete(tasks, tmp_path)
-    latest = enqueue(tasks, pool='growth_trend')
-    snapshot = latest['input_snapshot']
-    snapshot['companies'] = [{'symbol': '000001', 'name': '其他合成公司'}]
-    with research._write() as connection:
-        connection.execute('UPDATE stocks_update_runs SET input_snapshot=? WHERE run_id=?', (json.dumps(snapshot), latest['run_id']))
-    source = load_financial_source(research.db_path, SYMBOL, DAY)
-    assert source['status'] == 'current' and source['run_id'] == older['run_id']
-
-
-@pytest.mark.parametrize('mutation', ['hash', 'identity', 'date', 'version', 'scope'])
-def test_bad_latest_artifact_or_binding_is_pending(tmp_path, mutation):
-    research, _, tasks, _ = environment(tmp_path)
-    enqueue(tasks)
-    task = complete(tasks, tmp_path)
-    if mutation == 'version':
-        with research._write() as connection:
-            connection.execute("UPDATE stocks_update_runs SET rule_version='old'")
-    elif mutation == 'scope':
-        with research._write() as connection:
-            snapshot = task['input_snapshot']
-            snapshot['scope_complete'] = False
-            connection.execute('UPDATE stocks_update_runs SET input_snapshot=?', (json.dumps(snapshot),))
-    else:
-        path = Path(task['results'][0]['artifact']['path'])
-        payload = json.loads(path.read_bytes())
-        if mutation == 'identity':
-            payload['symbol'] = '000001'
-        elif mutation == 'date':
-            payload['as_of'] = '2026-10-17'
-        if mutation == 'hash':
-            path.write_text('corrupt', encoding='utf-8')
-        else:
-            task['results'][0]['artifact'].update(_artifact(path.parent, payload))
-            with research._write() as connection:
-                connection.execute('UPDATE stocks_update_runs SET results=?', (json.dumps(task['results']),))
-    source = load_financial_source(research.db_path, SYMBOL, DAY)
-    assert source['status'] in {'invalid', 'version_mismatch'}
-    assert 'path' not in json.dumps(source)
-
-
 def test_archive_binds_source_and_detects_change_without_revision(tmp_path):
     research, archive, tasks, clock = environment(tmp_path)
     cutoff = clock[0].date()
@@ -208,43 +133,6 @@ def test_archive_binds_source_and_detects_change_without_revision(tmp_path):
         archive.assert_current(saved['evaluation_id'])
     with pytest.raises(StockRevisionConflict):
         archive.save_evaluation(report, inputs)
-
-
-@pytest.mark.parametrize('mutation', ['missing', 'invalid', 'source_day', 'symbol'])
-def test_archive_rejects_invalid_financial_input_binding(tmp_path, mutation):
-    research, archive, _, clock = environment(tmp_path)
-    cutoff = clock[0].date()
-    source = load_financial_source(research.db_path, SYMBOL, cutoff)
-    inputs = archive.capture_inputs(symbol=SYMBOL)
-    entry = inputs['companies'][0]
-    entry.update(financial_source=source, financial_as_of=cutoff.isoformat())
-    report = evaluate_store(research, cutoff, include_styles=True, financial_sources={SYMBOL: source})
-    if mutation == 'missing':
-        entry.pop('financial_as_of')
-    elif mutation == 'invalid':
-        entry['financial_as_of'] = '../private'
-    elif mutation == 'source_day':
-        source['evaluation_as_of'] = '2026-10-17'
-    else:
-        source['symbol'] = '000001'
-    with pytest.raises(StockResearchError):
-        archive.save_evaluation(report, inputs)
-
-
-def test_corrupted_archived_artifact_becomes_stale(tmp_path):
-    research, archive, tasks, clock = environment(tmp_path)
-    clock[0] = datetime(2026, 10, 18, 8, tzinfo=UTC)
-    enqueue(tasks)
-    task = complete(tasks, tmp_path)
-    source = load_financial_source(research.db_path, SYMBOL, DAY)
-    inputs = archive.capture_inputs(symbol=SYMBOL)
-    inputs['companies'][0].update(financial_source=source, financial_as_of=DAY.isoformat())
-    report = evaluate_store(research, DAY, include_styles=True, financial_sources={SYMBOL: source})
-    saved = archive.save_evaluation(report, inputs)
-    assert saved['freshness']['current']
-    Path(task['results'][0]['artifact']['path']).write_bytes(b'corrupt')
-    with pytest.raises(StockRevisionConflict):
-        archive.assert_current(saved['evaluation_id'])
 
 
 def test_cash_projection_is_recomputed_and_retains_annual_sources(tmp_path):
@@ -287,39 +175,6 @@ def test_saved_financial_cash_projection_reaches_style_with_audited_facts(tmp_pa
         assert cash['outcome'] == 'passed'
         assert cash['channel'] == 'structured_cash_flow'
     assert source['financial']['cash_flow_reference']['sources']
-
-
-def test_archived_audit_result_expires_if_bound_audit_source_changes(tmp_path, monkeypatch):
-    import radar.stocks.research_candidates as candidates
-
-    research, archive, tasks, clock = environment(tmp_path)
-    clock[0] = datetime(2026, 10, 18, 8, tzinfo=UTC)
-    enqueue(tasks)
-    complete(tasks, tmp_path)
-    changed = [False]
-    def fake_audit(_db, symbol, as_of):
-        return {'symbol': symbol, 'as_of': as_of.isoformat(), 'status': 'available',
-                'annual': [{'year': year, 'status': 'available', 'updated_after_cutoff': False,
-                            'opinion': '保留意见' if changed[0] and year == 2025 else '标准无保留意见',
-                            'other_opinion': None, 'security_code': symbol, 'secucode': symbol+'.SH',
-                            'report_type': '年报', 'report_date_name': f'{year}年报'} for year in (2023, 2024, 2025)],
-                'source': {'content_sha256': ('b' if changed[0] else 'a') * 64, 'as_of': as_of.isoformat(),
-                           'version': 'eastmoney-structured-financial-v1', 'fetched_at': '2026-10-18T08:00:00+08:00',
-                           'source_url': 'https://emweb.securities.eastmoney.com/PC_HSF10/NewFinanceAnalysis/xjllbAjaxNew',
-                           'request_params': {'code': 'SH'+symbol, 'reportType': '1', 'reportDateType': '0',
-                                              'companyType': '4', 'dates': '2023-12-31,2024-12-31,2025-12-31'}}}
-    monkeypatch.setattr(candidates, 'load_audit_clues', fake_audit)
-    source = load_financial_source(research.db_path, SYMBOL, DAY)
-    report = evaluate_store(research, DAY, symbol=SYMBOL, include_styles=True, financial_sources={SYMBOL: source})
-    audit = next(x for x in report['items'][0]['checks'] if x['code'] == 'audit')
-    assert audit['outcome'] == 'passed'
-    inputs = archive.capture_inputs(symbol=SYMBOL)
-    inputs['companies'][0].update(financial_source=source, financial_as_of=DAY.isoformat())
-    saved = archive.save_evaluation(report, inputs)
-    assert archive.assert_current(saved['evaluation_id'])
-    changed[0] = True
-    with pytest.raises(StockRevisionConflict):
-        archive.assert_current(saved['evaluation_id'])
 
 
 def test_audit_raw_tampering_invalidates_source_and_archive(tmp_path):

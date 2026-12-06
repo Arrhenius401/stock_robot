@@ -42,7 +42,11 @@ class ConfigLoader:
                 config["meta"]["strategy_key"] = "BankScorer" if "银行" in industry else "NonBankFinancialScorer"
             return config
         if ctx.market != "hk":
-            return self.load(ctx.sw_industry)
+            config = self.load(ctx.sw_industry)
+            if ctx.market == "a-shares" and config["meta"]["strategy_key"] == "RealEstateScorer":
+                config = deepcopy(config)
+                config["financial"]["debt_ratio"]["enabled"] = False
+            return config
         data = ctx.industry_data
         sector, industry = (data.industry, data.sector) if data else ("", "")
         if not sector or not industry:

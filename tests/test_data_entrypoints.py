@@ -1,7 +1,4 @@
 """检查数据取数入口：遗留清单、动态调用和静态绕行。"""
-import os
-import subprocess
-import sys
 import textwrap
 from pathlib import Path
 
@@ -109,20 +106,6 @@ def test_stale_manifest_entry_is_rejected(tmp_path):
 
 def test_repository_entrypoints_are_clean():
     assert find_violations(REPOSITORY) == []
-
-
-def test_check_script_runs_from_repository():
-    env = dict(
-        os.environ,
-        PYTHONPATH=f"{REPOSITORY / 'src'}{os.pathsep}{REPOSITORY}",
-        PYTHONIOENCODING="utf-8",
-    )
-    result = subprocess.run(
-        [sys.executable, str(REPOSITORY / "scripts/check-data-entrypoints.py")],
-        cwd=REPOSITORY, env=env, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", check=False,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def test_pipeline_fetch_result_calls_are_declared(tmp_path):

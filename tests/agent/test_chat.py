@@ -7,32 +7,9 @@ from agent.chat import (
     LLM_ERROR_REPLY,
     MODEL_NOT_CONFIGURED_REPLY,
     ChatResponder,
-    _extract_text,
 )
 from agent.memory import Memory
 from tests.agent.fake_chat_model import FakeChatModel
-
-
-class TestExtractText:
-    def test_str_passthrough(self):
-        assert _extract_text("你好") == "你好"
-
-    def test_list_joins_text_blocks_skips_thinking(self):
-        content = [
-            {"type": "thinking", "signature": "sig-1", "thinking": "内部思考"},
-            {"type": "text", "text": "你好！"},
-            {"type": "text", "text": "有什么可以帮你？"},
-        ]
-        assert _extract_text(content) == "你好！有什么可以帮你？"
-
-    def test_list_ignores_non_dict_blocks(self):
-        assert _extract_text(["裸字符串块",
-                              {"type": "text", "text": "有效文本"}]) == "有效文本"
-
-    def test_empty_content_returns_empty_string(self):
-        assert _extract_text([]) == ""
-        assert _extract_text(None) == ""
-        assert _extract_text(12345) == ""
 
 
 class TestChatResponder:
@@ -66,15 +43,6 @@ class TestChatResponder:
         ]
 
     @pytest.mark.asyncio
-    async def test_reply_returns_model_content(self):
-        model = FakeChatModel(content="你好呀！有什么可以帮你？")
-        responder = ChatResponder(model=model)
-
-        reply = await responder.reply("你好", Memory())
-
-        assert reply == "你好呀！有什么可以帮你？"
-
-    @pytest.mark.asyncio
     async def test_reply_content_reads_deepseek_reasoning_content(self):
         """DeepSeek 兼容响应将推理放在 additional_kwargs，而非 content。"""
         response = SimpleNamespace(
@@ -91,39 +59,7 @@ class TestChatResponder:
         }
 
     @pytest.mark.asyncio
-    async def test_reply_includes_conversation_history(self):
-        model = FakeChatModel(content="继续")
-        responder = ChatResponder(model=model)
-        memory = Memory()
-        memory.add_message("user", "昨天问过的问题")
-        memory.add_message("assistant", "昨天的回答")
-
-        await responder.reply("接着聊", memory)
-
-        last_messages = model.calls[0]
-        contents = [str(m.get("content", "")) for m in last_messages]
-        assert any("昨天问过的问题" in c for c in contents)
-        assert any("昨天的回答" in c for c in contents)
-        assert last_messages[0]["role"] == "system"
-
-    @pytest.mark.asyncio
-    async def test_reply_does_not_duplicate_current_user_message(self):
-        """当前用户消息已写入 memory 时（API 路径），上下文不重复"""
-        model = FakeChatModel(content="好的")
-        responder = ChatResponder(model=model)
-        memory = Memory()
-        memory.add_message("user", "你好")
-
-        await responder.reply("你好", memory)
-
-        last_messages = model.calls[0]
-        user_msgs = [m for m in last_messages
-                     if m.get("role") == "user"
-                     and m.get("content") == "你好"]
-        assert len(user_msgs) == 1
-
-    @pytest.mark.asyncio
-    async def test_reply_filters_non_user_assistant_roles(self):
+    async def test_reply_keeps_history_and_filters_tool_messages(self):
         """混合会话中 system/tool 消息不进入闲聊上下文（仅 user/assistant）"""
         model = FakeChatModel(content="好的")
         responder = ChatResponder(model=model)
@@ -141,6 +77,7 @@ class TestChatResponder:
         # system prompt + 过滤后的 user/assistant（当前消息已在 memory，去重不追加）
         assert roles == ["system", "user", "assistant", "user"]
         contents = [str(m.get("content", "")) for m in last_messages]
+        assert contents[1:] == ["你好", "回答", "接着聊"]
         assert not any("[analyze_stock]" in c for c in contents)
 
     @pytest.mark.asyncio

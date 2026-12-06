@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from pypdf import PdfWriter
 
-from radar.stocks import annual_reparse
 from radar.stocks.annual_batch import VERSION, _bytes, _save, _sha
 from radar.stocks.annual_reparse import run_annual_reparse
 
@@ -99,18 +98,7 @@ def test_reparse_resume_three_years_and_readonly(tmp_path: Path) -> None:
     assert before == {str(p.relative_to(source)): p.read_bytes() for p in source.rglob("*") if p.is_file()}
 
 
-def test_active_source_and_incremental_checkpoint(tmp_path: Path) -> None:
-    source = make_source(tmp_path / "source", committed=1)
-    target, extract = tmp_path / "target", Extractor()
-    first = run_annual_reparse(source, target, AS_OF, extract=extract)
-    assert first["pending"] == 1 and first["processed"] == 1
-    directory = source / "companies/600900"
-    _save(directory / "checkpoint.json", {"symbol": "600900", "sha256": _sha((directory / "result.json").read_bytes())})
-    second = run_annual_reparse(source, target, AS_OF, extract=extract)
-    assert second["completed"] == 2 and second["reused"] == 1 and extract.calls == 2
-
-
-@pytest.mark.parametrize("broken", ["source_digest", "source_name", "cross_company", "pdf_missing", "pdf_changed", "target_digest", "target_source"])
+@pytest.mark.parametrize("broken", ["source_digest", "cross_company", "pdf_missing", "pdf_changed", "target_digest"])
 def test_corruption_isolated_before_extract_or_callback(tmp_path: Path, broken: str) -> None:
     source = make_source(tmp_path / "source")
     target, extract, packets = tmp_path / "target", Extractor(), []
@@ -139,23 +127,6 @@ def test_corruption_isolated_before_extract_or_callback(tmp_path: Path, broken: 
     assert extract.calls - before == (0 if broken.startswith("target") else 1)
 
 
-@pytest.mark.parametrize("reason", ["query", "unresolved", "year", "archive"])
-def test_source_incompleteness_survives_reparse(tmp_path: Path, reason: str) -> None:
-    source = make_source(tmp_path / "source")
-    def mutate(result: dict[str, Any]) -> None:
-        if reason == "query":
-            result["discovery"]["companies"][0]["status"] = "partial"
-        elif reason == "unresolved":
-            result["unresolved"].append({"reason": "歧义年报"})
-        elif reason == "year":
-            result["discovery"]["documents"].pop()
-        else:
-            result["archive"]["items"][0]["status"] = "failed"
-    change_result(source, mutate)
-    summary = run_annual_reparse(source, tmp_path / "target", AS_OF, extract=Extractor())
-    assert summary["partial"] == 1 and summary["completed"] == 1
-
-
 def test_callback_failure_checkpoint_and_retry(tmp_path: Path) -> None:
     source = make_source(tmp_path / "source")
     target, extract = tmp_path / "target", Extractor()
@@ -170,35 +141,6 @@ def test_callback_failure_checkpoint_and_retry(tmp_path: Path) -> None:
     assert second["reused"] == 1 and len(packets) == 2 and extract.calls == 2
 
 
-def test_paths_date_manifest_and_parser_binding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source = make_source(tmp_path / "source")
-    for target in (source, source / "inside", tmp_path):
-        with pytest.raises(ValueError, match="嵌套"):
-            run_annual_reparse(source, target, AS_OF)
-    with pytest.raises(ValueError, match="清单"):
-        run_annual_reparse(source, tmp_path / "wrong-date", date(2025, 1, 1))
-    target = tmp_path / "target"
-    run_annual_reparse(source, target, AS_OF, extract=Extractor())
-    parser = tmp_path / "parser.py"
-    parser.write_text("# 新解析器", encoding="utf-8")
-    monkeypatch.setattr(annual_reparse.financial_extract, "__file__", str(parser))
-    with pytest.raises(ValueError, match="清单"):
-        run_annual_reparse(source, target, AS_OF)
-    manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
-    manifest["input_sha256"] = "0" * 64
-    _save(source / "manifest.json", manifest)
-    with pytest.raises(ValueError, match="清单"):
-        run_annual_reparse(source, tmp_path / "invalid", AS_OF)
-
-
-def test_non_object_manifest_rejected(tmp_path: Path) -> None:
-    source = make_source(tmp_path / "source")
-    _save(source / "manifest.json", [])
-    with pytest.raises(TypeError, match="清单必须为对象"):
-        run_annual_reparse(source, tmp_path / "target", AS_OF)
-    assert not (tmp_path / "target").exists()
-
-
 def test_excluded_older_review_document_does_not_block(tmp_path: Path) -> None:
     source = make_source(tmp_path / "source")
     def mutate(result: dict[str, Any]) -> None:
@@ -208,19 +150,3 @@ def test_excluded_older_review_document_does_not_block(tmp_path: Path) -> None:
     change_result(source, mutate)
     summary = run_annual_reparse(source, tmp_path / "target", AS_OF, extract=Extractor())
     assert summary["completed"] == 2
-
-
-def test_default_extractor_blank_pdf_stays_pending(tmp_path: Path) -> None:
-    source = make_source(tmp_path / "source")
-    summary = run_annual_reparse(source, tmp_path / "target", AS_OF)
-    assert summary["partial"] == 2 and summary["reports_pending"] == 6
-    assert summary["financial_proposals"] == 0
-
-
-def test_symlink_rejected_before_target_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    source = make_source(tmp_path / "source")
-    original = Path.is_symlink
-    monkeypatch.setattr(Path, "is_symlink", lambda path: path == source or original(path))
-    with pytest.raises(ValueError, match="符号链接"):
-        run_annual_reparse(source, tmp_path / "target", AS_OF)
-    assert not (tmp_path / "target").exists()

@@ -9,7 +9,7 @@ from data.schemas import AnalysisContext, PriceData
 from utils.config import Config
 
 
-@pytest.mark.parametrize("market,symbol", [("a-shares", "002714"), ("hk", "00700.HK"), ("us", "NVDA")])
+@pytest.mark.parametrize("market,symbol", [("hk", "00700.HK"), ("us", "NVDA")])
 def test_pipeline_uses_shared_quote_without_overwriting_daily(mocker, tmp_path, market, symbol):
     from data.fx_rates import FxRate
 

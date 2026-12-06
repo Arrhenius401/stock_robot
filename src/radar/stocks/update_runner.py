@@ -28,6 +28,7 @@ from radar.stocks.financial_task import (
 from radar.stocks.index_discovery import collect_index_scope_result
 from radar.stocks.market_history import collect_stock_history_result
 from radar.stocks.research_store import StockResearchError, StockRevisionConflict, _sha
+from radar.stocks.source_evidence import artifact_sources
 from radar.stocks.structured_collect import collect_structured_company_result
 from radar.stocks.turnover_source import collect_turnover_payload
 from radar.stocks.update_runs import StockUpdateStore
@@ -51,6 +52,9 @@ def _artifact(root: Path, value: dict[str, Any]) -> dict[str, Any]:
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
     if len(raw) > _MAX_ARTIFACT:
         raise StockResearchError('股票更新单份结构化产物超过64MiB预算')
+    compact = artifact_sources(value, root, store=True)
+    if compact is not value:
+        raw = json.dumps(compact, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
     sha = hashlib.sha256(raw).hexdigest()
     root.mkdir(parents=True, exist_ok=True)
     path = root / f'{sha}.json'

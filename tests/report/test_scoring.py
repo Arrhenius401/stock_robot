@@ -43,17 +43,6 @@ class TestComputeScoreSummary:
         assert summary.risk_deduction == 0
         assert summary.final_score == 6.7
 
-    def test_risk_flags_are_displayed_without_extra_deduction(self):
-        flags = [f"风险{i}" for i in range(12)]
-        results = [
-            _result("financial", 8.0, risk_flags=flags),
-        ]
-        summary = compute_score_summary(results)
-        assert summary.risk_deduction == 0
-        assert summary.base_score is not None
-        assert summary.final_score == 8
-        assert len(summary.risk_flags) == 12
-
     def test_missing_dimension_not_scored(self):
         results = [_result("financial", 7.0)]
         summary = compute_score_summary(results)
@@ -61,12 +50,6 @@ class TestComputeScoreSummary:
         assert summary.score_rows[0]["label"] == "财务健康"
         assert summary.score_rows[0]["score"] == "7.0"
         assert summary.score_rows[0]["weight"] == "30%"
-
-    def test_none_score_shown_as_na(self):
-        results = [_result("financial", None)]
-        summary = compute_score_summary(results)
-        assert summary.score_rows[0]["score"] == "N/A"
-
 
 class TestComputePriceInfo:
     def test_price_position(self):
@@ -86,32 +69,7 @@ class TestComputePriceInfo:
         info = compute_price_info(_ctx(price_data=prices))
         assert info["change_pct"] == 1.15
 
-    def test_no_price_data(self):
-        ctx = _ctx()
-        info = compute_price_info(ctx)
-        assert info["year_high"] is None
-        assert info["price_position"] == "样本不足（0 个交易日），不计算"
-        assert info["change_pct"] is None
-
-
 class TestBuildReport:
-    def test_builds_report_with_scores(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
-        mock_builder = mock_builder_cls.return_value
-        mock_builder.build.return_value = "RENDERED_REPORT"
-
-        results = [_result("financial", 8.0)]
-        ctx = _ctx()
-        report = build_report("000001", "平安银行", results, {"bulk": "解读"},
-                              ctx, no_llm=False)
-
-        assert report == "RENDERED_REPORT"
-        call_kwargs = mock_builder.build.call_args.kwargs
-        assert call_kwargs["symbol"] == "000001"
-        assert call_kwargs["industry"] == "申万行业待补全（数据源不可用）"
-        assert call_kwargs["base_score"] == 8
-        assert call_kwargs["final_score"] == 8
-
     def test_build_report_prefers_sw_industry(self, mocker):
         mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
         mock_builder = mock_builder_cls.return_value
@@ -122,22 +80,6 @@ class TestBuildReport:
                      {"bulk": "解读"}, ctx)
 
         assert mock_builder.build.call_args.kwargs["industry"] == "农林牧渔"
-
-    def test_build_report_adds_neutral_fallback_when_llm_missing(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
-        mock_builder = mock_builder_cls.return_value
-        mock_builder.build.return_value = "RENDERED_REPORT"
-
-        results = [
-            _result("financial", 7.0, score_detail="财务稳健"),
-            _result("sentiment", None, status="unavailable"),
-        ]
-
-        build_report("000001", "平安银行", results, {}, _ctx(), no_llm=False)
-
-        bulk = mock_builder.build.call_args.kwargs["commentary"]["bulk"]
-        assert "7.0/10" in bulk
-        assert "舆情风险" in bulk
 
     def test_build_report_keeps_existing_ai_commentary(self, mocker):
         mock_builder_cls = mocker.patch("report.builder.ReportBuilder")

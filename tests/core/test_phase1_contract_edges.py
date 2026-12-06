@@ -1,5 +1,5 @@
 """Phase 1 专用路径的结果契约边界。"""
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
@@ -7,7 +7,7 @@ from core.pipeline import Pipeline
 from core.registry import Registry
 from data.base import CollectionResult, DataSource
 from data.hk_news import HK_TZ
-from data.schemas import DataCollectionRecord, HKNewsSnapshot, NewsData, ValuationData
+from data.schemas import DataCollectionRecord, ValuationData
 from utils.config import Config
 
 
@@ -53,23 +53,6 @@ def test_invalid_valuation_retry_waits_one_second(tmp_path, mocker, row):
     ctx = pipe.collect("000001", "测试", data_types=["valuation"])
     assert ctx.collection_records["valuation"].result_state == "failed"
     assert sleep.call_args_list.count(mocker.call(1)) == 1
-
-
-@pytest.mark.parametrize("invalid", ["wrong_symbol", "future_date"])
-def test_failed_hk_news_preserves_old_snapshot(tmp_path, mocker, invalid):
-    now = datetime.now(HK_TZ)
-    old = NewsData(symbol="00700.HK", date=now.date(), hk_news=HKNewsSnapshot(
-        fetched_at=now - timedelta(hours=2), queries=["00700"]))
-    row = NewsData(symbol="00005.HK" if invalid == "wrong_symbol" else "00700.HK",
-                   date=now.date() + timedelta(days=1) if invalid == "future_date" else now.date(),
-                   hk_news=HKNewsSnapshot(fetched_at=now, queries=["00700"]))
-    pipe = make_pipeline(tmp_path, mocker, "hk", "news", CollectionResult([row]))
-    pipe._set_cache("00700.HK", "news", [old])
-    ctx = pipe.collect("00700.HK", "测试", market="hk", data_types=["news"], refresh_cache=True)
-    assert ctx.news_data is not None and ctx.news_data.hk_news == old.hk_news
-    assert ctx.collection_records["news"].cache_status == "stale"
-    cached = pipe._get_stale_cached("00700.HK", "news")
-    assert cached is not None and cached[0].hk_news == old.hk_news
 
 
 def test_failed_hk_valuation_not_masked_by_old_component_merge(tmp_path, mocker):

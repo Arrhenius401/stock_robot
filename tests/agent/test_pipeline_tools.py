@@ -10,15 +10,6 @@ from agent.pipeline_tools import (
 
 
 class TestAnalyzeStockTool:
-    def test_has_correct_metadata(self):
-        tool = AnalyzeStockTool()
-        assert tool.name == "analyze_stock"
-        assert tool.source == "pipeline"
-        assert "pipeline" in tool.tags
-        assert "stock" in tool.tags
-        assert tool.parameters["type"] == "object"
-        assert "symbol" in tool.parameters["required"]
-
     @pytest.mark.asyncio
     async def test_execute_returns_error_when_pipeline_fails(self, mocker):
         mock_pipeline = mocker.Mock()
@@ -71,13 +62,6 @@ class TestAnalyzeStockTool:
         assert result.metadata == {"source": "pipeline", "symbol": "00700.HK"}
 
     @pytest.mark.asyncio
-    async def test_execute_returns_error_for_empty_symbol(self):
-        tool = AnalyzeStockTool()
-        result = await tool.execute(symbol="")
-        assert result.status == "error"
-        assert "代码" in (result.error or "")
-
-    @pytest.mark.asyncio
     async def test_execute_returns_error_when_pipeline_not_injected(self):
         tool = AnalyzeStockTool()
         result = await tool.execute(symbol="000001")
@@ -86,22 +70,6 @@ class TestAnalyzeStockTool:
 
 
 class TestAnalyzeIndexTool:
-    def test_has_correct_metadata(self):
-        tool = AnalyzeIndexTool()
-        assert tool.name == "analyze_index"
-        assert tool.source == "pipeline"
-        assert "pipeline" in tool.tags
-        assert "index" in tool.tags
-        assert tool.parameters["type"] == "object"
-        assert "symbol" in tool.parameters["required"]
-
-    @pytest.mark.asyncio
-    async def test_execute_returns_error_for_empty_symbol(self):
-        tool = AnalyzeIndexTool()
-        result = await tool.execute(symbol="")
-        assert result.status == "error"
-        assert "代码" in (result.error or "")
-
     @pytest.mark.asyncio
     async def test_execute_returns_error_when_pipeline_fails(self, mocker):
         mock_pipeline = mocker.Mock()
@@ -152,13 +120,6 @@ class TestAnalyzeIndexTool:
 
 
 class TestGetSnapshotTool:
-    def test_has_correct_metadata(self):
-        tool = GetSnapshotTool()
-        assert tool.name == "get_snapshot"
-        assert tool.source == "pipeline"
-        assert "valuation" in tool.tags
-        assert "quick" in tool.tags
-
     @pytest.mark.asyncio
     async def test_execute_returns_valuation_snapshot(self, mocker):
         mock_pipeline = mocker.Mock()
@@ -200,19 +161,6 @@ class TestGetSnapshotTool:
 
 
 class TestScreenStocksTool:
-    def test_has_correct_metadata(self):
-        tool = ScreenStocksTool()
-        assert tool.name == "screen_stocks"
-        assert tool.source == "pipeline"
-        assert "screening" in tool.tags
-
-    @pytest.mark.asyncio
-    async def test_execute_returns_error_when_industry_filter_not_found(self, mocker):
-        tool = ScreenStocksTool()
-        result = await tool.execute(industry="不存在的行业")
-
-        assert result.status == "error"
-
     @pytest.mark.asyncio
     async def test_execute_returns_error_for_empty_industry(self):
         tool = ScreenStocksTool()

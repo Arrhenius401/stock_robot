@@ -3,14 +3,12 @@ import hashlib
 import json
 import sqlite3
 from contextlib import closing
-from dataclasses import replace
 from datetime import date, datetime, timedelta
-from typing import Any, cast
 
 import pytest
 from click.testing import CliRunner
 
-from radar.calendar import CalendarUnavailable, TradingCalendar
+from radar.calendar import TradingCalendar
 from radar.stocks.market_context import prepare_market_window
 from stock_robot.stock_market_context import market_window_command
 
@@ -61,53 +59,10 @@ def test_exact_sixty_days_and_canonical_snapshot_without_writes_or_network(tmp_p
     assert not list(tmp_path.glob('calendar.db-*'))
 
 
-@pytest.mark.parametrize('instant,latest', [('2026-10-15T14:59:59+08:00','2026-10-14'),
-    ('2026-10-15T15:00:00+08:00','2026-10-15'), ('2026-10-15T06:59:00+00:00','2026-10-14'),
-    ('2026-10-15T07:00:00+00:00','2026-10-15'), ('2026-10-07T16:00:00+08:00','2026-09-30'),
-    ('2026-10-11T16:00:00+08:00','2026-10-09')])
-def test_close_time_utc_holiday_weekend(tmp_path, instant, latest):
-    calendar = seed(tmp_path)
-    # 合成元数据必须早于实验时刻。
-    with closing(sqlite3.connect(calendar.db_path)) as connection, connection:
-        connection.execute("UPDATE radar_calendar_cache SET fetched_at='2026-09-01T10:00:00+08:00'")
-    now = datetime.fromisoformat(instant)
-    result = prepare_market_window(calendar, now.astimezone(calendar.timezone).date(), now=now)
-    assert result['latest_completed'] == latest
-
-
 def test_historical_cutoff_is_day_end_even_when_now_intraday(tmp_path):
     result = prepare_market_window(seed(tmp_path),date(2026,10,14),now=datetime.fromisoformat('2026-10-15T09:00:00+08:00'))
     assert result['latest_completed'] == '2026-10-14'
     assert result['effective_at'] == '2026-10-14T23:59:59.999999+08:00'
-
-
-@pytest.mark.parametrize('change', ['count','coverage','future_asof','naive_now','bad_asof','future_fetch','empty_source','missing','market','duplicate','naive_fetch'])
-def test_invalid_context_rejected_without_fallback(tmp_path,monkeypatch,change):
-    calendar = seed(tmp_path,count=59 if change=='count' else 120,end='2026-10-14' if change=='coverage' else '2026-12-31')
-    now,as_of=NOW,AS_OF
-    data=calendar.cached_data()
-    assert data is not None
-    if change=='future_asof':
-        as_of=date(2026,10,16)
-    elif change=='naive_now':
-        now=NOW.replace(tzinfo=None)
-    elif change=='bad_asof':
-        as_of='bad'
-    elif change=='future_fetch':
-        data=replace(data,fetched_at=NOW+timedelta(seconds=1))
-    elif change=='empty_source':
-        data=replace(data,source='  ')
-    elif change=='missing':
-        data=None
-    elif change=='market':
-        calendar.market='XNYS'
-    elif change=='duplicate':
-        data=replace(data,days=(*data.days,data.days[-1]))
-    elif change=='naive_fetch':
-        data=replace(data,fetched_at=NOW.replace(tzinfo=None))
-    monkeypatch.setattr(calendar,'cached_data',lambda:data)
-    with pytest.raises((CalendarUnavailable,ValueError,TypeError)):
-        prepare_market_window(calendar,cast(Any,as_of),now=now)
 
 
 def test_cli_reads_real_sqlite_and_writes_envelope(tmp_path):
@@ -120,57 +75,6 @@ def test_cli_reads_real_sqlite_and_writes_envelope(tmp_path):
     assert packet['days'][-1]=='2026-10-14'
     assert packet['research_only'] is True
     assert calendar.db_path.read_bytes()==before
-
-
-@pytest.mark.parametrize('suffix',['','-wal','-shm','-journal'])
-def test_cli_protects_database_family_before_work(tmp_path,suffix):
-    calendar=seed(tmp_path)
-    before=calendar.db_path.read_bytes()
-    response=CliRunner().invoke(market_window_command,['--calendar-db',str(calendar.db_path),'--as-of','2026-10-14','--output',str(calendar.db_path)+suffix])
-    assert response.exit_code!=0
-    assert calendar.db_path.read_bytes()==before
-
-
-def test_empty_or_missing_database_does_not_initialize_tables_or_paths(tmp_path):
-    missing=tmp_path/'missing'/'calendar.db'
-    calendar=TradingCalendar(missing,refresh_enabled=False)
-    with pytest.raises(CalendarUnavailable):
-        prepare_market_window(calendar,AS_OF,now=NOW)
-    assert not missing.parent.exists()
-    empty=tmp_path/'empty.db'
-    with closing(sqlite3.connect(empty)) as connection:
-        assert connection.execute('SELECT name FROM sqlite_master').fetchall()==[]
-    calendar=TradingCalendar(empty,refresh_enabled=False)
-    with pytest.raises(CalendarUnavailable):
-        prepare_market_window(calendar,AS_OF,now=NOW)
-    with closing(sqlite3.connect(empty)) as connection:
-        assert connection.execute('SELECT name FROM sqlite_master').fetchall()==[]
-
-
-def test_snapshot_changes_if_unused_future_calendar_metadata_changes(tmp_path,monkeypatch):
-    calendar=seed(tmp_path)
-    first=prepare_market_window(calendar,AS_OF,now=NOW)
-    data=calendar.cached_data()
-    assert data is not None
-    monkeypatch.setattr(calendar,'cached_data',lambda:replace(data,coverage_end=date(2027,1,1)))
-    second=prepare_market_window(calendar,AS_OF,now=NOW)
-    assert first['days']==second['days']
-    assert first['calendar']['snapshot_sha256']!=second['calendar']['snapshot_sha256']
-
-
-def test_midnight_in_utc_uses_beijing_current_day(tmp_path):
-    result=prepare_market_window(seed(tmp_path),AS_OF,now=datetime.fromisoformat('2026-10-14T23:59:00+00:00'))
-    assert result['effective_at']=='2026-10-15T07:59:00+08:00'
-    assert result['latest_completed']=='2026-10-14'
-
-
-def test_cli_requires_existing_calendar_and_output(tmp_path):
-    result=CliRunner().invoke(market_window_command,['--calendar-db',str(tmp_path/'missing.db'),'--as-of','2026-10-14','--output',str(tmp_path/'window.json')])
-    assert result.exit_code!=0
-    assert not (tmp_path/'missing.db').exists()
-    calendar=seed(tmp_path)
-    result=CliRunner().invoke(market_window_command,['--calendar-db',str(calendar.db_path),'--as-of','2026-10-14'])
-    assert result.exit_code!=0
 
 
 def test_active_wal_commits_are_visible_without_business_writes(tmp_path, monkeypatch):

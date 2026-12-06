@@ -237,3 +237,27 @@ def test_turnover_uses_bounded_concurrency(tmp_path, monkeypatch):
     finished = runner.execute_one('test')
     assert finished is not None and finished['status'] == 'completed'
     assert state['peak'] == 4
+
+
+def test_turnover_and_dividend_share_one_verified_body(tmp_path):
+    import json
+    import sqlite3
+    from contextlib import closing
+
+    from radar.stocks.financial_task import read_financial_artifact
+    from radar.stocks.source_evidence import source_record
+    from radar.stocks.update_runner import _artifact
+
+    root = tmp_path / 'stock-updates'
+    folder = root / 'artifacts'
+    original = {**payload(), 'provider': 'sina'}
+    ref = _artifact(folder, original)
+    dividend = source_record(original, root / 'cache' / 'dividend', store=True)
+    assert 'raw' not in json.loads((folder / (ref['sha256'] + '.json')).read_bytes())
+    assert dividend['body_ref'] == original['sha256']
+    assert read_financial_artifact({'artifact': ref}, folder) == original
+    with closing(sqlite3.connect(root / 'source-evidence.db')) as db, db:
+        assert db.execute('SELECT COUNT(*) FROM bodies').fetchone() == (1,)
+        db.execute("UPDATE bodies SET body=X'0001'")
+    with pytest.raises(ValueError, match='缺失或损坏'):
+        read_financial_artifact({'artifact': ref}, folder)

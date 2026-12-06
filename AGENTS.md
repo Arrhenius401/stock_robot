@@ -13,7 +13,7 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 ## 定位代码
 
 存在 `.codegraph/` 时，定位或理解代码先使用 CodeGraph；未建立索引则跳过。
-工具未显示时先搜索 `codegraph_explore`，传入 `projectPath: "D:\\code\\stock_robot"` 和具体文件、符号或问题。
+工具未显示时先搜索 `codegraph_explore`，将 `git rev-parse --show-toplevel` 输出的仓库根目录传给 `projectPath`，在 `query` 中填写具体文件、符号或问题。
 仅在 `Get-Command codegraph` 确认可用时使用 CLI 后备；不能因 MCP 未直接显示就认定不可用。
 
 ## 核心流程与底线

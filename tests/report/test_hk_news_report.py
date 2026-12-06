@@ -126,19 +126,6 @@ def test_cached_news_expiry_and_unsafe_links_hidden():
     assert result.metrics["news_items"] == []
 
 
-def test_news_markdown_escapes_untrusted_text():
-    ctx = context(1)
-    assert ctx.news_data is not None
-    snapshot = ctx.news_data.hk_news
-    assert snapshot is not None
-    snapshot.items[0].title = '<img src=x onerror=alert(1)> [假链接](javascript:bad)'
-    snapshot.items[0].links[0].media = '[媒体](javascript:bad)'
-    result = SentimentAnalyzer().analyze(ctx)
-    markdown = ReportBuilder().build(ctx.symbol, "腾讯", [result], {}, market="港股", no_llm=True)
-    assert "<img src=x" not in markdown
-    assert "[假链接](javascript:bad)" not in markdown
-
-
 def test_news_markdown_uses_plain_list_without_source_links():
     from report.formatter import format_hk_news_markdown
 

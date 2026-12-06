@@ -93,7 +93,7 @@ def rate_on(currency: str, target: str = "CNY", *, day: date) -> FxRate:
         return FxRate(currency, target, rows[actual], (actual,))
     except Exception as error:  # noqa: BLE001 — 网络/缓存边界，返回明确失败原因
         logger.warning("汇率获取失败 %s/%s %s: %s", currency, target, day, error)
-        return FxRate(currency, target, reason=f"{type(error).__name__}: {error}")
+        return FxRate(currency, target, reason="汇率数据获取失败")
 
 
 def average_rate(currency: str, start: date, end: date, target: str = "CNY") -> FxRate:
@@ -113,4 +113,4 @@ def average_rate(currency: str, start: date, end: date, target: str = "CNY") -> 
         return FxRate(currency, target, sum(rows[day] for day in days) / len(days), days)
     except Exception as error:  # noqa: BLE001 — 网络/缓存边界，返回明确失败原因
         logger.warning("期间汇率获取失败 %s/%s %s..%s: %s", currency, target, start, end, error)
-        return FxRate(currency, target, reason=f"{type(error).__name__}: {error}")
+        return FxRate(currency, target, reason="汇率数据获取失败")

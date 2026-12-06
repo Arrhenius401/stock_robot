@@ -13,7 +13,7 @@
 **测试命令约定**（Windows，bash shell）：
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 python -m pytest tests/api/test_sessions.py -q          # 单文件
 python -m pytest tests/api/test_sessions.py::TestSessionManager::test_messages_persist_and_restore -v   # 单测试
 python -m pytest -q                                     # 全量
@@ -67,7 +67,7 @@ spec 第 5.3 节与第 6 节写了 `status: "insufficient"`，但 `AnalysisResul
 - [ ] **Step 2: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add docs/superpowers/specs/2026-08-13-api-wiring-design.md
 git commit -m "docs(设计): 修正 spec 中维度状态枚举术语，与 AnalysisResult 实际值一致"
 ```
@@ -177,7 +177,7 @@ class TestSessionManager:
 - [ ] **Step 2: 运行测试确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/api/test_sessions.py -q
+.venv/Scripts/python -m pytest tests/api/test_sessions.py -q
 ```
 
 Expected: 全部 FAIL（`ModuleNotFoundError: No module named 'api.sessions'`）
@@ -373,7 +373,7 @@ class SessionManager:
 - [ ] **Step 5: 运行测试确认通过**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/api/test_sessions.py -q
+.venv/Scripts/python -m pytest tests/api/test_sessions.py -q
 ```
 
 Expected: 9 passed
@@ -381,7 +381,7 @@ Expected: 9 passed
 - [ ] **Step 6: 回归 Memory 现有测试**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/agent/test_memory.py -q
+.venv/Scripts/python -m pytest tests/agent/test_memory.py -q
 ```
 
 Expected: 全绿（构造参数默认 None，现有调用不受影响）
@@ -389,7 +389,7 @@ Expected: 全绿（构造参数默认 None，现有调用不受影响）
 - [ ] **Step 7: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add tests/api/test_sessions.py src/api/sessions.py src/agent/memory.py
 git commit -m "feat(会话): 添加 SessionStore/SessionManager 会话隔离与消息持久化"
 ```
@@ -480,7 +480,7 @@ class TestRetry:
 - [ ] **Step 2: 运行确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/llm/test_retry.py -q
+.venv/Scripts/python -m pytest tests/llm/test_retry.py -q
 ```
 
 Expected: 全 FAIL（`TypeError: unexpected keyword argument 'retry_times'`，且调用次数为 1 而非 3）
@@ -730,7 +730,7 @@ class ClaudeAdapter(LLMBackend):
 - [ ] **Step 8: 运行 LLM 全部测试**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/llm/ -q
+.venv/Scripts/python -m pytest tests/llm/ -q
 ```
 
 Expected: 全绿（含新增 test_retry.py 4 个测试）
@@ -738,7 +738,7 @@ Expected: 全绿（含新增 test_retry.py 4 个测试）
 - [ ] **Step 9: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add src/llm/base.py src/llm/openai.py src/llm/claude.py src/utils/config.py tests/llm/
 git commit -m "feat(LLM): 添加重试（2次指数退避）与超时（60s）支持"
 ```
@@ -767,7 +767,7 @@ git commit -m "feat(LLM): 添加重试（2次指数退避）与超时（60s）�
 - [ ] **Step 2: 运行确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/agent/test_pipeline_tools.py::TestAnalyzeStockTool::test_execute_returns_error_when_pipeline_not_injected -v
+.venv/Scripts/python -m pytest tests/agent/test_pipeline_tools.py::TestAnalyzeStockTool::test_execute_returns_error_when_pipeline_not_injected -v
 ```
 
 Expected: FAIL（当前会走 `_get_pipeline()` 静态构建，构造真实 Pipeline 而不是返回"未注入"错误）
@@ -923,7 +923,7 @@ import asyncio
 - [ ] **Step 4: 运行 pipeline_tools 全量测试**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/agent/test_pipeline_tools.py -q
+.venv/Scripts/python -m pytest tests/agent/test_pipeline_tools.py -q
 ```
 
 Expected: 全绿。既有 mock pipeline 测试在 `to_thread` 下行为不变（异常仍会传播到 execute 内的 try/except）。
@@ -931,7 +931,7 @@ Expected: 全绿。既有 mock pipeline 测试在 `to_thread` 下行为不变（
 - [ ] **Step 5: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add src/agent/pipeline_tools.py tests/agent/test_pipeline_tools.py
 git commit -m "fix(工具): pipeline 工具用 asyncio.to_thread 包装同步调用并移除重建逻辑，pipeline 一律注入"
 ```
@@ -1044,7 +1044,7 @@ class TestBuildReport:
 - [ ] **Step 2: 运行确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/report/test_scoring.py -q
+.venv/Scripts/python -m pytest tests/report/test_scoring.py -q
 ```
 
 Expected: FAIL（`ModuleNotFoundError: No module named 'report.scoring'`）
@@ -1158,7 +1158,7 @@ def build_report(symbol, name, results, commentary, ctx,
 - [ ] **Step 4: 运行确认通过**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/report/test_scoring.py -q
+.venv/Scripts/python -m pytest tests/report/test_scoring.py -q
 ```
 
 Expected: 7 passed
@@ -1194,7 +1194,7 @@ Expected: 7 passed
 - [ ] **Step 6: 运行 CLI 相关测试确认无回归**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/test_cli.py tests/report/ -q
+.venv/Scripts/python -m pytest tests/test_cli.py tests/report/ -q
 ```
 
 Expected: 全绿
@@ -1202,7 +1202,7 @@ Expected: 全绿
 - [ ] **Step 7: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add src/report/scoring.py tests/report/test_scoring.py src/stock_robot/cli.py
 git commit -m "refactor(报告): 抽取评分计算与报告组装为 report.scoring 共享模块"
 ```
@@ -1264,7 +1264,7 @@ class TestBuildAgentCore:
 - [ ] **Step 2: 运行确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/api/test_bootstrap.py -q
+.venv/Scripts/python -m pytest tests/api/test_bootstrap.py -q
 ```
 
 Expected: FAIL（`ModuleNotFoundError: No module named 'api.bootstrap'`）
@@ -1396,7 +1396,7 @@ def build_agent_core(config=None, llm_enabled: bool | None = None) -> AgentCore:
 - [ ] **Step 4: 运行确认通过**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/api/test_bootstrap.py -q
+.venv/Scripts/python -m pytest tests/api/test_bootstrap.py -q
 ```
 
 Expected: 4 passed
@@ -1404,7 +1404,7 @@ Expected: 4 passed
 - [ ] **Step 5: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add src/api/bootstrap.py tests/api/test_bootstrap.py
 git commit -m "feat(API): 添加 build_agent_core 组装函数，Pipeline 单例注入工具"
 ```
@@ -1657,7 +1657,7 @@ class TestNoCoreMode:
 - [ ] **Step 2: 运行确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/api/test_app.py -q
+.venv/Scripts/python -m pytest tests/api/test_app.py -q
 ```
 
 Expected: 大量 FAIL（现有 app.py 无法处理 core/sessions 参数；chat 会 500 因为 `await planner.plan` 与签名不匹配）
@@ -1948,7 +1948,7 @@ app = create_app()
 - [ ] **Step 4: 运行确认通过**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/api/test_app.py -q
+.venv/Scripts/python -m pytest tests/api/test_app.py -q
 ```
 
 Expected: 全绿（约 17 个测试）
@@ -1958,7 +1958,7 @@ Expected: 全绿（约 17 个测试）
 - [ ] **Step 5: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add src/api/app.py tests/api/test_app.py
 git commit -m "feat(API): 修复 Agent 接线，实现 analyze/index/会话端点与 SSE 进度事件"
 ```
@@ -1991,7 +1991,7 @@ def test_api_command_help():
 - [ ] **Step 2: 运行确认失败**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/test_cli.py::test_api_command_help -v
+.venv/Scripts/python -m pytest tests/test_cli.py::test_api_command_help -v
 ```
 
 Expected: FAIL（`No such command 'api'`）
@@ -2053,7 +2053,7 @@ def chat(ask, verbose):
 - [ ] **Step 4: 运行 CLI 与 agent 相关测试**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest tests/test_cli.py tests/agent/ -q
+.venv/Scripts/python -m pytest tests/test_cli.py tests/agent/ -q
 ```
 
 Expected: 全绿
@@ -2089,7 +2089,7 @@ stock-robot api --host 127.0.0.1 --port 8000
 - [ ] **Step 6: 提交**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add src/stock_robot/cli.py tests/test_cli.py README.md
 git commit -m "feat(CLI): 添加 stock-robot api 启动命令，chat 改用 build_agent_core 组装"
 ```
@@ -2103,7 +2103,7 @@ git commit -m "feat(CLI): 添加 stock-robot api 启动命令，chat 改用 buil
 - [ ] **Step 1: 全量测试**
 
 ```bash
-cd /d/code/stock_robot && python -m pytest -q
+.venv/Scripts/python -m pytest -q
 ```
 
 Expected: 全部通过（原 73 个测试文件 + 新增 4 个测试文件，无失败）
@@ -2111,8 +2111,8 @@ Expected: 全部通过（原 73 个测试文件 + 新增 4 个测试文件，无
 - [ ] **Step 2: 静态检查**
 
 ```bash
-cd /d/code/stock_robot && ruff check .
-cd /d/code/stock_robot && pyright
+cd "$(git rev-parse --show-toplevel)" && ruff check .
+cd "$(git rev-parse --show-toplevel)" && pyright
 ```
 
 Expected: 均 0 错误。若 pyright 报 `message_store`/`core` 等参数未标注类型，按项目规范加 `Any` 或 `object` 标注后重跑，不得跳过。
@@ -2120,7 +2120,7 @@ Expected: 均 0 错误。若 pyright 报 `message_store`/`core` 等参数未标�
 - [ ] **Step 3: 手动验收（无 LLM key 的降级路径）**
 
 ```bash
-cd /d/code/stock_robot && PYTHONPATH=src python -m stock_robot.cli api --port 8765
+cd "$(git rev-parse --show-toplevel)" && PYTHONPATH=src python -m stock_robot.cli api --port 8765
 ```
 
 另开终端：
@@ -2150,7 +2150,7 @@ curl http://127.0.0.1:8765/api/v1/sessions
 - [ ] **Step 5: 收尾提交（仅当验收过程产生修复时）**
 
 ```bash
-cd /d/code/stock_robot
+cd "$(git rev-parse --show-toplevel)"
 git add -A docs/superpowers/specs/2026-08-13-api-wiring-design.md 2>/dev/null; git status
 git commit -m "fix(API): 手动验收问题修复"   # 仅当有修复时
 ```

@@ -12,7 +12,7 @@
 2. 前端（S 级）：负责 settings.js、collector-settings.js、api.js、app.js/index.html 缓存版本、app.css 和前端相关测试。六模块导航和右侧操作栏，AI 内分连接与生成卡片；采集开关/时间由普通表单草稿保存，运行状态与系统启动操作继续保留。编辑器用本地实现的行号/高亮，避免外部 CDN 依赖。
 3. 接口契约：GET /api/v1/config 增加 revision；PUT 原接口可选 revision，前端必须带。GET /api/v1/config/file 返回 source/revision。POST /api/v1/config/file/preview 接受 source 和可选 update，返回 source/config（安全表单对象）且不写盘。PUT /api/v1/config/file 接受 source/revision 和可选 update，返回原保存结果。update 为表单后续修改，服务端合入源文件；无 update 时尽量保留原文件文本。预览用于打开编辑器合入当前表单草稿、应用编辑器到表单。前端需保留服务器 revision，文件草稿为独立脏状态，不能因 renderSettings 清空。
 4. 整合与审查（主会话）：验证两个实现接口一致。S 级要求规格与质量两轮独立审查；修复后复审受影响范围。使用独立工作树，不提交用户运行数据。
-5. 验证：复用 D:/code/stock_robot/.venv 的工具，PYTHONPATH 显式指向工作树 src；相关测试的 basetemp/cache 放工作树 tmp/pytest/<范围>-<PID>-<GUID>。配置与采集回归优先，必要 API/静态资源检查。真实服务和浏览器验收，截图留 tmp。不隐式跑全量或提交。
+5. 验证：复用 ./.venv 的工具，PYTHONPATH 显式指向工作树 src；相关测试的 basetemp/cache 放工作树 tmp/pytest/<范围>-<PID>-<GUID>。配置与采集回归优先，必要 API/静态资源检查。真实服务和浏览器验收，截图留 tmp。不隐式跑全量或提交。
 
 ## 实施与验收结果（2026-10-03）
 
@@ -26,7 +26,7 @@
 - 本轮截图为 `tmp/settings-redesign/approved-main-wide.jpg`、`approved-editor-wide.jpg`、`approved-main-narrow.jpg`、`approved-editor-narrow.jpg`、`approved-chat-response.jpg`；测量为 `approved-layout-measurements.json`。仅配置选择器改变，其余页面截图验收复用前次相同布局的结果，补充了本轮宽窄屏坐标检查。
 - 未运行全量门禁、外部 LLM/邮件服务或实际系统登录启动项写入；尚未提交或合并。
 
-- 独立工作树：`C:/Users/25618/.codex/worktrees/settings-redesign/stock_robot`。原工作区配置、凭据与数据库未复制或修改，尚未提交、合并。
+- 独立工作树：`settings-redesign 工作树`。原工作区配置、凭据与数据库未复制或修改，尚未提交、合并。
 - 已实现六模块单页切换、分组卡片、桌面右侧操作栏和移动端底部操作栏。完整 YAML 编辑提供行号、高亮、恢复内容、校验错误行定位；应用仅更新草稿，最终保存统一持久化。未知配置字段保留，无表单合并时保留源文本；合并表单修改时可能重排格式、丢失注释，界面已明确提示。
 - 雷达计划迁入 `radar.collector`，旧 SQLite 设置只迁移一次。保存采用文件锁、原子替换与版本冲突检测。关闭自动采集不取消手动任务；系统登录启动保持独立操作。
 - 规格与质量独立审查、修复复审均通过。后续真实浏览器发现同一会话从配置页返回时被提前返回拦截，先加入失败回归再调整判断顺序；保留正在运行的消息节点。编辑器首次打开/恢复回首行，校验错误时启用输入框再聚焦。最终缓存版本为 `20261003-settings-3`。

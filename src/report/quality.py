@@ -13,7 +13,7 @@ from report.capability import dimension_state
 from report.formatter import format_metric_value
 from report.market_profile import MarketProfile, profile_for
 from report.presentation import assessment_fields
-from report.scoring import DIM_WEIGHTS, participation_score
+from report.scoring import A_SHARE_WEIGHTS, DIM_WEIGHTS, participation_score
 from utils.numbers import is_finite_number
 
 _DIMENSIONS = (
@@ -200,7 +200,7 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
     signal_blocked: list[str] = []
     hk = ctx.market == "hk"
     us = ctx.market == "us"
-    applicable = set(DIM_WEIGHTS)
+    applicable = set(A_SHARE_WEIGHTS if ctx.market == "a-shares" else DIM_WEIGHTS)
     applicable_weight = sum(DIM_WEIGHTS[key] for key in applicable) or 1.0
     available = sum(participation_score(result_map.get(key)) is not None for key in DIM_WEIGHTS)
     for key, title, suff_key, source_key, weight in _DIMENSIONS:
@@ -228,6 +228,10 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 news_record = records.get(source_key)
                 if getattr(news_record, "error_message", "") or getattr(news_record, "cache_status", "") == "stale":
                     level = min(level, 1)
+        valuation_exception_ready = (key == "valuation" and ctx.market == "a-shares" and result is not None
+                          and value is not None and result.metrics.get("valuation_exception_signal_ready") is True)
+        if valuation_exception_ready:
+            level = 2
         if weight and key in applicable:
             coverage += weight * (level / 2)
             if (key in {"financial", "technical", "valuation"} or value is not None
@@ -241,8 +245,8 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 # 港股原季度计数固定为partial；信号改用已逐项核验的财务证据。
                 sufficient = (is_finite_number(available_max) and is_finite_number(eligible_max)
                               and available_max >= eligible_max > 0)
-            signal_ready = (sufficient and result is not None
-                            and result.status == "ok" and value is not None)
+            signal_ready = valuation_exception_ready or (sufficient and result is not None
+                                              and result.status == "ok" and value is not None)
             signal_complete = signal_complete and signal_ready
             if not signal_ready:
                 signal_blocked.append(title)
@@ -375,7 +379,7 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 display_status = state.reason
         dimensions.append({"key": key, "title": title, "status": display_status, "fields": fields})
     has_scored = any(participation_score(result_map.get(key)) is not None
-                     for key in DIM_WEIGHTS if key != "sentiment")
+                     for key in applicable if key != "sentiment")
     analysis_available = has_analysis_data(results, ctx)
     quality = {
         "status": "ok" if all_complete else "partial" if analysis_available else "unavailable",
@@ -387,7 +391,8 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
         "has_analysis_data": analysis_available,
         "dimensions": dimensions,
         "pending_verifications": dedupe_pending(pending),
-        "coverage_basis": profile.coverage_basis(ctx.extra_analysis_enabled),
+        "coverage_basis": ("财务、技术、估值三维加权数据覆盖" if ctx.market == "a-shares"
+                           else profile.coverage_basis(ctx.extra_analysis_enabled)),
     }
     if ctx.market in {"hk", "us"}:
         quality.update(available_dimensions=available, applicable_dimensions=len(applicable))

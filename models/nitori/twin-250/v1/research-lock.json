@@ -1,0 +1,11 @@
+{
+  "candidate": "reconfirm",
+  "script": "development-replay-script",
+  "sha256": "9314E05CC2392C5E9C5B2EEED6E5446718820C93A80D461E33AA93C974B16155",
+  "dataset": "CD9C5A305C9A8811BD0B5006947087BAB3DC93357ED35E0D3C97A4F7D285FCF1",
+  "time": "2026-12-04T14:06:52.2957264Z",
+  "test_year": 2025,
+  "annual_min": 0.05,
+  "drawdown_max": 0.25,
+  "holdout_previously_accessed": true
+}

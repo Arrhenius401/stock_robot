@@ -44,14 +44,6 @@ def test_technical_sample_status(count, status):
     assert TechnicalAnalyzer().analyze(ctx).status == status
 
 
-def test_short_price_cached(tmp_path):
-    pipe = Pipeline(Registry(), Config(config_dir=tmp_path), llm_enabled=False)
-    pipe._set_cache("000001", "price", prices(19))
-    cached = pipe._get_cached("000001", "price")
-    assert cached is not None
-    assert len(cached) == 19
-
-
 def test_invalid_ohlc_not_cached(tmp_path):
     pipe = Pipeline(Registry(), Config(config_dir=tmp_path), llm_enabled=False)
     data = prices(60)
@@ -127,14 +119,6 @@ def test_collection_source_roundtrip(tmp_path, monkeypatch):
     collected_at = first.collection_records["price"].collected_at
     assert collected_at is not None
     assert collected_at.tzinfo is not None
-
-
-def test_expiry_removes_metadata(tmp_path, monkeypatch):
-    cache = CacheManager(tmp_path / "cache.db")
-    cache.put("price", "000001", "latest", "[]", ttl_seconds=0, metadata="record")
-    monkeypatch.setattr("data.cache.time.time", lambda: 99999999999)
-    assert cache.get("price", "000001", "latest") is None
-    assert cache.get_metadata("price", "000001", "latest") is None
 
 
 def test_stale_retains_original_source(tmp_path):

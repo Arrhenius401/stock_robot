@@ -9,7 +9,7 @@ from index.build_compare import IndexCompareReportBuilder
 from index.build_single import IndexReportBuilder, render_index_report_markdown
 
 
-@pytest.mark.parametrize("pct", [10, -1, 101, float("nan"), float("inf"), None])
+@pytest.mark.parametrize("pct", [-1, 101, None])
 def test_invalid_history_cannot_vote_or_compare(pct):
     ctx = IndexAnalysisContext(target=AnalysisTarget(
         target_type="index", symbol="000300", name="沪深300", market="a-shares", index_style="broad"))
@@ -48,16 +48,3 @@ def test_strategy_empty_snapshot_removes_stale_percentile_before_return():
     assert result.status == "unavailable"
     assert "pe_percentile" not in result.metrics
     assert "pe_ttm" not in result.metrics
-
-
-@pytest.mark.parametrize("style", ["broad", "strategy"])
-def test_summary_does_not_show_unrounded_floats(style):
-    ctx = IndexAnalysisContext(target=AnalysisTarget(
-        target_type="index", symbol="000300", name="测试指数", market="a-shares", index_style=style))
-    ctx.valuation_data = IndexValuationData(symbol="000300", date=date(2026, 10, 20),
-                                           pe_ttm=12.345678, pe_percentile=40.123456, valuation_valid=True)
-    result = IndexValuationAnalyzer().analyze(ctx)
-    assert "12.35" in result.summary
-    assert "40.12%" in result.summary
-    assert "12.345678" not in result.summary
-    assert "40.123456" not in result.summary

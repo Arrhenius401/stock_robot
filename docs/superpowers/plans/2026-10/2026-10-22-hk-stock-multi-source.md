@@ -25,7 +25,7 @@
   - `tests/report/test_hk_live_report.py`
   - 同主题计划文档追加验收记录。
 
-工作树：`D:/code/stock_robot/tmp/worktrees/hk-multi-source`，分支 `codex/hk-multi-source`。所有命令在该工作树执行。
+工作树：`"$WORKTREE"`，分支 `codex/hk-multi-source`。在该工作树根目录打开 Bash，先设置 WORKTREE="$(pwd -P)" 和 MAIN_ROOT="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"。以下命令使用该工作树的源码及主仓库的虚拟环境。
 
 ---
 
@@ -216,11 +216,11 @@ def test_supplement_does_not_mutate_input_packages():
 - [ ] **Step 2: 运行测试，确认因模块不存在而失败**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/package-core-red-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest tests/data/test_package_selection.py -q \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest tests/data/test_package_selection.py -q \
   --basetemp="$RUN/basetemp" -o cache_dir="$RUN/cache"
 ```
 
@@ -504,11 +504,11 @@ def select_package(
 - [ ] **Step 4: 运行通用核心测试**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/package-core-green-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest tests/data/test_package_selection.py -q \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest tests/data/test_package_selection.py -q \
   --basetemp="$RUN/basetemp" -o cache_dir="$RUN/cache"
 ```
 
@@ -627,11 +627,11 @@ def select_financial(
 - [ ] **Step 6: 运行 A 股既有选包、备用、缓存测试**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/financial-facade-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest \
   tests/data/test_financial_selection.py \
   tests/data/test_a_financial_fallback.py \
   tests/data/test_a_financial_sources.py \
@@ -644,8 +644,8 @@ PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
 - [ ] **Step 7: 单文件检查**
 
 ```bash
-D:/code/stock_robot/.venv/Scripts/ruff.exe check src/data/package_selection.py src/data/financial_selection.py
-D:/code/stock_robot/.venv/Scripts/pyright.exe src/data/package_selection.py src/data/financial_selection.py
+"$MAIN_ROOT"/.venv/Scripts/ruff.exe check src/data/package_selection.py src/data/financial_selection.py
+"$MAIN_ROOT"/.venv/Scripts/pyright.exe src/data/package_selection.py src/data/financial_selection.py
 ```
 
 预期：Ruff 无告警；Pyright `0 errors, 0 warnings`。若 Pyright 报告 `FinancialPackage` 与通用类型不兼容，按 Step 5 的 `Sequence` 与 `_wrap_completeness` 实现核对，不改成 `list`，也不忽略类型错误。
@@ -653,7 +653,7 @@ D:/code/stock_robot/.venv/Scripts/pyright.exe src/data/package_selection.py src/
 - [ ] **Step 8: 提交第一阶段**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 git add src/data/package_selection.py src/data/financial_selection.py tests/data/test_package_selection.py
 git diff --cached --check
 git commit -m "refactor(数据层): 抽取通用财务包选择核心"
@@ -780,11 +780,11 @@ def test_supplement_annotation_marks_mixed_source():
 - [ ] **Step 2: 运行策略测试，确认模块不存在**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/hk-policy-red-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest tests/data/test_hk_financial_policy.py -q \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest tests/data/test_hk_financial_policy.py -q \
   --basetemp="$RUN/basetemp" -o cache_dir="$RUN/cache"
 ```
 
@@ -881,11 +881,11 @@ def annotate_selection(selection: FinancialSelection) -> list[FinancialData]:
 - [ ] **Step 4: 运行港股策略测试**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/hk-policy-green-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest tests/data/test_hk_financial_policy.py -q \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest tests/data/test_hk_financial_policy.py -q \
   --basetemp="$RUN/basetemp" -o cache_dir="$RUN/cache"
 ```
 
@@ -1016,11 +1016,11 @@ def test_old_hk_cache_without_provenance_stays_unknown():
 - [ ] **Step 6: 运行接线测试，确认失败**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/hk-wiring-red-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest tests/data/test_hk_financial_selection.py -q \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest tests/data/test_hk_financial_selection.py -q \
   --basetemp="$RUN/basetemp" -o cache_dir="$RUN/cache"
 ```
 
@@ -1104,11 +1104,11 @@ def test_hk_financial_source_and_selection_note_are_visible():
 - [ ] **Step 10: 运行港股与报告测试**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 RUN="tmp/pytest/hk-wiring-green-$$-$RANDOM"
 mkdir -p "$RUN/basetemp"
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe -m pytest \
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe -m pytest \
   tests/data/test_hk_financial_policy.py \
   tests/data/test_hk_financial_selection.py \
   tests/data/test_hk_live_data.py \
@@ -1123,9 +1123,9 @@ PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
 - [ ] **Step 11: 单文件检查**
 
 ```bash
-D:/code/stock_robot/.venv/Scripts/ruff.exe check \
+"$MAIN_ROOT"/.venv/Scripts/ruff.exe check \
   src/data/hk_financial_policy.py src/data/akshare.py src/report/quality.py
-D:/code/stock_robot/.venv/Scripts/pyright.exe \
+"$MAIN_ROOT"/.venv/Scripts/pyright.exe \
   src/data/hk_financial_policy.py src/data/akshare.py src/report/quality.py
 ```
 
@@ -1134,7 +1134,7 @@ D:/code/stock_robot/.venv/Scripts/pyright.exe \
 - [ ] **Step 12: 提交第二阶段**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 git add src/data/hk_financial_policy.py src/data/akshare.py src/report/quality.py \
   tests/data/test_hk_financial_policy.py tests/data/test_hk_financial_selection.py \
   tests/report/test_hk_live_report.py
@@ -1154,9 +1154,9 @@ git commit -m "feat(港股财报): 接入通用整包选择与来源标注"
 - [ ] **Step 1: 运行 Changed 门禁**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 powershell.exe -NoProfile -ExecutionPolicy Bypass \
-  -File scripts/verify.ps1 -Scope Changed -VenvPath D:/code/stock_robot/.venv
+  -File scripts/verify.ps1 -Scope Changed -VenvPath "$MAIN_ROOT"/.venv
 ```
 
 预期：Ruff、Pyright 通过；映射到的数据/报告测试全部通过。记录实际通过数量与耗时。
@@ -1164,7 +1164,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass \
 - [ ] **Step 2: 建立隔离的真实服务目录**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 mkdir -p tmp/acceptance/hk-multi-source-live/.stock_robot
 ```
 
@@ -1227,9 +1227,9 @@ assert latest.financial_selection_note
 运行：
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/python.exe tmp/acceptance/hk-multi-source-refresh.py
+cd "$WORKTREE"
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/python.exe tmp/acceptance/hk-multi-source-refresh.py
 ```
 
 预期：输出 ≥2 个报告期，来源为 `东方财富港股财报`，状态为 `complete` 或 `partial`，说明非空。若网络失败，保留安全错误输出，不能把失败写成通过；不得用 Mock 冒充实采。
@@ -1237,9 +1237,9 @@ PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
 - [ ] **Step 4: 启动真实服务**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source/tmp/acceptance/hk-multi-source-live
-PYTHONPATH=D:/code/stock_robot/tmp/worktrees/hk-multi-source/src \
-  D:/code/stock_robot/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765
+cd "$WORKTREE"/tmp/acceptance/hk-multi-source-live
+PYTHONPATH="$WORKTREE"/src \
+  "$MAIN_ROOT"/.venv/Scripts/stock-robot.exe run --host 127.0.0.1 --port 8765
 ```
 
 在另一个终端确认 `/api/v1/config` 返回 200 后再继续。
@@ -1259,7 +1259,7 @@ from urllib.request import urlopen
 
 import websocket
 
-SHOTS = Path("D:/code/stock_robot/tmp/acceptance/hk-multi-source")
+SHOTS = Path(""$MAIN_ROOT"/tmp/acceptance/hk-multi-source")
 SHOTS.mkdir(parents=True, exist_ok=True)
 tabs = json.load(urlopen("http://127.0.0.1:9233/json"))
 page = next(item for item in tabs if item["type"] == "page")
@@ -1359,18 +1359,18 @@ ws.close()
 ```bash
 "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
   --headless=new --remote-debugging-port=9233 \
-  --user-data-dir=D:/code/stock_robot/tmp/acceptance/hk-multi-source/edge-profile \
+  --user-data-dir="$MAIN_ROOT"/tmp/acceptance/hk-multi-source/edge-profile \
   --window-size=1280,900 --disable-gpu --no-first-run --no-default-browser-check about:blank
 ```
 
 运行浏览器脚本：
 
 ```bash
-D:/code/stock_robot/.venv/Scripts/python.exe \
-  D:/code/stock_robot/tmp/worktrees/hk-multi-source/tmp/acceptance/hk-multi-source-browser.py
+"$MAIN_ROOT"/.venv/Scripts/python.exe \
+  "$WORKTREE"/tmp/acceptance/hk-multi-source-browser.py
 ```
 
-预期：来源文本包含 `东方财富港股财报`，说明为 `完整来源包` 或明确的 `partial` 说明；1280px 与 390px 均无水平溢出；截图保存在 `D:/code/stock_robot/tmp/acceptance/hk-multi-source/`。查看截图确认无遮挡；若截图调用超时，改用 jpeg 并提高 CDP 超时，不能跳过目视证据。
+预期：来源文本包含 `东方财富港股财报`，说明为 `完整来源包` 或明确的 `partial` 说明；1280px 与 390px 均无水平溢出；截图保存在 `"$MAIN_ROOT"/tmp/acceptance/hk-multi-source/`。查看截图确认无遮挡；若截图调用超时，改用 jpeg 并提高 CDP 超时，不能跳过目视证据。
 
 - [ ] **Step 6: 核对下载 Markdown 正文**
 
@@ -1411,7 +1411,7 @@ print(report["id"], len(body))
 停止服务和 Edge；确认：
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 git status --short
 ```
 
@@ -1420,9 +1420,9 @@ git status --short
 - [ ] **Step 9: 运行 Full 门禁**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 powershell.exe -NoProfile -ExecutionPolicy Bypass \
-  -File scripts/verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv
+  -File scripts/verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv
 ```
 
 预期：Ruff 全通过、Pyright 0 错误/警告、pytest 全通过。若失败，先保留首个完整异常并区分本次改动与既有失败；修复后重跑失败范围，最终重跑 Full 取得完整证据。
@@ -1430,7 +1430,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass \
 - [ ] **Step 10: 提交验收记录**
 
 ```bash
-cd D:/code/stock_robot/tmp/worktrees/hk-multi-source
+cd "$WORKTREE"
 git add docs/superpowers/plans/2026-10/2026-10-22-hk-stock-multi-source.md
 git diff --cached --check
 git commit -m "docs(港股): 记录多源框架实施与真实验收"
@@ -1465,13 +1465,13 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 
 - 正常 Pipeline 强制刷新 `00700.HK` 财务得到 **96 期**，最新期 `2026-06-30`，来源 `东方财富港股财报`，选包状态 `complete`，说明 `完整来源包`。最新营收 `396431000000.0`、经营现金流 `154061000000.0`，币种 `CNY`，报表口径 `东方财富港股财报-报告期-国际会计准则`。
 - 使用项目真实启动路径和真实浏览器完成生成/展示：标题 `00700.HK`、11 个报告章节，无“分析失败”。数据覆盖中的财务仍为“部分数据”，这是原港股充足度/不推算滚动年值的规则，不是来源包不完整；同时显示 96 期、东财来源和“完整来源包”。
-- 宽屏 1280px：`clientWidth=scrollWidth=1280`，报告卡 x=234、宽 980；窄屏 390px：`clientWidth=scrollWidth=390`，卡片 x=12、宽 366，无水平溢出。截图分别为 `D:/code/stock_robot/tmp/acceptance/hk-multi-source/quality-wide.jpg` 和 `quality-390.jpg`；本轮已读取留存截图，确认来源与说明可见，窄屏正常换行。没有重新启动浏览器或绕过工具策略。
+- 宽屏 1280px：`clientWidth=scrollWidth=1280`，报告卡 x=234、宽 980；窄屏 390px：`clientWidth=scrollWidth=390`，卡片 x=12、宽 366，无水平溢出。截图分别为 `"$MAIN_ROOT"/tmp/acceptance/hk-multi-source/quality-wide.jpg` 和 `quality-390.jpg`；本轮已读取留存截图，确认来源与说明可见，窄屏正常换行。没有重新启动浏览器或绕过工具策略。
 - 下载报告 id 为 `c3RvY2svMDA3MDAuSEsvMjAyNi0xMC8wMDcwMC5IS18yMDI2MTAyMl8xNTUxNDgubWQ`。下载正文 **6,157 个字符**，含来源与“完整来源包”，保存在忽略的 `tmp/acceptance/hk-multi-source-downloaded.md`。本轮复核保存文件：CRLF 原样解码 6,330 字符、173 个 CRLF，按文本读取归一化换行后 6,157 字符，与交接下载结果一致，不是报告内容变化。
 - 刷新/浏览器探针保留在忽略的 `tmp/acceptance/hk-multi-source-refresh.py`、`hk-multi-source-browser.py`。交接服务、浏览器已停止，本轮不重复真实采集、不触碰云端或付费模型。
 
 ### Full 阻塞与用户选择的最小修复
 
-- 修复前两次 Full 均为 `2268 passed, 4 skipped, 1 failed`，分别失败于 `test_artifacts_persist_benchmark_configuration_and_metrics`、`test_artifacts_persist_replay_configuration_and_warnings`。异常是 `src/radar/artifacts.py` 原子目录 `os.replace` 的 `PermissionError [WinError 5]`。本分支此前未修改雷达；交接中独立复跑 20 次失败 4 次，日志留在 `D:/code/stock_robot/tmp/acceptance/hk-multi-source-full.log`、`hk-multi-source-full-rerun.log`，失败目录保留诊断。
+- 修复前两次 Full 均为 `2268 passed, 4 skipped, 1 failed`，分别失败于 `test_artifacts_persist_benchmark_configuration_and_metrics`、`test_artifacts_persist_replay_configuration_and_warnings`。异常是 `src/radar/artifacts.py` 原子目录 `os.replace` 的 `PermissionError [WinError 5]`。本分支此前未修改雷达；交接中独立复跑 20 次失败 4 次，日志留在 `"$MAIN_ROOT"/tmp/acceptance/hk-multi-source-full.log`、`hk-multi-source-full-rerun.log`，失败目录保留诊断。
 - 用户明确选择“最小重试修复”后，才修改雷达生产代码：仅将最终 `os.replace` 包装为 `_replace_with_retry`，最多 **3 次尝试（含首次）**，两次重试固定各 **50 毫秒**，最多额外等待 100 毫秒。仅捕获 `PermissionError`，记录 debug 后短暂等待；最后一次失败原样抛出。其他异常立即抛出，原子替换、目标目录语义及外层清理逻辑均未改变；没有修改 ACL、杀软或文件系统设置。占用进程未被精确归因，本修复是有界缓解，不承诺消除所有持续权限错误。
 - 新增七个参数化边界用例：首次成功、第一次/第二次失败后恢复、持续失败到上限且保留原异常实例、非权限异常不重试。先因 helper 不存在而收集失败，随后 `tests/radar/test_artifacts.py` **10 项通过**；两文件 Ruff 与 Pyright **0 错误、0 警告**。
 - 同一雷达测试文件再以 20 个独立 pytest 进程、独立 basetemp/cache 目录顺序运行，**20/20 轮全部通过**（每轮 10 项），未再复现原子替换失败。Full 完成后，针对已验证位于本工作树 tmp/pytest 内的重复验证/单轮绿测目录发起清理，命令被环境策略拒绝；保留两目录，不重试删除或修改权限，不影响验证结论与提交。失败诊断目录亦保留。初始红/绿测试出现过 pytest 缓存自己的 WinError 5 警告；不把缓存警告当作业务失败，也不因此扩展生产修复范围。
@@ -1479,7 +1479,7 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 
 ### 修复后 Full 与交付边界
 
-- 执行命令：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv`；完整输出保存在忽略的 `tmp/acceptance/hk-multi-source-full-after-retry.log`。**Full 通过**：Ruff 全通过，Pyright `0 errors, 0 warnings, 0 informations`，pytest **2276 passed, 4 skipped, 12 warnings in 281.67s**，退出码 0。警告为既有 Starlette/httpx 与 LangGraph 弃用提示；本次无雷达产物权限失败。Full 自己的临时目录已由脚本清理。
+- 执行命令：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv`；完整输出保存在忽略的 `tmp/acceptance/hk-multi-source-full-after-retry.log`。**Full 通过**：Ruff 全通过，Pyright `0 errors, 0 warnings, 0 informations`，pytest **2276 passed, 4 skipped, 12 warnings in 281.67s**，退出码 0。警告为既有 Starlette/httpx 与 LangGraph 弃用提示；本次无雷达产物权限失败。Full 自己的临时目录已由脚本清理。
 - 验证后仅回填本计划记录，生产源码和测试未再修改；提交前复用上述同状态检查并执行 `git diff --cached --check`，不因整理文档再次运行 Full。主仓用户已有的队列计划改动保持原样，未暂存或修改。
 - 本轮仅收敛用户批准的雷达权限重试、回归和本主题验收记录，不改港股财务事实、原 A 股门面、行情/估值、评分、版本或插件。
 - 仍无真实港股财务备用源，东财是本轮唯一完整来源；只验证了 `00700.HK`，不能声称其他港股或全市场均可完全接替。无云端、QQ、付费模型验收；仅本地提交，不推送、不合并、不发布。
@@ -1578,13 +1578,13 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 - 规格审查发现旧缓存毛利率说明仍含“未换汇”的 P1；补 `remove_legacy_hk_conversion_claim` 及缓存→分析→Markdown/提示词回归后复审关闭。质量审查未发现阻塞。两项审查均只读，无外网/云端；最终新增银行混合模板、缺项不跨模板回退测试，共 11 项银行/币种专用回归。
 - 完整保存响应离线回放脚本 `tmp/acceptance/hk-bank-offline-report.py` 禁止真实网络，只按原请求名回放四个响应，走正常财务 Pipeline、分析和报告。产物在 `tmp/acceptance/hk-bank-fixed-1792679752537845100/`：腾讯 **96 期**、阿里 **35 期**、汇丰 **76 期**；前两者金额原值不变，汇丰恢复此前仅因银行映射漏值被选择器剔除的期间，未增加请求或造新期间。最新银行营收 `241030940100`、归母净利润 `99616223400`、EPS `5.789265`、总资产 `23416970754900`、总权益 `1342298982900`、归母权益 `1339581433800`、OCF `556872805800`。三标的按字段判定为完整来源包，但该状态不证明金额币种已核实。
 - 回放报告均提示“金额币种未核实”，目录币种独立保留 CNY/CNY/USD；不含“未换汇”断言，无金额同比或现金流增长结论。腾讯/阿里仅保留已有口径允许的毛利率趋势，汇丰无可比趋势。报告可生成不等于三标的已逐项与发行人原公告核验；当前仍不宣称原币、上游换汇历史或全市场覆盖。
-- 最终提交前门禁：`./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv` **通过**，Ruff 全通过，Pyright `0 errors, 0 warnings, 0 informations`，pytest **1013 passed, 4 warnings in 96.70s**，日志 `tmp/acceptance/hk-bank-changed-final.log`；四条为既有 Starlette/httpx、LangGraph 弃用告警。首轮 Changed 为 `1011 passed, 2 failed`，仅提示词旧文案断言失败，完整日志 `hk-bank-changed.log` 保留；更新港股断言后重跑上述门禁通过。
+- 最终提交前门禁：`./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath "$MAIN_ROOT"/.venv` **通过**，Ruff 全通过，Pyright `0 errors, 0 warnings, 0 informations`，pytest **1013 passed, 4 warnings in 96.70s**，日志 `tmp/acceptance/hk-bank-changed-final.log`；四条为既有 Starlette/httpx、LangGraph 弃用告警。首轮 Changed 为 `1011 passed, 2 failed`，仅提示词旧文案断言失败，完整日志 `hk-bank-changed.log` 保留；更新港股断言后重跑上述门禁通过。
 - 额外管道/财务缓存 **39 passed**；最终状态再复核 `tests/core/test_financial_cache_facts.py` + 银行专用回归 **28 passed in 0.99s**，日志位于 `tmp/pytest/hk-cache-final-35608-36e57ff58b80418db0fc30f567ec7c75/result.log`。所有运行使用唯一 PID+GUID 目录；Changed 脚本自行清理成功。测试结束后对已校验位于本工作树 tmp/pytest 下的最终成功目录发起一次清理，命令被环境策略拒绝（包括同命令的日志复制亦未执行），目录原样保留，不重试删除或改权限；清理限制不推翻检查结果。
 - 本次仅本工作树本地提交，生产/测试与正式文档按同一修复收敛；不推送、不合并、不发布，不改版本、依赖、云服务器、AstrBot 或已归档报告。主仓已有队列计划 SHA256 仍为 `1B5A032B963D2BDDB4A3B62D579AE2EC8AA7FE15AB2F507744D3AB9C2319BE6F`，未触碰。最终仅文档回填后复用已通过检查并补暂存 diff 检查；Full 未重跑，留待合并/发布。
 
 ### 修复后合并前 Full（2026-10-23）
 
-- 用户同意继续后，确认 `codex/hk-multi-source` HEAD 为 `2bb1f84`、工作区干净，再运行 `./scripts/verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv`，未重复真实采集、模型、浏览器或云端请求。
+- 用户同意继续后，确认 `codex/hk-multi-source` HEAD 为 `2bb1f84`、工作区干净，再运行 `./scripts/verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv`，未重复真实采集、模型、浏览器或云端请求。
 - Full **通过，退出码 0**：Ruff 全通过，Pyright `0 errors, 0 warnings, 0 informations`，pytest **2288 passed, 4 skipped, 13 warnings in 287.29s**。完整日志为忽略的 `tmp/acceptance/hk-bank-full-20261023.log`。
 - 警告为 12 条既有 Starlette/httpx 与 LangGraph 弃用提示，以及 1 条 pytest nodeids 缓存写入 `PytestCacheWarning [WinError 5]`；不是雷达产物失败，也没有测试失败。不据此重跑全量、修改权限或扩大生产代码修复。脚本报告已清理本次唯一临时目录。
 - 通过后仅回填本计划并执行 `git diff --check`，不修改已验证的源码/测试。主仓仍只有用户原有队列计划改动，未触碰；尚未推送、合并或发布。此次 Full 不补足尚未核实的金额币种，也不能代替发行人公告逐项真实性核验。
@@ -1634,7 +1634,7 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 - 真实验收使用既有 `hk-three-live-reports.py`、正常 CLI Registry/Pipeline/build_report、工作树 PYTHONPATH、独立 Config/cache 和 no_llm。产物 `tmp/acceptance/hk-three-live-1792731241922760000/`，日志 `hk-valuation-live.log`，退出 0。腾讯/阿里/汇丰各 246 个行情，财报 96/35/76 期，估值均 ok；PE/PB 各 **245 个对齐样本**，区间 2025-10-23 至 2026-10-22。PE 分位 **0.0% / 68.6% / 3.7%**，PB 分位 **0.0% / 4.1% / 75.5%**，PS(TTM) **3.89 / 1.62 / 4.69**，PS 日期均为 2026-10-22。三次原东财快照均遇代理连接错误，百度原回退成功；报告保留主源失败诊断与实际备用来源，不能记为主源通过。
 - 阅读三份 Markdown，确认新增数值、历史参照、统计与来源日期实际可见，PS 未由未知币种财报推导，没有“行情与财务派生计算”误标签；最终格式修复只影响快照缺项的边界，已有三份真实样本当前两快照项齐全，复用本次真实采集，不追加外网。此项验收不等于核验上游历史估值的经济真实性、不代表全市场覆盖，也未验证浏览器交互/云端/QQ；本轮未修改这些路径。PS 历史与行业/舆情仍不提供。
 - 新增测试最终 17 项，均为确定性构造，未新增静态响应文件。当前主仓用户队列计划 SHA256 仍为 `1B5A032B963D2BDDB4A3B62D579AE2EC8AA7FE15AB2F507744D3AB9C2319BE6F`，没有触碰。正式文档仍为本主题一份设计+一份计划；临时日志和报告不提交。Full 不重复，不推送、合并、发布或修改版本。
-- 提交前 `./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath D:/code/stock_robot/.venv` **通过，退出 0**：13 个文件的 Ruff 全通过、Pyright **0 errors / 0 warnings**，pytest **1029 passed, 4 warnings in 109.72s**，日志 `tmp/acceptance/hk-valuation-staged.log`。四条警告均为既有 Starlette/httpx 与 LangGraph 弃用提示，脚本清理本次运行目录成功。
+- 提交前 `./scripts/verify.ps1 -Scope Changed -Source Staged -VenvPath "$MAIN_ROOT"/.venv` **通过，退出 0**：13 个文件的 Ruff 全通过、Pyright **0 errors / 0 warnings**，pytest **1029 passed, 4 warnings in 109.72s**，日志 `tmp/acceptance/hk-valuation-staged.log`。四条警告均为既有 Starlette/httpx 与 LangGraph 弃用提示，脚本清理本次运行目录成功。
 - 门禁后主会话 diff 复核修正一行旧诊断条件：当原快照完整、PE/PB 曲线日期不重合时，仍保留完整快照，不应误标“仅保留日期较新指标”；该文案仅适用于没有原快照的原百度回退。新增对应回归后，复核两个港股来源测试文件及新历史测试共 **74 passed in 0.80s**，改动两文件 Ruff 通过、Pyright **0 errors**。此前通过的其他范围结果复用，不因一行诊断条件重复整个 Changed；最后仅回填文档并执行暂存 diff 检查。三个真实报告当前项完整且曲线有共同日，不受此条件修正影响，未重复外网。
 
 ### 港股申万路线复核（2026-10-23，调查未取得分类数据）
@@ -1650,7 +1650,7 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 ### 用户授权合回 dev 的全量门禁（2026-10-23）
 
 - 用户随后要求将本轮工作全部合并。核对 dev=b4d2001 为当前分支 HEAD=027f930 的祖先，差异为四笔本地提交，覆盖银行财务修复、估值历史与 PS 披露、共享估值日期展示及调查记录；不包括其他工作树任务，也不代表港股行业/舆情已实现。
-- 合并前运行 `./scripts/verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv`，退出 0：Ruff 通过、Pyright 0 errors / 0 warnings / 0 informations，pytest **2321 passed, 4 skipped, 12 warnings in 197.11s**；警告为现有 Starlette/httpx 和 LangGraph 弃用提示。日志保留在 `tmp/acceptance/hk-merge-full-20261023.log`，脚本报告已清理本次测试临时目录。未重复云端、QQ、模型或真实数据请求；同代码状态此前真实报告与浏览器验收结果复用。
+- 合并前运行 `./scripts/verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv`，退出 0：Ruff 通过、Pyright 0 errors / 0 warnings / 0 informations，pytest **2321 passed, 4 skipped, 12 warnings in 197.11s**；警告为现有 Starlette/httpx 和 LangGraph 弃用提示。日志保留在 `tmp/acceptance/hk-merge-full-20261023.log`，脚本报告已清理本次测试临时目录。未重复云端、QQ、模型或真实数据请求；同代码状态此前真实报告与浏览器验收结果复用。
 - 仅回填本文档后执行差异检查，提交调查与验收记录，再采用 `git merge --ff-only codex/hk-multi-source` 合回本地主仓 dev，保持现有提交历史。主仓用户原有队列计划不属于合并范围，合并前 SHA256 为 `1B5A032B963D2BDDB4A3B62D579AE2EC8AA7FE15AB2F507744D3AB9C2319BE6F`，须在操作后复核。此次授权不扩展为推送、发布、删除其他分支或工作树。
 
 ### 云端申万公开入口小样本复核（2026-10-23 19:00 +0800）
@@ -1729,7 +1729,7 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 ### 分支提交与合并前门禁收敛（2026-10-24）
 
 - 用户授权以分支方式合并，目标为现有dev；功能分支codex/hk-multi-source与dev原同为9176e81。本轮包含免费关键词新闻及已确认的报告展示修订，不改版本、付费源、插件或行业能力；真实Web/三标的验收复用前述结果，不重复采集。主工作区独立未提交的managed-upgrade-queue计划不纳入提交，其SHA256保持1B5A032B963D2BDDB4A3B62D579AE2EC8AA7FE15AB2F507744D3AB9C2319BE6F。
-- 合并前运行 `scripts/verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv`，全量Ruff及Pyright通过，pytest为2369 passed / 1 failed / 4 skipped（193.82秒）。完整异常与警告保留于 `tmp/acceptance/hk-news-merge-full.log`，失败临时目录未清理。唯一失败为test_report_quality_static仍断言数据覆盖最后，与新确认的免责声明末尾顺序冲突，并非既有随机失败。
+- 合并前运行 `scripts/verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv`，全量Ruff及Pyright通过，pytest为2369 passed / 1 failed / 4 skipped（193.82秒）。完整异常与警告保留于 `tmp/acceptance/hk-news-merge-full.log`，失败临时目录未清理。唯一失败为test_report_quality_static仍断言数据覆盖最后，与新确认的免责声明末尾顺序冲突，并非既有随机失败。
 - 只更新该测试的末三卡顺序和按ID定位数据覆盖，不删字段顺序、数据不足不发信号、AI重试等既有检查，不改生产代码。复核 `tests/api/test_report_quality_static.py`、报告库、静态UI、ETF路由及全部tests/report，249 passed in 21.95s；单文件Ruff及Pyright通过。其余范围复用同一生产代码的全量结果，不将失败的Full轮次表述为全绿，也不因只改测试断言重复全量。暂存diffcheck通过，预览/日志/缓存均不提交。
 - 按一个完整事项提交功能分支，以no-ff保留分支合并记录到dev；不推送、部署或删除分支。合并后核对提交树与功能分支一致，并再次核对主工作区独立改动及摘要。
 
@@ -1744,7 +1744,7 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 - 用户同意继续查分类入口后，查官方公开索引及补充文件线索，不重复前轮的下载页/分类明细/成分三请求。官方2021版说明可被检索引擎提取，明确覆盖A股、港股通及重要中概股；这不是当前公司归属名单或更新凭据。来源 `https://wxweb.swsresearch.com/swsreport/2021_08/328340.pdf`，正文直接打开仍403，不能声称下载成功。非官方代码中的旧归档/字典地址只作定位线索，不采信其“旧港股名单停止更新”的陈述为本轮事实，也不取第三方镜像代替官方名单。
 - 补充隔离脚本 `tmp/acceptance/sw_classification_files_probe_20261024.py` 仅请求官方SwClass2021目录下SwClass.rar和SwClassCode_2021.xls各一次，系统TLS验证开启、12秒超时、最多两并发、无重试。两者均HTTP508，未取得二进制文件、修改日期或记录。摘要 `tmp/acceptance/sw-classification-files-1792812550535211800/summary.json`；脚本退出0只代表记录完成，不代表数据获取成功。浏览工具亦无法打开归档。
 - 当前无可验证的最新免费申万港股名单，不能推断名单不存在或永久不可用。按设计阶段边界暂停接线，建议由用户普通浏览器访问官方分类下载页并提供可合法使用的文件，再离线核对版本、日期、港股覆盖及目标归属；不以手工猜分类或东财池替代。只更新同主题计划与忽略的探针，执行git diff --check；未改生产、配置、版本、依赖或服务器，不跑业务pytest/Full、不提交/合并/发布。
-- 用户随后提供从官方页面下载的 `C:/Users/25618/Downloads/StockClassifyUse_stock.xls`。上一轮用表格技能及内置xlrd只读检查：Sheet1共12930行（含表头）、4列（股票代码/计入日期/行业代码/更新日期），12929条记录、5934个唯一代码，全部六位数字；00700/09988/00005及.HK写法均未命中。按Excel日期系统转换，更新日期范围2015-10-26至2026-10-20，不能将不含目标港股归因于文件过期。原文件未修改，未导入业务映射。
+- 用户随后提供从官方页面下载的 `StockClassifyUse_stock.xls`。上一轮用表格技能及内置xlrd只读检查：Sheet1共12930行（含表头）、4列（股票代码/计入日期/行业代码/更新日期），12929条记录、5934个唯一代码，全部六位数字；00700/09988/00005及.HK写法均未命中。按Excel日期系统转换，更新日期范围2015-10-26至2026-10-20，不能将不含目标港股归因于文件过期。原文件未修改，未导入业务映射。
 - 用户要求继续后，优先尝试读取其已打开的官方分类页以检查“2021新版分类”等下载项：浏览控制无法接管现有标签页，独立只读标签页超时并重置运行时；未取得DOM或下载链接，不把工具失败表述为用户浏览器也无法访问。停止重复导航，未改用户页面/浏览器设置，未关闭用户标签页。官方公开索引仍只确认“2021新版分类/全部行业分类下载”两个名称，没有取得当前港股名单。
 - 当前下一项最小协作是请用户下载并提供官方候选SwClass.rar（或页面“2021新版分类”实际下载文件）以只读核验，URL为 `https://www.swsresearch.com/swindex/pdf/SwClass2021/SwClass.rar`；该地址仅为候选，前轮508结果复用，不重复请求，既不保证可下载，也不宣称归档包含当前有效港股分类。按design-before-implementation继续停在调查阶段，不切生产来源；未新增业务源码/依赖/版本或测试变更。
 
@@ -1761,7 +1761,7 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 ### 使用用户提供的官方文件更新现有静态映射（2026-10-24）
 
 - 用户要求先更新本地行业静态表。本轮仅数据刷新，不增加港股分类或行业评分、不改采集/分类器/Web逻辑，不扩展股票集合。沿用 `data/industry_mapping.csv` 五列及现有风格YAML；更新在主工作区进行，没有合并或部署。按表格技能只读解析源Excel，技术资源CSV通过确定性脚本机械生成；没有修改、重导出原始工作簿。
-- 实际归属来源为用户下载的 `C:/Users/25618/Downloads/StockClassifyUse_stock.xls`，SHA256 `ea8debcb6345c2c7fb43b0561437d78965ab30b249fe58873768ca35e155d7bc`，12929条历史、5934个唯一代码，文件内最新更新日期2026-10-20 18:44（不代表每只股票均在该日调整）。配套行业字典为 `C:/Users/25618/Downloads/SwClass/SwClassCode_2021.xls`，SHA256 `65a2a9da1303d9d17d8fd8e5fa2708d126b86683087d9185dab4507e24f062e5`，511个唯一行业代码；字典描述分类体系，不用旧版个股名单填归属。归档目录内另一份同名成员文件仅11803条历史，与最新单独下载文件不同，未误用。
+- 实际归属来源为用户下载的 `StockClassifyUse_stock.xls`，SHA256 `ea8debcb6345c2c7fb43b0561437d78965ab30b249fe58873768ca35e155d7bc`，12929条历史、5934个唯一代码，文件内最新更新日期2026-10-20 18:44（不代表每只股票均在该日调整）。配套行业字典为 `SwClassCode_2021.xls`，SHA256 `65a2a9da1303d9d17d8fd8e5fa2708d126b86683087d9185dab4507e24f062e5`，511个唯一行业代码；字典描述分类体系，不用旧版个股名单填归属。归档目录内另一份同名成员文件仅11803条历史，与最新单独下载文件不同，未误用。
 - 每个现有代码选截至2026-10-24最新已生效的“计入日期”；同一最新计入日期不同归属直接中止，同归属重复才按更新日期确定记录。数据中没有未来记录或最新同日冲突。行业代码精确关联官方字典并校验一/二/三级完整，再用既有一级→风格YAML关联；不按代码前缀或公司名称猜归属。现有5534个代码全部成功，无未匹配；来源额外400个代码混有历史/退市标的，不作为当前上市名单直接追加，也没有删除现有代码。
 - 原表5534行：317 verified、5217 missing；新表5534行全部verified，代码集合及顺序不变。共5237行改变：5217条补齐，20家银行补上二级分类，其余297行完全不变，原verified记录的一级行业均未改变。CSV更新前SHA256 `08d0120cb5ea13ca66544c9f8483003d27acc64fe02bcb0370c5b1b9c09cacad`，更新后 `5b5f2f8aa13dc9dc3a33050e76bf1470f79017748c0e78b89a8b4b8ca3858965`。旧表及逐行溯源审计位于忽略目录 `tmp/acceptance/sw-static-update-20261024/industry_mapping.before.csv` 和 `audit.json`；临时脚本 `tmp/acceptance/update_sw_static_mapping_20261024.py` 未纳入生产/发布，写入使用Windows首字节锁及同目录临时文件原子替换。
 - 测试先行：新增样例、整表唯一性/完整性/风格一致性和港股仍显式缺失的断言，旧表稳定复现7 failed / 7 passed。首轮另有临时目录父路径未建立导致1项fixture错误，补建唯一父路径后该环境错误消失。更新脚本首次因内置运行时缺filelock在任何写入前退出，改用与项目锁兼容的Windows标准库锁，不安装依赖、不更改项目运行时。
@@ -1810,11 +1810,11 @@ git commit -m "docs(港股): 记录多源框架实施与真实验收"
 - 风险与未做：F10 为恒生标签转载源，对外分发前需确认许可/署名；31→12 交叉表来自 HSCI 559 只重叠样本；部分二级同行少于 3 家；报告会列出全部同行（00700 为 45 家），后续可考虑限制展示数量；港股不计算行业评分；不混 A 股申万池；不自动刷新。未提交、推送、合并、部署或重启服务。
 - 独立规格/质量审查发现并修复：F10 过滤补 `.HK`（原实现会取空 profile 并以 666 行 missing 覆盖旧快照），增加 success/sector 与 31/12、missing_rows 严格校验；`MANIFEST.in` 补 3 个 hk 文件；安装包路径改为按具体文件/CSV+JSON 成对回退；同行 `<3` 统一判不足，目标必须仍在港股通快照，行业池按最新报告日过滤，前端目标 PE/PB/分位补格式化。新增 F10 `.HK` 过滤、缺失拒绝、发布回滚、安装路径回退、同行 2/3/8 边界、最新报告日测试；真实 CLI 刷新以修复后的代码成功发布 666/31/12。
 - 真实浏览器验收（Edge headless + CDP，真实 `stock-robot run --port 8765`）：打开报告库 19:33 的 00700 报告，研报视图显示 `恒生HSICS：软件服务`、45 家同行、目标 PE/PB、中位数、分位和溢价，前端资源版本为 `20261024-hk-industry`；截图 `tmp/acceptance/hk-browser/report-library-fixed.png`。验收同时发现 CLI `_get_registry` 未注册 `HKIndustryAdapter`，导致 CLI 生成的报告行业为空；已修复并新增 `test_cli_registry_registers_hk_industry_adapter`。
-- 最终全量：`.\scripts\verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv` → **2470 passed / 4 skipped**（217.42 秒），Ruff/Pyright 通过，前端资源版本链测试通过。未提交、推送、合并、部署或重启用户服务。
+- 最终全量：`.\scripts\verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv` → **2470 passed / 4 skipped**（217.42 秒），Ruff/Pyright 通过，前端资源版本链测试通过。未提交、推送、合并、部署或重启用户服务。
 
 ### HSICS 收尾实施（2026-10-24）
 
 - 移除 `industry_mapping.csv` 中 666 条 `.HK` missing 占位，保留原有五列、5,534 条 A 股及其原始顺序和逐行内容；港股通成员资格从此仅由 `hk_stock_connect.snapshot.json` 表达，HSICS 分类仅由独立 CSV/JSON 表达。成员发布改为快照专用文件锁与原子写，不再读取、校验或回滚申万映射。
 - 港股行业分析仅将同行代码和名称的展示列表截为前 10 家，新增完整同行数量及范围说明；完整 `EnrichedIndustry` 仍提供同行数、PE/PB 中位数、分位和溢价。Markdown 与 Web 标签同步更新，静态资源版本链更新为 `20261024-hk-industry-final`。
 - 新增 `stock-robot hk-industry-refresh`：先执行上交所成员抓取/发布，再读取成员快照刷新 HSICS；成员成功后 HSICS 失败不回滚前者，命令明确输出该独立失败状态。模块级成员与 HSICS 刷新入口仍保留。
-- 收尾后全量：`.\scripts\verify.ps1 -Scope Full -VenvPath D:/code/stock_robot/.venv` → **2475 passed / 4 skipped**（358.77 秒），Ruff/Pyright 通过。Codex worktree 内 `tests/test_cli.py` 曾因 PATH 环境在 30 项后挂起，使用主 venv + PYTHONPATH 复跑为 **53 passed**；主工作区全量已覆盖该文件。收尾提交 `e50a1d3`，合并提交 `4121bcf`；未推送、未部署，工作区仅保留用户自己的队列计划未提交改动。
+- 收尾后全量：`.\scripts\verify.ps1 -Scope Full -VenvPath "$MAIN_ROOT"/.venv` → **2475 passed / 4 skipped**（358.77 秒），Ruff/Pyright 通过。Codex worktree 内 `tests/test_cli.py` 曾因 PATH 环境在 30 项后挂起，使用主 venv + PYTHONPATH 复跑为 **53 passed**；主工作区全量已覆盖该文件。收尾提交 `e50a1d3`，合并提交 `4121bcf`；未推送、未部署，工作区仅保留用户自己的队列计划未提交改动。

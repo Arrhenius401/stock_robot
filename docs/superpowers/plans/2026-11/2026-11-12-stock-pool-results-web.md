@@ -22,7 +22,7 @@
 
 - 规格、质量独立审查已执行。修复快照详情混用当天结果、计划字段和自动能力标注、共同缺项空计划语义、基础资料阶段、任务版本绑定、Windows 只读进程身份检查、低成交额提醒语义、现金利息保障及旧现金身份/币种/披露校验。最后按审查意见作局部修复，由主会话复核差异及相关测试。
 - 最终相关 pytest 195 passed、1 条原有 Starlette 弃用警告。范围：股票网页接口/行为、原管理接口、补全 plan/apply/adapters/recheck、现金专项、风格、更新队列/执行器/服务、父入口缓存和雷达静态契约。完整输出：`tmp/stock-web-delivery-tests-20261112.log`。
-- Python 显式使用 `D:/code/stock_robot/.venv/Scripts/python.exe`，绑定工作树 PYTHONPATH，pytest 使用每次唯一的 tmp/pytest 目录。最终定向 Ruff 通过；Pyright 经 `scripts/verify-runtime.py` 绑定共享 venv 后 0 错误、0 警告；`scripts/check-data-entrypoints.py`、Node 语法及 diff 空白检查通过。此次未重复全项目全量门禁。
+- Python 显式使用 `./.venv/Scripts/python.exe`，绑定工作树 PYTHONPATH，pytest 使用每次唯一的 tmp/pytest 目录。最终定向 Ruff 通过；Pyright 经 `scripts/verify-runtime.py` 绑定共享 venv 后 0 错误、0 警告；`scripts/check-data-entrypoints.py`、Node 语法及 diff 空白检查通过。此次未重复全项目全量门禁。
 - 真实启动：在 `tmp/stock-web-acceptance-20261112/` 中使用共享 venv 的 `stock-robot.exe run --host 127.0.0.1 --port 8765`，PYTHONPATH 指向本工作树。范围由真实指数来源裁切绑定十只 A 股，两池各十只，不重新 discover，不对大池采集。
 - 第一轮真实采集定位成交额任务版本不兼容，修复后重试复用财务阶段及来源缓存，财务/分红/成交额/基础资料全部收敛。新截点结果为 0 通过、9 待检验、1 落选；治理/行业地位来源不足等原因如实展示。该结果属于隔离新日期验收，不替代原 177/0/37/0 冻结结果。
 - 内置浏览器验证规则前 5 条/展开、状态筛选/名单、同截点详情、真实补全计划与自动 0 项禁用、更新进度、切页返回、拖拽与调整大小、收起恢复。桌面窗口由 480px 实测调整至 560px；跨屏重开窗口越界已修复，390px 下窗口 x=12、宽366。

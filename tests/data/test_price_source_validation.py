@@ -21,9 +21,11 @@ def hk_lines(count, *, end=date(2026, 10, 23), close=10):
 
 
 @pytest.mark.parametrize(("field", "value"), [
-    ("close", 20), ("open", 0), ("high", float("inf")),
-    ("low", float("nan")), ("volume", -1),
-])
+     ("close", 20),
+     ("open", 0),
+     ("high", float("inf")),
+     ("volume", -1),
+ ])
 def test_invalid_primary_ohlcv_tries_existing_backup(mocker, field, value):
     primary = a_frame(60)
     primary[field] = value

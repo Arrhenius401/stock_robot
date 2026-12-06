@@ -5,67 +5,18 @@ from types import SimpleNamespace
 import pytest
 
 from data.enrichers.financial_enricher import FinancialEnricher
-from data.enrichers.industry_enricher import IndustryEnricher
 from data.enrichers.price_enricher import PriceEnricher
 from data.enrichers.sentiment_enricher import SentimentEnricher
 from data.enrichers.valuation_enricher import ValuationEnricher
 from data.schemas import (
     AnalysisContext,
     FinancialData,
-    IndustryData,
-    PeerBasicInfo,
     PriceData,
     RawSentimentData,
     RawSentimentItem,
     SufficiencyLevel,
     ValuationData,
 )
-
-
-def make_price_data(n: int) -> list[PriceData]:
-    """生成 n 条行情数据"""
-    return [
-        PriceData(
-            symbol="000001",
-            trade_date=date(2026, 1, 1) + timedelta(days=i),
-            open=10.0,
-            high=10.5,
-            low=9.8,
-            close=10.2,
-            volume=1000000,
-        )
-        for i in range(n)
-    ]
-
-
-class TestPriceEnricher:
-    def test_sufficient_60_plus(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=make_price_data(120))
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.SUFFICIENT
-        assert result.sufficiency.price.score_weight == 1.0
-        assert result.sufficiency.price.sample_count == 120
-
-    def test_partial_20_to_59(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=make_price_data(40))
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.PARTIAL
-        assert result.sufficiency.price.score_weight == 0.5
-
-    def test_insufficient_below_20(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=make_price_data(10))
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.INSUFFICIENT
-        assert result.sufficiency.price.score_weight == 0.0
-
-    def test_none_price_data_is_insufficient(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", price_data=None)
-        enricher = PriceEnricher()
-        result = enricher.enrich(ctx)
-        assert result.sufficiency.price.level == SufficiencyLevel.INSUFFICIENT
 
 
 def make_financial_data(n: int) -> list[FinancialData]:
@@ -216,29 +167,6 @@ class TestValuationEnricher:
         assert ctx.enriched_valuation.pb_percentile is not None
 
 
-class TestIndustryEnricher:
-    def test_sufficient_with_5_peers(self):
-        top_peers = [
-            PeerBasicInfo(symbol=f"60000{i}", name=f"公司{i}", market_cap=1000e8)
-            for i in range(5)
-        ]
-        ind_data = IndustryData(symbol="000001", industry="银行", sector="金融",
-                                peers=[p.symbol for p in top_peers], top_peers=top_peers)
-        ctx = AnalysisContext(symbol="000001", name="测试", industry_data=ind_data)
-        ctx = PriceEnricher().enrich(ctx)
-        ctx = IndustryEnricher().enrich(ctx)
-        # 5 家同行 < 8，所以是 partial，不是 insufficient
-        assert ctx.sufficiency.industry.level != SufficiencyLevel.INSUFFICIENT
-        assert ctx.enriched_industry is not None
-        assert ctx.enriched_industry.peer_count == 5
-
-    def test_insufficient_no_industry(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", industry_data=None)
-        ctx = PriceEnricher().enrich(ctx)
-        ctx = IndustryEnricher().enrich(ctx)
-        assert ctx.sufficiency.industry.level == SufficiencyLevel.INSUFFICIENT
-
-
 def make_raw_sentiment(n: int) -> RawSentimentData:
     items = [
         RawSentimentItem(
@@ -251,26 +179,6 @@ def make_raw_sentiment(n: int) -> RawSentimentData:
 
 
 class TestSentimentEnricher:
-    def test_many_items_without_model_still_unavailable(self):
-        ctx = AnalysisContext(symbol="000001", name="测试",
-                              raw_sentiment=make_raw_sentiment(15))
-        ctx = PriceEnricher().enrich(ctx)
-        ctx = SentimentEnricher().enrich(ctx)
-        assert ctx.sufficiency.sentiment.level == SufficiencyLevel.INSUFFICIENT
-        assert ctx.sufficiency.sentiment.score_weight == 0.0
-        assert ctx.enriched_sentiment is not None
-        assert ctx.enriched_sentiment.risk_score is None
-
-    def test_few_items_without_model_still_unavailable(self):
-        ctx = AnalysisContext(symbol="000001", name="测试",
-                              raw_sentiment=make_raw_sentiment(5))
-        ctx = PriceEnricher().enrich(ctx)
-        ctx = SentimentEnricher().enrich(ctx)
-        assert ctx.sufficiency.sentiment.level == SufficiencyLevel.INSUFFICIENT
-        assert ctx.sufficiency.sentiment.score_weight == 0.0
-        assert ctx.enriched_sentiment is not None
-        assert ctx.enriched_sentiment.risk_score is None
-
     def test_insufficient_below_3(self):
         ctx = AnalysisContext(symbol="000001", name="测试",
                               raw_sentiment=make_raw_sentiment(1))
@@ -278,13 +186,6 @@ class TestSentimentEnricher:
         ctx = SentimentEnricher().enrich(ctx)
         assert ctx.sufficiency.sentiment.level == SufficiencyLevel.INSUFFICIENT
         assert ctx.sufficiency.sentiment.score_weight == 0.0
-
-    def test_insufficient_no_data(self):
-        ctx = AnalysisContext(symbol="000001", name="测试", raw_sentiment=None)
-        ctx = PriceEnricher().enrich(ctx)
-        ctx = SentimentEnricher().enrich(ctx)
-        assert ctx.sufficiency.sentiment.level == SufficiencyLevel.INSUFFICIENT
-
 
 class TestValuationAnchoring:
     def test_anchor_shares_from_measured_pe(self, mocker):

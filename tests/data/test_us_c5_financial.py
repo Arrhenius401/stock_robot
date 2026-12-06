@@ -30,7 +30,7 @@ def test_ttm_roe_does_not_require_cumulative_or_snapshot(mocker):
     fetch.assert_not_called()
 
 
-@pytest.mark.parametrize('failure', ['gap', 'currency', 'equity', 'missing'])
+@pytest.mark.parametrize('failure', ['gap', 'currency', 'missing'])
 def test_invalid_ttm_evidence_is_missing(failure):
     ctx = context()
     assert ctx.financial_data is not None

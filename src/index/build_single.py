@@ -4,6 +4,8 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader
 
+from data.global_index import GLOBAL_INDEX_MARKETS
+from data.nasdaq_index import NASDAQ_BASE_DATES, NASDAQ_PRICE_SOURCE, US_INDEX_MARKET
 from data.schemas import AnalysisResult, IndexAnalysisContext, IndexReport
 from index.presentation import build_quality, display_rows, valuation_rows
 from index.profile import profile_for
@@ -43,7 +45,7 @@ class IndexReportBuilder:
         val = ctx.valuation_data
         if not val or not val.valuation_valid or not is_positive_finite(val.pe_ttm) or not is_valid_percentile(val.pe_percentile):
             tags["index_valuation"] = "invalid"
-        profile = profile_for(ctx.target.market, ctx.target.index_style)
+        profile = profile_for(ctx.target.market, ctx.target.index_style, symbol=ctx.target.symbol)
         visible = set(profile.sections)
 
         overview = self._build_overview(ctx, results_map)
@@ -85,7 +87,14 @@ class IndexReportBuilder:
             if notes:
                 capital["summary"] += "；" + "；".join(str(note) for note in notes)
         macro["display"] = {"rows": display_rows(macro["metrics"], ("pmi", "shibor_3m", "cpi_yoy", "usd_cny", "hibor_1m", "hk_base_rate", "hk_closing_balance_million", "us_cpi_yoy", "us_10y_yield"))}
+        for item in macro["metrics"].get("local_evidence", []):
+            macro["display"]["rows"].append({
+                "label": item["label"], "value": f"{item['value']:.2f}%",
+                "note": f"{item['as_of']} · {item['source']} · {item['source_url']}",
+            })
         sentiment["display"] = {"rows": [], "items": sentiment["metrics"].get("items") or sentiment["metrics"].get("news_items") or []}
+        if sentiment["display"]["items"] and (not ctx.extra_analysis_enabled or not sentiment["summary"]):
+            sentiment["summary"] = f"本次取得市场新闻 {len(sentiment['display']['items'])} 条"
         performance["display"] = {"rows": [{"label": label, "value": format_metric_value(key, performance["metrics"][key]), "note": ""} for key, label in (("return_pct", "区间收益率"), ("max_drawdown_pct", "最大回撤"), ("annualized_volatility_pct", "年化波动率"), ("benchmark_aligned_index_return_pct", "同日指数区间收益"), ("benchmark_return_pct", "同日基准区间收益"), ("excess_return_pct", "同日基准超额收益")) if performance["metrics"].get(key) is not None], "windows": performance["metrics"].get("windows") or []}
         performance["display"]["etf_rows"] = []
         if performance["metrics"].get("etf_symbol"):
@@ -114,7 +123,39 @@ class IndexReportBuilder:
         price_rows = display_rows(overview, ("latest_close", "change_pct"))
         for row in price_rows:
             row["note"] = overview["price_date"]
-        overview["display_rows"] = price_rows + valuation_rows(ctx)
+        price_record = ctx.collection_records.get("index_price")
+        market = GLOBAL_INDEX_MARKETS.get(ctx.target.market)
+        if price_record and price_record.source.startswith(NASDAQ_PRICE_SOURCE):
+            market = US_INDEX_MARKET
+            if ctx.target.return_type == "price":
+                latest = max((p for p in ctx.price_data if p.symbol == ctx.target.symbol),
+                             key=lambda p: p.trade_date, default=None)
+                dividends = getattr(latest, "dividend_points_12m", None)
+                price_rows.append({
+                    "label": "近12个月累计股息点数",
+                    "value": f"{dividends.points:.4f} 点" if dividends else "不可用",
+                    "note": (f"{dividends.start_date} 至 {dividends.end_date} · {dividends.trading_days} 个交易日"
+                             if dividends else "未取得完整区间的已核验数据")
+                            + f" · https://indexes.nasdaq.com/Index/History/{ctx.target.symbol}",
+                })
+            base = NASDAQ_BASE_DATES.get(ctx.target.symbol)
+            if base:
+                first = min((p.trade_date for p in ctx.price_data if p.symbol == ctx.target.symbol), default=None)
+                price_rows.append({"label": "官方基日", "value": base[0],
+                                   "note": f"行情首日 {first or '未取得'} · Nasdaq 指数版本文件 {base[1]}"})
+        if market:
+            if overview["latest_close"] is not None:
+                overview["current_price"] = {
+                    "value": overview["latest_close"],
+                    "note": f"当地收盘 {overview['price_date']} · {market.currency}",
+                    "source": price_record.source if price_record else "",
+                }
+            return_label = {
+                "price": "价格指数，不含分红", "gross_total_return": "含税总收益指数",
+                "net_total_return": "净总收益指数",
+            }.get(ctx.target.return_type, "收益口径未核验") if market == US_INDEX_MARKET else "价格指数"
+            price_rows.append({"label": "计价与收益口径", "value": f"{market.currency} {return_label}", "note": market.timezone})
+        overview["display_rows"] = price_rows + valuation_rows(ctx, include_monthly=False)
         sections = {"performance": performance, "technical": technical, "valuation": valuation, "capital": capital, "macro": macro, "sentiment": sentiment, "strategy": strategy}
         quality = build_quality(ctx, sections, profile)
         limitation_values = {str(item.get("value") or "") for item in quality.get("limitations") or []}

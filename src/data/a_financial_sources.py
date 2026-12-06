@@ -280,7 +280,7 @@ def fetch_eastmoney_financial(symbol: str) -> FinancialPackage:
         )):
             income = {}
         capex, fcf = _cash_metrics(cash)
-        output.append(_model(
+        row = _model(
             symbol, period, source, revenue=_choose(summary, "TOTALOPERATEREVE"),
             net_profit=_choose(summary, "PARENTNETPROFIT"), deducted=_choose(income, "DEDUCT_PARENT_NETPROFIT"),
             assets=_choose(balance, "TOTAL_ASSETS"), equity=_choose(balance, "TOTAL_EQUITY"),
@@ -288,5 +288,48 @@ def fetch_eastmoney_financial(symbol: str) -> FinancialPackage:
             eps=_choose(summary, "EPSJB"), roe=_choose(summary, "ROEJQ"),
             gross=None if bank else _choose(summary, "XSMLL"),
             capex=capex, fcf=fcf,
-        ))
+        )
+        row.financial_source = source
+        row.parent_equity = _choose(summary, "TOTAL_EQUITY_PK")
+        for key, attribute in (("NOTICE_DATE", "disclosed_on"), ("UPDATE_DATE", "version_on")):
+            value = summary.get(key)
+            if isinstance(value, str):
+                try:
+                    setattr(row, attribute, date.fromisoformat(value[:10]))
+                except ValueError:
+                    logger.debug("东财财报日期无效 %s %s %s", symbol, period, key)
+        output.append(row)
     return FinancialPackage(source, output, {})
+
+
+def financial_special_facts(symbol: str, as_of: date) -> dict[str, str]:
+    """获取已披露的 A 股银行与保险专项展示值。"""
+    import akshare as ak
+
+    secucode = f"{symbol}.{_market(symbol).upper()}"
+    frame: Any = ak.stock_financial_analysis_indicator_em(symbol=secucode, indicator="按报告期")
+    rows = {}
+    for row in frame.to_dict("records"):
+        if row.get("SECUCODE") != secucode or row.get("CURRENCY") != "CNY":
+            continue
+        try:
+            period = _period(row.get("REPORT_DATE"))
+            notice = date.fromisoformat(str(row.get("NOTICE_DATE"))[:10])
+        except (ValueError, TypeError):
+            continue
+        if not period < notice <= as_of:
+            continue
+        fields = {
+            "银行": {"净息差": "NET_INTEREST_MARGIN", "净利差": "NET_INTEREST_SPREAD", "资本充足率": "NEWCAPITALADER"},
+            "保险": {"偿付能力充足率": "SOLVENCY_AR"},
+        }.get(row.get("ORG_TYPE"), {})
+        for label, field in fields.items():
+            value = _choose(row, field)
+            if value is not None:
+                rows.setdefault(label, {}).setdefault(period, set()).add(value)
+    result = {}
+    for label, periods in rows.items():
+        day = max(periods)
+        if len(periods[day]) == 1:
+            result[label] = f"{periods[day].pop():.2f}%（{day}，东方财富财务指标）"
+    return result

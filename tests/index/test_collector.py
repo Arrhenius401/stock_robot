@@ -67,6 +67,7 @@ class TestIndexDataCollector:
     def test_collect_broad_fetches_all_types(self, broad_target, collector):
         ctx = collector.collect(broad_target)
         assert isinstance(ctx, IndexAnalysisContext)
+        assert ctx.price_data is not None
         assert ctx.target == broad_target
         # broad 应该有估值和宏观数据
         assert ctx.valuation_data is not None
@@ -78,10 +79,6 @@ class TestIndexDataCollector:
         # sector 保留 MacroContext 实例但字段全 None
         assert ctx.macro.pmi is None
         assert ctx.macro.shibor_3m is None
-
-    def test_collect_always_fetches_price(self, broad_target, collector):
-        ctx = collector.collect(broad_target)
-        assert ctx.price_data is not None
 
     def test_collect_calls_on_progress_for_each_step_broad(self, broad_target, collector):
         calls = []
@@ -105,12 +102,6 @@ class TestIndexDataCollector:
         collector.collect(sector_target, on_progress=track)
         assert len(calls) == 5  # 行业新增共同日期基准，无宏观步骤
 
-    def test_collect_without_on_progress_still_works(self, broad_target, collector):
-        ctx = collector.collect(broad_target)  # no on_progress
-        assert ctx.valuation_data is not None
-        assert ctx.macro is not None
-
-
 def test_collect_us_routes_local_macro_and_market_news(mocker):
     from data.collection_state import make_record
 
@@ -125,7 +116,7 @@ def test_collect_us_routes_local_macro_and_market_news(mocker):
 
     def fetch(_symbol, *, data_type, **kwargs):
         if data_type == "index_macro":
-            assert kwargs == {"index_style": "overseas", "market": "us"}
+            assert kwargs == {"index_style": "overseas", "market": "us", "study_evidence": True}
             return CollectionResult([macro], make_record("美国宏观", "complete"))
         if data_type == "index_sentiment":
             assert kwargs == {"market": "us", "name": "标普500"}

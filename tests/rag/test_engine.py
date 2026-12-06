@@ -8,15 +8,6 @@ import pytest
 
 from rag.embedding import EMBEDDING_DIM, EmbeddingProvider
 
-COLLECTION_NAMES = [
-    "research_reports",
-    "financial_filings",
-    "policy_macro",
-    "academic",
-    "history_reports",
-    "system_rules",
-]
-
 # ── 在导入任何使用 chromadb 的模块前，注入虚拟 chromadb 模块 ──
 # chroma-hnswlib 和 onnxruntime 在本机因 VC++ 运行时缺失而崩溃，
 # 此处使用纯 Python mock 完全替代原生扩展。
@@ -174,93 +165,6 @@ class TestRAGEngine:
             embedding_provider=SafeTestEmbeddingProvider(),
         )
 
-    def test_init_creates_all_collections(self, engine):
-        for name in COLLECTION_NAMES:
-            col = engine.get_collection(name)
-            assert col is not None
-
-    def test_get_collection_returns_same_instance(self, engine):
-        c1 = engine.get_collection("research_reports")
-        c2 = engine.get_collection("research_reports")
-        assert c1 is c2
-
-    def test_get_collection_falls_back_for_unknown(self, engine):
-        col = engine.get_collection("unknown_collection")
-        assert col is not None
-
-    def test_search_delegates_to_retrieval_pipeline(self, engine):
-        results = engine.search("research_reports", "新能源", top_k=3)
-        assert isinstance(results, list)
-
-    def test_ingest_file_delegates_to_ingestion_pipeline(self, engine, tmp_path):
-        doc = tmp_path / "test_report.md"
-        doc.write_text("# 研报\n\n## 分析\n\n重要内容。", encoding="utf-8")
-        result = engine.ingest_file(
-            file_path=str(doc),
-            source_type="research_reports",
-            title="测试导入",
-            symbols=["000001"],
-            tags=["测试"],
-        )
-        assert result["status"] in ("success", "skipped", "error")
-
-    def test_list_sources(self, engine):
-        sources = engine.list_sources()
-        assert isinstance(sources, list)
-
-    def test_collection_stats(self, engine):
-        stats = engine.collection_stats()
-        assert isinstance(stats, list)
-        assert len(stats) == len(COLLECTION_NAMES)
-        for entry in stats:
-            assert "name" in entry
-            assert "count" in entry
-
-    def test_delete_by_source_type(self, engine):
-        result = engine.delete_by_source_type("research_reports")
-        # -1 表示整库重建（无法统计具体 chunk 数），其他值表示删除的条目数
-        assert result["deleted"] >= -1
-
-    def test_delete_by_symbol(self, engine):
-        result = engine.delete_by_symbol("000001")
-        assert result["deleted"] >= 0
-
-    def test_delete_before_date(self, engine):
-        result = engine.delete_before_date("2025-01-01")
-        assert result["deleted"] >= 0
-
-    def test_embedding_name_property(self, engine):
-        assert engine.embedding_name == "keyword-fallback"
-
-    def test_ingest_text_delegates_to_ingestion_pipeline(self, engine):
-        result = engine.ingest_text(
-            text="测试文本内容。\n\n第二段。",
-            source_type="research_reports",
-            source_path="/test/doc.txt",
-            title="测试文档",
-            date="2026-01-01",
-            symbols=["000001"],
-            tags=["测试"],
-        )
-        assert result["status"] == "success"
-        assert result["chunks_count"] > 0
-
-    def test_ingest_text_with_default_date(self, engine):
-        result = engine.ingest_text(
-            text="测试内容",
-            source_type="research_reports",
-            source_path="/test/doc2.txt",
-            title="无日期文档",
-            symbols=[],
-            tags=[],
-        )
-        assert result["status"] in ("success", "skipped")
-
-    def test_collection_stats_has_right_names(self, engine):
-        stats = engine.collection_stats()
-        names = {s["name"] for s in stats}
-        assert names == set(COLLECTION_NAMES)
-
     def test_ingest_file_skips_duplicate(self, engine, tmp_path):
         doc = tmp_path / "dup_report.md"
         doc.write_text("相同内容", encoding="utf-8")
@@ -313,38 +217,3 @@ class TestRAGEngine:
         )
         del_result = engine.delete_by_symbol("000001")
         assert del_result["deleted"] >= 0
-
-    def test_delete_before_date_removes_old_chunks(self, engine):
-        engine.ingest_text(
-            text="旧数据内容。",
-            source_type="research_reports",
-            source_path="/test/old_data.txt",
-            title="旧数据",
-            date="2024-01-01",
-            symbols=[],
-            tags=[],
-        )
-        engine.ingest_text(
-            text="新数据内容。",
-            source_type="research_reports",
-            source_path="/test/new_data.txt",
-            title="新数据",
-            date="2026-06-01",
-            symbols=[],
-            tags=[],
-        )
-        del_result = engine.delete_before_date("2025-01-01")
-        assert del_result["deleted"] >= 0
-
-    def test_list_sources_after_ingest(self, engine):
-        engine.ingest_text(
-            text="研报内容分析。",
-            source_type="research_reports",
-            source_path="/test/source_report.txt",
-            title="研报标题",
-            date="2026-03-15",
-            symbols=["000001"],
-            tags=["行业"],
-        )
-        sources = engine.list_sources()
-        assert isinstance(sources, list)

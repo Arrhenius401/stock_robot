@@ -24,6 +24,12 @@ def complete_year(start: Any, end: Any) -> bool:
 def annual_roe_fact(ctx: AnalysisContext) -> dict[str, Any]:
     """消费独立事实时再次校验单位、期间与来源；旧快照 ROE 不作替代。"""
     fact = ctx.financial_scoring_facts.get("annual_roe", {})
+    if (ctx.market == "a-shares" and isinstance(fact, dict)
+            and fact.get("status") == "not_applicable" and fact.get("value") is None
+            and fact.get("source") and fact.get("basis")
+            and complete_year(fact.get("period_start"), fact.get("period_end"))
+            and str(fact.get("period_end")) < ctx.collected_at.date().isoformat()):
+        return fact
     if (isinstance(fact, dict) and is_finite_number(fact.get("value"))
             and (us_ttm_year(fact.get("period_start"), fact.get("period_end")) if ctx.market == "us" else complete_year(fact.get("period_start"), fact.get("period_end")))
             and fact.get("source") and fact.get("basis") and not fact.get("reason")):

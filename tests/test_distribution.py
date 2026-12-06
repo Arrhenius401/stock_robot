@@ -14,7 +14,7 @@ def test_wheel_and_sdist_contain_runtime_resources(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     # 构建输入只复制声明的源码与资源，排除开发机缓存/凭据。
-    for name in ("src", "config", "data"):
+    for name in ("src", "config", "data", "models"):
         shutil.copytree(root / name, source / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.lock", "*.candidate*"))
     for name in ("pyproject.toml", "MANIFEST.in", "README.md", "requirements-core.lock.txt", "requirements-rag.lock.txt"):
         shutil.copy2(root / name, source / name)
@@ -38,6 +38,9 @@ def test_wheel_and_sdist_contain_runtime_resources(tmp_path):
             "stock_robot/resources/config/radar_benchmarks.yaml",
             "stock_robot/resources/config/strategies/report_technical.yaml",
             "stock_robot/resources/scripts/run-radar-collector.py",
+            "stock_robot/resources/models/nitori/twin-250/v1/model-250-q0.10.json",
+            "stock_robot/resources/models/nitori/twin-250/v1/model-250-q0.25.json",
+            "stock_robot/resources/models/nitori/twin-250/v1/manifest.json",
         }
         assert expected <= names, expected - names
         assert not any(".stock_robot/" in name or "__pycache__" in name for name in names)

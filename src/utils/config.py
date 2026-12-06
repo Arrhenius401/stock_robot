@@ -54,6 +54,8 @@ DEFAULT_CONFIG = {
         },
     },
     "signal": {
+        "model": "default",
+        "database": "",
         "thresholds": {
             "attack": 7,
             "watch": 4,

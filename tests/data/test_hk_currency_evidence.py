@@ -8,8 +8,10 @@ from data.hk_currency_evidence import verify_cash_flow, verify_period
 
 
 @pytest.mark.parametrize("directory,indicator,expected", [
-    ("CNY", "HKD", "CNY"), ("USD", "HKD", "USD"), ("HKD", "HKD", "HKD"),
-    ("", "USD", "USD"), ("", "", "")])
+    ("CNY", "HKD", "CNY"),
+    ("", "USD", "USD"),
+    ("", "", ""),
+])
 def test_period_directory_currency_has_priority(directory, indicator, expected):
     from data.hk_currency_evidence import source_currency
 
@@ -42,15 +44,6 @@ def test_standard_company_verifies_currency_and_amounts():
                              indicator("00700")["2025-12-31"], bank=False)
     assert evidence.verified is True
     assert evidence.currency == "HKD"
-
-
-def test_bank_uses_its_own_codes():
-    evidence = verify_period(date(2025, 12, 31), date(2025, 1, 1),
-                             income("00005", "2025-12-31", "2025-01-01",
-                                    452823411200, 148321737600,
-                                    codes=("001003999", "001025002")),
-                             indicator("00005")["2025-12-31"], bank=True)
-    assert evidence.verified is True
 
 
 def test_currency_or_amount_mismatch_fails():

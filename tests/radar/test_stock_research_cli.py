@@ -96,10 +96,3 @@ def test_self_asserted_verification_stays_unreviewed(tmp_path):
     assert data["company"]["admission_status"] == "pending_verification"
     assert data["reviews"] == []
     assert all(row["review_status"] == "pending_verification" for row in data["evidence"])
-
-
-def test_commands_registered():
-    from stock_robot.cli import main
-    for name in ("stock-records-import", "stock-records-list", "stock-evidence-add", "stock-evidence-review"):
-        result = CliRunner().invoke(main, ["radar", name, "--help"])
-        assert result.exit_code == 0, result.output

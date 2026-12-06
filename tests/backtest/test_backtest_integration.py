@@ -117,6 +117,12 @@ def test_single_stock_backtest_writes_auditable_run(tmp_path, runner):
     result = backtest_runner.run(request)
     output = write_backtest_artifacts(result, tmp_path / "reports")
 
+    first = result.trades.iloc[0]
+    assert first["reason"] == "watch"
+    assert first["direction"] == "buy"
+    assert first["signal_date"] == prices[89].trade_date
+    assert first["trade_date"] == request.start_date
+
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["strategy"]["id"] == "report_technical"
     assert manifest["request"]["start_date"] == str(request.start_date)
@@ -135,30 +141,8 @@ def test_single_stock_backtest_writes_auditable_run(tmp_path, runner):
     assert summary["strategy_id"] == "report_technical"
     assert summary["run_id"].split("_")[-1] == manifest["fingerprint"]
 
-    for name in ("equity_curve.csv", "trades.csv"):
-        df = pd.read_csv(output / name)
-        assert len(df) > 0
-
-
-def test_default_strategy_watch_signal_triggers_position(tmp_path, runner):
-    """默认策略（watch→0.4）在 watch 信号下真实建仓，覆盖 watch 档路径。"""
-    backtest_runner, prices = runner
-    request = BacktestRequest(
-        symbol="000001",
-        start_date=prices[90].trade_date,
-        end_date=prices[-1].trade_date,
-        strategy_id="report_technical",
-        benchmark_id="money_fund",
-        initial_cash=100000.0,
-    )
-
-    result = backtest_runner.run(request)
-
-    assert not result.trades.empty
-    first = result.trades.iloc[0]
-    assert first["reason"] == "watch"
-    assert first["direction"] == "buy"
-    # 首个可下单日为 start（由 start 前一交易日信号决定）
-    assert first["signal_date"] == prices[89].trade_date
-    assert first["trade_date"] == request.start_date
-    assert result.metrics["交易次数"] >= 1
+    curve = pd.read_csv(output / "equity_curve.csv")
+    trades = pd.read_csv(output / "trades.csv")
+    assert curve["净值日期"].iloc[0] == str(prices[0].trade_date)
+    assert trades["signal_date"].iloc[0] == str(prices[89].trade_date)
+    assert trades["trade_date"].iloc[0] == str(request.start_date)

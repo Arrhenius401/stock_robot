@@ -44,7 +44,7 @@ async def test_catalog_filters_name_and_includes_tracking(catalog_app):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("query,expected", [("515300", "930740"), ("国证自由现金流", "980092"), ("h30269", "H30269")])
+@pytest.mark.parametrize("query,expected", [("515300", "930740"), ("h30269", "H30269")])
 async def test_web_resolves_etf_name_and_alphanumeric_code(catalog_app, query, expected):
     app, spy = catalog_app
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

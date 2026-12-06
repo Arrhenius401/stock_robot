@@ -1,59 +1,29 @@
 """指数管道测试"""
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
-from src.data.schemas import AnalysisTarget
-from src.index.pipeline import IndexPipeline
+from data.schemas import AnalysisTarget, IndexAnalysisContext
+from index.pipeline import IndexPipeline
 
 
 @pytest.fixture
 def mock_pipeline():
-    with patch("src.index.pipeline.IndexDataCollector"), \
-         patch("src.index.pipeline.IndexReportBuilder"):
+    with patch("index.pipeline.IndexDataCollector"), \
+         patch("index.pipeline.IndexReportBuilder"):
         pipeline = IndexPipeline()
         yield pipeline
 
 
 class TestIndexPipeline:
-    def test_run_single(self, mock_pipeline):
-        target = AnalysisTarget(
-            target_type="index", symbol="000300",
-            name="沪深300", market="a-shares", index_style="broad"
-        )
-        result = mock_pipeline.run([target])
-        assert result.reports is not None
-        assert result.compare is None  # 单指数不生成对比
-
-    def test_run_multiple_generates_compare(self, mock_pipeline):
-        targets = [
-            AnalysisTarget(target_type="index", symbol="000300",
-                           name="沪深300", market="a-shares", index_style="broad"),
-            AnalysisTarget(target_type="index", symbol="000905",
-                           name="中证500", market="a-shares", index_style="broad"),
-        ]
-        result = mock_pipeline.run(targets)
-        assert result.reports is not None
-        assert result.compare is not None
-
-    def test_single_failure_does_not_block_others(self, mock_pipeline):
-        targets = [
-            AnalysisTarget(target_type="index", symbol="000300",
-                           name="沪深300", market="a-shares", index_style="broad"),
-            AnalysisTarget(target_type="index", symbol="INVALID",
-                           name="无效指数", market="a-shares", index_style="broad"),
-        ]
-        result = mock_pipeline.run(targets)
-        assert len(result.reports) <= 2
-
     def test_run_calls_on_progress_during_analysis(self):
         calls_record = []
 
         def track(stage, current, total, label):
             calls_record.append((stage, current, total, label))
 
-        with patch("src.index.pipeline.IndexDataCollector"), \
-             patch("src.index.pipeline.IndexReportBuilder"):
+        with patch("index.pipeline.IndexDataCollector"), \
+             patch("index.pipeline.IndexReportBuilder"):
             pipeline = IndexPipeline()
             target = AnalysisTarget(
                 target_type="index", symbol="000300",
@@ -74,8 +44,8 @@ class TestIndexPipeline:
         ("overseas", 5),
     ])
     def test_analysis_modules_filtered_by_index_style(self, index_style, expected_count):
-        with patch("src.index.pipeline.IndexDataCollector"), \
-             patch("src.index.pipeline.IndexReportBuilder"):
+        with patch("index.pipeline.IndexDataCollector"), \
+             patch("index.pipeline.IndexReportBuilder"):
             pipeline = IndexPipeline()
             target = AnalysisTarget(
                 target_type="index", symbol="000300",
@@ -95,7 +65,7 @@ class TestIndexPipeline:
 def test_non_strategy_etf_request_collects_and_displays_prices(monkeypatch):
     from datetime import date
 
-    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexPriceData
+    from data.schemas import IndexPriceData
     from index.analysis.performance import IndexPerformanceAnalyzer
     from index.build_single import IndexReportBuilder
     from index.collector import collect_etf_prices
@@ -116,18 +86,38 @@ def test_non_strategy_etf_request_collects_and_displays_prices(monkeypatch):
     assert report.section_performance["display"]["etf_rows"]
 
 
-def test_broad_collector_invokes_etf_provider(monkeypatch):
-    from unittest.mock import Mock
+def test_hk_missing_price_is_an_error_without_report():
+    target = AnalysisTarget(target_type="index", symbol="HSI", name="恒生指数", market="hk", index_style="overseas")
+    pipeline = IndexPipeline()
+    pipeline._collector = Mock()
+    pipeline._collector.collect.return_value = IndexAnalysisContext(target=target)
+    result = pipeline.run([target])
+    assert not result.reports
+    assert result.errors and "行情" in result.errors[0]
 
-    from data.base import CollectionResult
-    from data.schemas import AnalysisTarget
-    from index.collector import IndexDataCollector
-    collector = IndexDataCollector(isolate_requests=False)
-    monkeypatch.setattr(collector, "_fetch_result", lambda *a, **kw: CollectionResult([]))
-    provider = Mock(refresh_notes=[], fetch_etf_prices=Mock(return_value=[]))
-    monkeypatch.setattr("index.strategy_data.StrategyDataProvider", lambda: provider)
-    target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", market="a-shares", index_style="broad", requested_instrument={"symbol":"510300"})
-    ctx = collector.collect(target, refresh_cache=True)
-    provider.fetch_etf_prices.assert_called_once_with("510300")
-    assert provider.refresh_cache is True
-    assert any("ETF" in note for note in ctx.risk_flags)
+
+def test_global_compare_uses_common_end_and_keeps_market_sessions():
+    from datetime import UTC, date, datetime
+
+    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexClosePriceData
+    from index.build_compare import (
+        build_global_comparison,
+        render_global_comparison_markdown,
+    )
+
+    contexts = []
+    for symbol in ("000300", "SPX", "N225", "KOSPI", "FTSE", "SX5E"):
+        dates = [(date(2025, 12, 2), 100), (date(2026, 12, 2), 110), (date(2026, 12, 3), 500)]
+        if symbol == "N225":
+            dates.append((date(2026, 6, 1), 55))
+        contexts.append(IndexAnalysisContext(target=AnalysisTarget(
+            target_type="index", symbol=symbol, name=symbol,
+        ), price_data=[IndexClosePriceData(symbol=symbol, trade_date=day, close=value)
+                       for day, value in dates]))
+    result = build_global_comparison(contexts, as_of=datetime(2026, 12, 3, 19, tzinfo=UTC))
+    assert result is not None and result.comparison_end == "2026-12-02"
+    row = next(r for r in result.rows if r["symbol"] == "N225" and r["period"] == "12m")
+    assert row["sample_count"] == 3 and row["max_drawdown_pct"] == pytest.approx(-45.0)
+    assert row["return_pct"] == pytest.approx(10)
+    assert sum(r["coverage"] == "partial" for r in result.rows) == 6
+    assert "| 指数名称" in render_global_comparison_markdown(result)

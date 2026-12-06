@@ -1,0 +1,18 @@
+{
+  "id": "nitori-twin-250-v1",
+  "name": "Nitori Twin 250 v1",
+  "candidate": "reconfirm",
+  "artifacts_sha256": {
+    "model-250-q0.10.json": "36898b335b1b3436a534298ddcf2f11c6f711e31ca6c6f4ae3bee3624d9399f1",
+    "model-250-q0.25.json": "6aa08cf957d624d6621d7df5aa11d113c3abc25d9a45d4e6b6204e1c12b77e08",
+    "research-lock.json": "5b7b6566257b205a2a43096222de7e409a2146257efa4404cd34667ff11d0f5f"
+  },
+  "research_inputs_and_evidence_sha256": {
+    "development-replay-script": "9314e05cc2392c5e9c5b2eeed6e5446718820c93a80d461e33aa93c974b16155",
+    "development-stock-results": "cd9c5a305c9a8811bd0b5006947087bab3dc93357ed35e0d3c97a4f7d285fcf1",
+    "holdout-2025-replay-script": "c4e490cfa65f9d592e13783ca74436d7747dbc59a53dda6c16408711db92ca1f",
+    "holdout-2025-stock-results": "88a915f8bc20932d394b3a7559f8eb5c61ad92d31c8a04b7286cf23ea26679f9",
+    "hs300-early-membership-database": "2ecc3602d164de7509150d2056bf370368334c8d55b5c8d4e2174dc9ed89957f",
+    "hs300-five-windows-database": "5b8c0e44bdb8811a700cb3c6e5968307cf7cd49c366de1376b5b5d53509db16f"
+  }
+}

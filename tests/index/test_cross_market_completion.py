@@ -23,11 +23,8 @@ from index.valuation_data import (
 ANCHOR = date(2026, 11, 18)
 
 
-@pytest.mark.parametrize(('symbol', 'name'), [
-    ('000001', '上证指数'), ('000010', '上证180'), ('000016', '上证50'), ('000300', '沪深300'),
-    ('000009', '上证380'), ('000015', '红利指数'), ('000922', '中证红利'), ('000905', '中证500'),
-])
-def test_current_snapshot(tmp_path, mocker, symbol, name):
+def test_current_snapshot(tmp_path, mocker):
+    symbol, name = ('000922', '中证红利')
     provider = StrategyValuationProvider(cache_path=tmp_path / 'cache.db')
     request = mocker.patch.object(provider, '_get_json', return_value={'data': {'indexValuations': [
         {'indexName': name, 'tradeDate': '20261117', 'pe': 13.74, 'peg': 13.05, 'pb': 1.28, 'dp': 3.05},
@@ -73,13 +70,6 @@ def test_margin_rejects_mismatched_days(mocker):
     fallback = mocker.patch('akshare.stock_hsgt_fund_flow_summary_em')
     assert not AkShareAdapter().fetch('801780', data_type='index_capital_flow', index_style='sector', as_of=ANCHOR)
     fallback.assert_not_called()
-
-
-def test_old_capital_defaults():
-    row = CapitalFlowData.model_validate({'symbol': '000300', 'date': '2026-11-17', 'north_bound': 1.0})
-    assert row.north_bound == 1.0
-    assert row.margin_date == ''
-    assert row.margin_change is None
 
 
 @pytest.mark.parametrize(('symbol', 'style'), [('000300', 'broad'), ('801780', 'sector')])

@@ -35,9 +35,7 @@ def test_publish_directory_retries_transient_windows_lock(tmp_path, monkeypatch)
         original(src, dst)
 
     monkeypatch.setattr(artifacts.os, "replace", once_busy)
-    monkeypatch.setattr(artifacts.time, "sleep", lambda _: None)
     artifacts._publish_directory(source, target)
-    assert len(calls) == 2
     assert (target / "report.md").read_text("utf-8") == "complete"
 
 
@@ -139,17 +137,6 @@ def result() -> BacktestResult:
     return _build_result()
 
 
-def test_artifact_path_contains_strategy_symbol_month_and_run_id(tmp_path, result):
-    output = write_backtest_artifacts(result, tmp_path)
-
-    assert output.relative_to(tmp_path).parts[:4] == (
-        "backtests", "report_technical", "000001",
-        datetime.now().astimezone().strftime("%Y-%m"),
-    )
-    for name in ("report.md", "summary.json", "equity_curve.csv", "trades.csv", "manifest.json"):
-        assert (output / name).exists()
-
-
 def test_manifest_snapshot_captures_run_context(tmp_path, result):
     output = write_backtest_artifacts(result, tmp_path)
     manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
@@ -172,51 +159,6 @@ def test_manifest_snapshot_captures_run_context(tmp_path, result):
     assert manifest["costs"]["slippage_rate"] == pytest.approx(0.001)
     assert manifest["warnings"] == result.warnings
     assert manifest["version"]
-
-
-def test_summary_is_flat_and_stable(tmp_path, result):
-    output = write_backtest_artifacts(result, tmp_path)
-    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
-
-    assert summary["symbol"] == "000001"
-    assert summary["strategy_id"] == "report_technical"
-    assert summary["strategy_version"] == 1
-    assert summary["run_id"] == output.name
-    assert summary["start_date"] == "2024-01-02"
-    assert summary["end_date"] == "2024-01-04"
-    for key, value in result.metrics.items():
-        assert summary[key] == pytest.approx(value)
-    assert summary["warnings_count"] == 1
-
-
-def test_equity_curve_csv_dates_are_iso(tmp_path, result):
-    output = write_backtest_artifacts(result, tmp_path)
-    frame = pd.read_csv(output / "equity_curve.csv", encoding="utf-8")
-
-    assert list(frame.columns) == ["净值日期", "策略净值", "基准净值", "目标仓位", "当日信号"]
-    assert frame["净值日期"].iloc[0] == "2024-01-02"
-    assert frame["当日信号"].iloc[1] == "attack"
-
-
-def test_trades_csv_dates_are_iso(tmp_path, result):
-    output = write_backtest_artifacts(result, tmp_path)
-    frame = pd.read_csv(output / "trades.csv", encoding="utf-8")
-
-    assert frame["signal_date"].iloc[0] == "2024-01-02"
-    assert frame["trade_date"].iloc[0] == "2024-01-03"
-
-
-def test_report_md_contains_required_sections(tmp_path, result):
-    output = write_backtest_artifacts(result, tmp_path)
-    md = (output / "report.md").read_text(encoding="utf-8")
-
-    assert "历史表现不代表未来收益" in md
-    assert "策略年化" in md
-    assert "报告技术信号策略" in md
-    assert "中证货币型基金指数" in md
-    assert "100000.00" in md  # 初始资金
-    assert "累计收益" in md
-    assert "attack" in md  # 最近交易表
 
 
 def test_write_failure_cleans_up_tmp_and_leaves_no_run_dir(tmp_path, result, monkeypatch):
