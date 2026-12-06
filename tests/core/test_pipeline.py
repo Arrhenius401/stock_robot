@@ -1,4 +1,6 @@
 from datetime import date
+from threading import Event, Thread
+from time import monotonic
 from unittest.mock import MagicMock
 
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from core.pipeline import Pipeline
 from core.registry import Registry
 from data.base import DataSource
+from data.collection_runtime import current_runtime
 from data.schemas import (
     AnalysisContext,
     AnalysisResult,
@@ -20,6 +23,142 @@ from data.schemas import (
 from llm.base import LLMBackend
 from tests.support import FetchResultMixin
 from utils.config import Config
+
+
+@pytest.mark.parametrize(("symbol", "market"), [("000338", "a-shares"), ("00700.HK", "hk"), ("AAPL", "us")])
+def test_profile_and_quote_overlap_independent_collection(symbol, market, monkeypatch):
+    """用事件依赖证明重叠执行，避免仅凭总时间或 Mock 次数判断。"""
+    profile_started, collect_started, quote_started, enrich_started = (Event() for _ in range(4))
+    pipeline = Pipeline(Registry(), llm_enabled=False)
+    pipeline._extra_analysis_enabled = True
+
+    def profile(*args, **kwargs):
+        profile_started.set()
+        assert collect_started.wait(2)
+        return {"status": "ok", "main_business": "样本"}
+
+    def collect(*args, **kwargs):
+        collect_started.set()
+        assert profile_started.wait(2)
+        return AnalysisContext(symbol=symbol, name="样本", market=market)
+
+    def quote(*args, **kwargs):
+        quote_started.set()
+        assert enrich_started.wait(2)
+        return {"status": "unavailable", "symbol": symbol}
+
+    def enrich(self, ctx, **kwargs):
+        enrich_started.set()
+        assert quote_started.wait(2)
+        return ctx
+
+    monkeypatch.setattr("data.business_profile.load_business_profile", profile)
+    monkeypatch.setattr(pipeline, "collect", collect)
+    monkeypatch.setattr("data.current_quote.collect_current_quote", quote)
+    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", enrich)
+    monkeypatch.setattr("data.enrichers.us_industry_enricher.UsIndustryEnricher.enrich", enrich)
+    monkeypatch.setattr("data.hk_cny.cny_context", lambda ctx: ctx)
+    _, _, ctx = pipeline.run(symbol, "样本", market=market)
+    assert ctx.business_profile["main_business"] == "样本"
+    assert ctx.current_quote["symbol"] == symbol
+
+
+def test_default_pipeline_does_not_wait_for_expired_background_request(monkeypatch):
+    release, returned = Event(), Event()
+    pipeline = Pipeline(Registry(), llm_enabled=False)
+    errors = []
+
+    def collect(*args, **kwargs):
+        runtime = current_runtime()
+        assert runtime is not None
+        return runtime.call_bounded(lambda: release.wait(3), monotonic() + .04)
+
+    def invoke():
+        try:
+            pipeline.collect("000338", "样本")
+        except TimeoutError:
+            errors.append("timeout")
+        finally:
+            returned.set()
+
+    monkeypatch.setattr(pipeline, "_collect", collect)
+    caller = Thread(target=invoke)
+    caller.start()
+    try:
+        assert returned.wait(1), "入口退出不能重新等待迟到请求"
+        assert errors == ["timeout"]
+    finally:
+        release.set()
+        caller.join(3)
+
+
+@pytest.mark.parametrize(("stable_main", "peer_ok", "expected"), [(True, False, 1), (False, True, 1), (False, False, 0)])
+def test_sentiment_overlap_waits_for_stable_main_data(stable_main, peer_ok, expected, monkeypatch, tmp_path):
+    import json
+
+    from data.schemas import DimensionSufficiency, SufficiencyLevel
+    from tests.analysis.test_sentiment_risk import context
+
+    model_started, peer_started, annual_started = Event(), Event(), Event()
+    overlapped = []
+    calls = []
+
+    class Model(LLMBackend):
+        @property
+        def model_name(self):
+            return "fixed"
+
+        def generate(self, prompt, **kwargs):
+            calls.append(1)
+            model_started.set()
+            assert (peer_started if stable_main else annual_started).wait(2)
+            items = json.loads(prompt.split("输入数据：\n", 1)[1])
+            return json.dumps([{"item_id": row["item_id"], "related": True, "assessable": True,
+                                    "tendency": "neutral", "severity": "minor", "evidence": row["title"]} for row in items])
+
+    reg = Registry()
+    reg.register_llm_backend(Model(), provider="openai")
+    cfg = Config(tmp_path)
+    cfg.set("analysis.extra_enabled", True)
+    pipeline = Pipeline(reg, cfg, llm_enabled=True)
+    source = context()
+    monkeypatch.setattr(pipeline, "collect", lambda *args, **kwargs: source)
+    monkeypatch.setattr(pipeline, "_generate_commentary", lambda *args, **kwargs: {})
+
+    def base(self, ctx):
+        if stable_main:
+            ctx.sufficiency.price = DimensionSufficiency(level=SufficiencyLevel.PARTIAL)
+        return ctx
+
+    def initial_industry(self, ctx):
+        ctx.sufficiency.industry = DimensionSufficiency(level=SufficiencyLevel.PARTIAL)
+        return ctx
+
+    def peers(self, ctx, **kwargs):
+        peer_started.set()
+        if stable_main:
+            overlapped.append(model_started.wait(2))
+        else:
+            assert not model_started.is_set(), "初步行业状态不能触发提前标注"
+        ctx.sufficiency.industry = DimensionSufficiency(
+            level=SufficiencyLevel.PARTIAL if peer_ok else SufficiencyLevel.INSUFFICIENT)
+        return ctx
+
+    def annual(self, ctx, **kwargs):
+        annual_started.set()
+        if peer_ok:
+            overlapped.append(model_started.wait(2))
+        return ctx
+
+    monkeypatch.setattr("data.enrichers.price_enricher.PriceEnricher.enrich", base)
+    monkeypatch.setattr("data.enrichers.industry_enricher.IndustryEnricher.enrich", initial_industry)
+    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", peers)
+    monkeypatch.setattr("data.financial_scoring_facts.FinancialScoringFactsService.enrich", annual)
+    _, _, result = pipeline.run(source.symbol, source.name)
+    assert len(calls) == expected
+    assert all(overlapped) and len(overlapped) == int(stable_main) + int(peer_ok)
+    assert result.enriched_sentiment is not None
+    assert result.enriched_sentiment.risk_score == (0 if expected else None)
 
 
 @pytest.fixture(autouse=True)
@@ -386,3 +525,30 @@ def test_migrated_capability_is_rejected_by_legacy_branch(tmp_path, monkeypatch)
     ctx = pipeline.collect("000001", "测试", data_types=["financial"])
     assert ctx.collection_records["financial"].error_kind == "contract_error"
     assert source.calls == []
+
+
+def test_us_statement_cache_preserves_origin_through_collection(tmp_path, mocker):
+    from data.akshare import AkShareAdapter
+    from tests.data.test_us_stock import _statement_frames
+
+    frames = _statement_frames()
+    for periods in frames.values():
+        for row in periods.values():
+            row["_meta"] = {"currency": "USD"}
+    source = mocker.patch("data.us_stock._load_statement", side_effect=lambda _, name: frames[name])
+    registry = Registry()
+    registry.register_data_source(AkShareAdapter())
+    pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
+    first = pipeline.collect("MSFT", "微软", market="us", data_types=["financial"])
+    original = first.collection_records["financial"]
+    pipeline._cache.invalidate("financial", "MSFT", "latest")
+    second = pipeline.collect("MSFT", "微软", market="us", data_types=["financial"])
+    cached = second.collection_records["financial"]
+    assert first.financial_data == second.financial_data
+    assert original.cache_status == "live"
+    assert cached.cache_status == "cache"
+    assert cached.collected_at == original.collected_at
+    assert {item["report"] for item in cached.sources} == set(frames)
+    assert all(item["cache_status"] == "cache" for item in cached.sources)
+    assert [item["collected_at"] for item in cached.sources] == [item["collected_at"] for item in original.sources]
+    assert source.call_count == 3

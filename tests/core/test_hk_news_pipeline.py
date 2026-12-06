@@ -190,13 +190,31 @@ def test_explicit_refresh_bypasses_open_breaker_but_never_retries(tmp_path, mock
     assert len(source.calls) == 1
 
 
-def test_hk_run_attaches_configured_llm_to_sentiment_enricher(tmp_path, mocker):
+def test_hk_run_uses_configured_llm_for_current_news(tmp_path, mocker):
+    import json
+
+    from llm.base import LLMBackend
+
     pipe, _ = pipeline(tmp_path, mocker, [news(snapshot())])
+    pipe._extra_analysis_enabled = True
     pipe._llm_enabled = True
-    attach = mocker.patch("data.enrichers.SentimentEnricher.set_llm")
+    llm = mocker.Mock(spec=LLMBackend)
+    llm.cache_identity.return_value = None
+
+    def annotate(prompt):
+        items = json.loads(prompt.split("输入数据：\n", 1)[1])
+        return json.dumps([{"item_id": row["item_id"], "related": True, "assessable": True,
+                            "tendency": "neutral", "severity": "minor", "evidence": row["title"]}
+                           for row in items])
+
+    llm.generate.side_effect = annotate
+    mocker.patch.object(pipe._registry, "get_llm_backend", return_value=llm)
     mocker.patch.object(pipe, "_generate_commentary", return_value={})
-    pipe.run("00700.HK", "腾讯控股", market="hk", dimension="sentiment")
-    attach.assert_called_once()
+    _, _, ctx = pipe.run("00700.HK", "腾讯控股", market="hk", dimension="sentiment")
+    assert llm.generate.call_count == 1
+    assert ctx.enriched_sentiment is not None
+    assert ctx.enriched_sentiment.evaluated_count == 1
+    assert ctx.enriched_sentiment.risk_score == 0
 
 
 def test_hk_commentary_preserves_unassessed_facts_without_fabricated_risk(tmp_path, mocker):

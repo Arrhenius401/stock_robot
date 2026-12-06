@@ -637,9 +637,21 @@ class AkShareAdapter(DataSource):
         if kwargs.get("market") == "hk":
             return self._fetch_hk_financial(symbol)
         if kwargs.get("market") == "us":
+            from data.analysis_cache import capture_cache_observations
             from data.us_stock import us_financials
 
-            return us_financials(symbol, refresh_cache=bool(kwargs.get("refresh_cache", False)))
+            with capture_cache_observations() as observations:
+                rows = us_financials(symbol, refresh_cache=bool(kwargs.get("refresh_cache", False)))
+            if observations:
+                collected_at = datetime.fromtimestamp(min(item["collected_at"] for item in observations), UTC)
+                for item in observations:
+                    item["collected_at"] = datetime.fromtimestamp(item["collected_at"], UTC).isoformat()
+                self._collection_diagnostics.record = DataCollectionRecord(
+                    source="东方财富美股F10", collected_at=collected_at,
+                    cache_status="cache" if any(item["cache_status"] == "cache" for item in observations) else "live",
+                    sources=observations,
+                )
+            return rows
         from data.a_financial_policy import (
             DEPENDENCIES,
             SNAPSHOT_FIELDS,

@@ -13,6 +13,7 @@ from core.registry import Registry
 from data.base import CollectionResult, DataSource
 from data.cache import CacheEntry, CacheManager
 from data.collection_policies import POLICIES, CollectionPolicy, policy_for
+from data.collection_runtime import cache_hit, source_request
 from data.collection_state import CACHE_STATE, record_consistent, with_result_state
 from data.hk_news import HK_TZ
 from data.schemas import (
@@ -268,6 +269,7 @@ class ResilientCollector:
                 ),
             )
         if latest and attempt is None and not refresh and self._fresh(latest):
+            cache_hit()
             record = latest.record.model_copy(update={"cache_status": "cache"})
             if latest.rows:
                 self.breaker.record_success(symbol, kind)
@@ -298,7 +300,8 @@ class ResilientCollector:
                         kwargs: dict[str, Any] = {"data_type": kind, "market": market}
                         if kind == "price":
                             kwargs.update(self._price_constraints(policy, complete, latest))
-                        result = source.fetch_result(symbol, **kwargs)
+                        with source_request("adapter:" + source.__class__.__name__):
+                            result = source.fetch_result(symbol, **kwargs)
                         if not isinstance(result, CollectionResult):
                             contract_error = True
                             failure = self._contract_failure(

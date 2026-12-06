@@ -1,6 +1,9 @@
+import hashlib
 import logging
 import time
 from abc import ABC, abstractmethod
+from typing import Any
+from urllib.parse import urlsplit
 
 from llm.transport import request_deadline
 
@@ -20,6 +23,18 @@ class LLMBackend(ABC):
     def generate(self, prompt: str, **kwargs) -> str:
         """生成回复"""
         ...
+
+    def cache_identity(self) -> dict[str, Any] | None:
+        """未声明完整配置的后端不使用持久标注缓存。"""
+        return None
+
+    def _cache_identity(self, protocol: str, endpoint: str, **parameters: Any) -> dict[str, Any] | None:
+        address = urlsplit(endpoint)
+        if (address.scheme not in {"http", "https"} or not address.netloc
+                or address.username or address.password or address.query or address.fragment):
+            return None
+        return {"protocol": protocol, "endpoint": hashlib.sha256(endpoint.encode()).hexdigest(), "model": self.model_name,
+                "parameters": parameters}
 
     def _call_with_retry(self, fn, retry_times: int = 2, base_delay: float = 1.0,
                          deadline: float | None = None):

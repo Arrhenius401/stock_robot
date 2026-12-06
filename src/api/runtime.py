@@ -7,6 +7,7 @@ from functools import partial
 from threading import Lock
 
 from api.bootstrap import AgentCore, build_agent_core
+from data.collection_runtime import CollectionRuntime
 from push.executor import PushExecutor
 from push.scheduler import PushScheduler
 from push.store import PushStore
@@ -56,10 +57,17 @@ class RuntimeManager:
             self._strict_core_factory = core_factory
         self._executor_factory = executor_factory
         self._scheduler_factory = scheduler_factory
+        self._collection_runtime: CollectionRuntime | None = None
         self._snapshot = self._build_snapshot(config)
         if self._snapshot.push_store is not None:
             self._snapshot.push_store.recover_interrupted()
         self._start_scheduler(self._snapshot)
+
+    def close(self) -> None:
+        """退出服务后关闭当前和热重载前的执行器；不打断旧快照的在途请求。"""
+        self._shutdown_scheduler(self.snapshot())
+        if self._collection_runtime is not None:
+            self._collection_runtime.close(wait=False)
 
     def snapshot(self) -> RuntimeSnapshot:
         """读取当前快照；调用方在锁外继续使用返回对象。"""
@@ -118,6 +126,15 @@ class RuntimeManager:
         """在锁外构建候选快照，避免阻塞正在读取快照的请求。"""
         snapshot_config = self._copy_config(config)
         core = (self._strict_core_factory if strict_llm else self._core_factory)(snapshot_config)
+        pipeline = getattr(core, "pipeline", None)
+        from core.pipeline import Pipeline
+
+        if isinstance(pipeline, Pipeline):
+            if self._collection_runtime is None:
+                self._collection_runtime = pipeline._runtime or CollectionRuntime()
+            elif pipeline._runtime is not self._collection_runtime:
+                pipeline.close()
+            pipeline._runtime = self._collection_runtime
         push_store = PushStore(snapshot_config.config_dir / "push.db")
         push_executor = self._executor_factory(core, push_store, snapshot_config)
         push_scheduler = self._scheduler_factory(push_executor, push_store, snapshot_config)

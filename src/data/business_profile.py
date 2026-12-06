@@ -5,10 +5,11 @@ import re
 from datetime import datetime
 from typing import Any
 
-import requests
 from bs4 import BeautifulSoup
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
+from data.collection_runtime import timed
 
 logger = logging.getLogger(__name__)
 TTL_SECONDS = 7 * 86400
@@ -66,7 +67,7 @@ def parse_f10_profile(rows: list[dict[str, Any]], symbol: str, market: str, sour
 def _fetch_f10_profile(symbol: str, market: str) -> dict[str, Any]:
     hk = market == "hk"
     identity = "SECUCODE" if hk else "SECURITY_CODE"
-    response = requests.get(F10_URL, params={
+    response = collection_get(F10_URL, params={
         "reportName": HK_PROFILE_REPORT if hk else US_PROFILE_REPORT,
         "columns": "ALL", "filter": f'({identity}="{symbol}")',
         "pageNumber": 1, "pageSize": 20, "client": "PC",
@@ -83,6 +84,7 @@ def _fetch_f10_profile(symbol: str, market: str) -> dict[str, Any]:
     return parse_f10_profile(rows, symbol, market, F10_URL)
 
 
+@timed("business_profile")
 def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-shares", *,
                           refresh: bool = False) -> dict[str, Any]:
     is_a = market == "a-shares"
@@ -111,7 +113,7 @@ def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-sha
                 logger.debug("主营资料缓存损坏，重新查询 %s", symbol)
     try:
         if is_a:
-            response = requests.get(source, timeout=8, headers={
+            response = collection_get(source, timeout=8, headers={
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/109.0.0.0 Safari/537.36"})
             response.raise_for_status()
             response.encoding = "gb2312"

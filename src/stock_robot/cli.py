@@ -112,6 +112,13 @@ def _create_cli_progress():
     )
 
 
+def _register_core_cleanup(core) -> None:
+    close = getattr(getattr(core, "pipeline", None), "close", None)
+    context = click.get_current_context(silent=True)
+    if context is not None and callable(close):
+        context.call_on_close(close)
+
+
 def _get_registry():
     """构建默认注册表"""
     from analysis.financial import FinancialAnalyzer
@@ -151,7 +158,13 @@ def _build_pipeline(llm_enabled=True):
     config = Config()
     reg = _get_registry()
     _register_llm(reg, config)
-    return Pipeline(registry=reg, config=config, llm_enabled=llm_enabled)
+    from data.collection_runtime import CollectionRuntime
+
+    pipeline = Pipeline(registry=reg, config=config, llm_enabled=llm_enabled, runtime=CollectionRuntime())
+    context = click.get_current_context(silent=True)
+    if context is not None:
+        context.call_on_close(pipeline.close)
+    return pipeline
 
 
 def _get_cache():
@@ -968,6 +981,7 @@ def run(host, port):
     with _create_cli_progress() as progress:
         task_id = progress.add_task("正在构建 Agent 核心", total=3)
         core = build_agent_core(config)
+        _register_core_cleanup(core)
         progress.update(task_id, completed=1, description="正在创建 Web 应用")
         app = create_app(
             core=core,
@@ -1003,6 +1017,7 @@ def chat(ask, verbose):
     config = Config()
     renderer = RichRenderer(console=console)
     core = build_agent_core(config)
+    _register_core_cleanup(core)
 
     memory = Memory()
     planner = Planner(llm=core.llm, registry=core.registry, memory=memory)
@@ -1450,6 +1465,7 @@ def subscribe_run(sub_id):
         return
     from api.bootstrap import build_agent_core
     core = build_agent_core(config)
+    _register_core_cleanup(core)
     executor = PushExecutor(core, store, config)
     try:
         run_id = store.queue_run(sub, "manual")
