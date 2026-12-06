@@ -9,6 +9,116 @@ from data.schemas import FinancialData
 from data.us_stock import us_financials, us_history, us_news, us_ttm, us_valuation
 
 
+def test_statement_cache_is_shared_between_analyses_but_refresh_bypasses_it(tmp_path, mocker):
+    from data.cache import CacheManager
+    from data.collection_runtime import CollectionRuntime
+    from data.us_stock import _statement
+
+    statement = {"2025-12-31": {"_meta": {"currency": "USD", "notice": "2026-01-15",
+                                          "accounting": "US GAAP"}, "004013999": 500.0}}
+    source = mocker.patch("data.us_stock._load_statement", return_value=statement)
+    cache = CacheManager(tmp_path / "cache.db")
+    with CollectionRuntime(interval=0) as runtime:
+        for refresh in (False, False, True):
+            with runtime.scope(cache=cache, refresh=refresh):
+                first = _statement("AAPL", "资产负债表")
+                assert first == statement
+                first["2025-12-31"]["004013999"] = 1
+                assert _statement("AAPL", "资产负债表") == statement
+        assert source.call_count == 2
+        with runtime.scope(cache=cache):
+            assert _statement("MSFT", "资产负债表") == statement
+        assert source.call_count == 3
+
+
+def test_failed_statement_refresh_never_returns_expired_data_as_live(tmp_path, mocker, monkeypatch):
+    from data.cache import CacheManager
+    from data.collection_runtime import CollectionRuntime
+    from data.us_stock import _statement
+
+    clock = [1000.0]
+    monkeypatch.setattr("time.time", lambda: clock[0])
+    source = mocker.patch("data.us_stock._load_statement", return_value={
+        "2025-12-31": {"_meta": {"currency": "USD"}, "004013999": 5.0}})
+    cache = CacheManager(tmp_path / "cache.db")
+    with CollectionRuntime(interval=0) as runtime:
+        with runtime.scope(cache=cache):
+            _statement("AAPL", "资产负债表")
+        clock[0] += 21600
+        source.side_effect = ConnectionError("source failed")
+        with runtime.scope(cache=cache), pytest.raises(ConnectionError):
+            _statement("AAPL", "资产负债表")
+        assert source.call_count == 2
+
+
+def test_explicit_financial_refresh_overrides_nonrefresh_scope(tmp_path, mocker):
+    from data.cache import CacheManager
+    from data.collection_runtime import CollectionRuntime
+
+    frames = _statement_frames()
+    for periods in frames.values():
+        for row in periods.values():
+            row["_meta"] = {"currency": "USD"}
+    source = mocker.patch("data.us_stock._load_statement", side_effect=lambda _, name: frames[name])
+    cache = CacheManager(tmp_path / "cache.db")
+    with CollectionRuntime(interval=0) as runtime, runtime.scope(cache=cache):
+        first = us_financials("MSFT")
+        assert source.call_count == 3
+        assert us_financials("MSFT", refresh_cache=True) == first
+        assert source.call_count == 6
+
+
+@pytest.mark.parametrize("old_period,clock_backwards", [
+    ("2026-06-30", False), ("2026-09-30", False), ("2026-09-30", True),
+])
+def test_concurrent_statement_refresh_preserves_newer_facts(tmp_path, mocker, monkeypatch, old_period, clock_backwards):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from data.cache import CacheManager
+    from data.collection_runtime import CollectionRuntime
+    from data.us_stock import _statement
+
+    started, release = Event(), Event()
+    calls = []
+    clock = [1000.0]
+    monkeypatch.setattr("time.time", lambda: clock[0])
+
+    def load(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(3)
+            period, value = old_period, 1.0
+        else:
+            period, value = "2026-09-30", 2.0
+        return {period: {"_meta": {"currency": "USD"}, "004013999": value}}
+
+    source = mocker.patch("data.us_stock._load_statement", side_effect=load)
+    cache = CacheManager(tmp_path / "cache.db")
+    with CollectionRuntime(interval=0) as runtime, ThreadPoolExecutor(max_workers=2) as pool:
+        def fetch(refresh):
+            with runtime.scope(cache=cache, refresh=refresh):
+                return _statement("AAPL", "资产负债表")
+
+        slow = pool.submit(fetch, True)
+        try:
+            assert started.wait(3)
+            if clock_backwards:
+                clock[0] -= 1
+            newest = pool.submit(fetch, True).result(timeout=3)
+        finally:
+            release.set()
+        if old_period < "2026-09-30":
+            with pytest.raises(ValueError, match="报表期早于"):
+                slow.result(timeout=3)
+        else:
+            slow.result(timeout=3)
+        assert fetch(False) == newest
+        assert set(newest) == {"2026-09-30"}
+        assert source.call_count == 2
+
+
 def _price_frame(start: date, days: int = 60) -> pd.DataFrame:
     rows = []
     for index in range(days):

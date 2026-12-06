@@ -92,6 +92,75 @@ def test_default_pipeline_does_not_wait_for_expired_background_request(monkeypat
         caller.join(3)
 
 
+@pytest.mark.parametrize(("stable_main", "peer_ok", "expected"), [(True, False, 1), (False, True, 1), (False, False, 0)])
+def test_sentiment_overlap_waits_for_stable_main_data(stable_main, peer_ok, expected, monkeypatch, tmp_path):
+    import json
+
+    from data.schemas import DimensionSufficiency, SufficiencyLevel
+    from tests.analysis.test_sentiment_risk import context
+
+    model_started, peer_started, annual_started = Event(), Event(), Event()
+    overlapped = []
+    calls = []
+
+    class Model(LLMBackend):
+        @property
+        def model_name(self):
+            return "fixed"
+
+        def generate(self, prompt, **kwargs):
+            calls.append(1)
+            model_started.set()
+            assert (peer_started if stable_main else annual_started).wait(2)
+            items = json.loads(prompt.split("输入数据：\n", 1)[1])
+            return json.dumps([{"item_id": row["item_id"], "related": True, "assessable": True,
+                                    "tendency": "neutral", "severity": "minor", "evidence": row["title"]} for row in items])
+
+    reg = Registry()
+    reg.register_llm_backend(Model(), provider="openai")
+    cfg = Config(tmp_path)
+    cfg.set("analysis.extra_enabled", True)
+    pipeline = Pipeline(reg, cfg, llm_enabled=True)
+    source = context()
+    monkeypatch.setattr(pipeline, "collect", lambda *args, **kwargs: source)
+    monkeypatch.setattr(pipeline, "_generate_commentary", lambda *args, **kwargs: {})
+
+    def base(self, ctx):
+        if stable_main:
+            ctx.sufficiency.price = DimensionSufficiency(level=SufficiencyLevel.PARTIAL)
+        return ctx
+
+    def initial_industry(self, ctx):
+        ctx.sufficiency.industry = DimensionSufficiency(level=SufficiencyLevel.PARTIAL)
+        return ctx
+
+    def peers(self, ctx, **kwargs):
+        peer_started.set()
+        if stable_main:
+            overlapped.append(model_started.wait(2))
+        else:
+            assert not model_started.is_set(), "初步行业状态不能触发提前标注"
+        ctx.sufficiency.industry = DimensionSufficiency(
+            level=SufficiencyLevel.PARTIAL if peer_ok else SufficiencyLevel.INSUFFICIENT)
+        return ctx
+
+    def annual(self, ctx, **kwargs):
+        annual_started.set()
+        if peer_ok:
+            overlapped.append(model_started.wait(2))
+        return ctx
+
+    monkeypatch.setattr("data.enrichers.price_enricher.PriceEnricher.enrich", base)
+    monkeypatch.setattr("data.enrichers.industry_enricher.IndustryEnricher.enrich", initial_industry)
+    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", peers)
+    monkeypatch.setattr("data.financial_scoring_facts.FinancialScoringFactsService.enrich", annual)
+    _, _, result = pipeline.run(source.symbol, source.name)
+    assert len(calls) == expected
+    assert all(overlapped) and len(overlapped) == int(stable_main) + int(peer_ok)
+    assert result.enriched_sentiment is not None
+    assert result.enriched_sentiment.risk_score == (0 if expected else None)
+
+
 @pytest.fixture(autouse=True)
 def isolate_default_pipeline_state(tmp_path, monkeypatch):
     """默认构造也隔离真实运行缓存，避免失败等待状态串入其他用例。"""
@@ -456,3 +525,30 @@ def test_migrated_capability_is_rejected_by_legacy_branch(tmp_path, monkeypatch)
     ctx = pipeline.collect("000001", "测试", data_types=["financial"])
     assert ctx.collection_records["financial"].error_kind == "contract_error"
     assert source.calls == []
+
+
+def test_us_statement_cache_preserves_origin_through_collection(tmp_path, mocker):
+    from data.akshare import AkShareAdapter
+    from tests.data.test_us_stock import _statement_frames
+
+    frames = _statement_frames()
+    for periods in frames.values():
+        for row in periods.values():
+            row["_meta"] = {"currency": "USD"}
+    source = mocker.patch("data.us_stock._load_statement", side_effect=lambda _, name: frames[name])
+    registry = Registry()
+    registry.register_data_source(AkShareAdapter())
+    pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
+    first = pipeline.collect("MSFT", "微软", market="us", data_types=["financial"])
+    original = first.collection_records["financial"]
+    pipeline._cache.invalidate("financial", "MSFT", "latest")
+    second = pipeline.collect("MSFT", "微软", market="us", data_types=["financial"])
+    cached = second.collection_records["financial"]
+    assert first.financial_data == second.financial_data
+    assert original.cache_status == "live"
+    assert cached.cache_status == "cache"
+    assert cached.collected_at == original.collected_at
+    assert {item["report"] for item in cached.sources} == set(frames)
+    assert all(item["cache_status"] == "cache" for item in cached.sources)
+    assert [item["collected_at"] for item in cached.sources] == [item["collected_at"] for item in original.sources]
+    assert source.call_count == 3

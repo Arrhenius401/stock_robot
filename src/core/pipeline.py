@@ -25,6 +25,7 @@ from data.collection_runtime import (
     timed,
 )
 from data.collection_state import make_record, record_consistent, with_result_state
+from data.enrichers.sentiment_enricher import SentimentTask
 from data.hk_news import HK_TZ
 from data.schemas import (
     AnalysisContext,
@@ -155,9 +156,9 @@ class Pipeline:
                 on_progress: ProgressCallback = None) -> AnalysisContext:
         if current_runtime() is None:
             if self._runtime is not None:
-                with self._runtime.scope():
+                with self._runtime.scope(cache=self._cache, refresh=refresh_cache):
                     return self.collect(symbol, name, market, refresh_cache, data_types, on_progress)
-            with CollectionRuntime() as runtime, runtime.scope():
+            with CollectionRuntime() as runtime, runtime.scope(cache=self._cache, refresh=refresh_cache):
                 return self.collect(symbol, name, market, refresh_cache, data_types, on_progress)
         with stage("collect"):
             return self._collect(symbol, name, market, refresh_cache, data_types, on_progress)
@@ -321,6 +322,11 @@ class Pipeline:
                                     "error_message": diagnostic.error_message,
                                     "sources": diagnostic.sources,
                                 })
+                                if diagnostic.collected_at is not None and diagnostic.cache_status in {"live", "cache"}:
+                                    record = record.model_copy(update={
+                                        "collected_at": diagnostic.collected_at,
+                                        "cache_status": diagnostic.cache_status,
+                                    })
                             used_stale = False
                             if data_type == "valuation" and market == "hk":
                                 merged_result, used_stale = self._merge_hk_valuation(
@@ -500,14 +506,14 @@ class Pipeline:
             on_progress: ProgressCallback = None
             ) -> tuple[list[AnalysisResult], dict[str, str], AnalysisContext]:
         if self._runtime is not None:
-            with self._runtime.scope():
-                return self._run(symbol, name, market, dimension, refresh_cache, on_progress)
-        with CollectionRuntime() as runtime, runtime.scope():
-            return self._run(symbol, name, market, dimension, refresh_cache, on_progress)
+            with self._runtime.scope(cache=self._cache, refresh=refresh_cache), SentimentTask() as sentiment_task:
+                return self._run(symbol, name, market, dimension, refresh_cache, on_progress, sentiment_task)
+        with CollectionRuntime() as runtime, runtime.scope(cache=self._cache, refresh=refresh_cache), SentimentTask() as sentiment_task:
+            return self._run(symbol, name, market, dimension, refresh_cache, on_progress, sentiment_task)
 
     def _run(self, symbol: str, name: str, market: str = "a-shares",
             dimension: str | None = None, refresh_cache: bool = False,
-            on_progress: ProgressCallback = None
+            on_progress: ProgressCallback = None, sentiment_task: SentimentTask | None = None
             ) -> tuple[list[AnalysisResult], dict[str, str], AnalysisContext]:
         data_types = None
         analysis_modules = self._registry.get_analysis_modules()
@@ -553,6 +559,29 @@ class Pipeline:
         # 主要维度完成确定性充实后再决定是否允许舆情模型调用。
         with stage("enrich"):
             ctx = enricher.enrich(ctx)
+        sentiment_enricher = SentimentEnricher(cache=self._cache, refresh=refresh_cache)
+
+        def start_sentiment_if_ready(*, industry_ready=False):
+            if not self._extra_analysis_enabled or market == "us":
+                return
+            if sentiment_task is not None and sentiment_task.future is not None:
+                return
+            # 初步行业状态还会被同行核验重置，不能据此提前花费模型调用。
+            stable = ("price", "financial", "valuation", "industry") if industry_ready else ("price", "financial", "valuation")
+            has_main_data = any(
+                getattr(ctx.sufficiency, key).level != SufficiencyLevel.INSUFFICIENT for key in stable
+            )
+            if self._llm_enabled and (has_main_data or dimension == "sentiment"):
+                provider = self._config.get("llm.provider", "openai")
+                llm = self._registry.get_llm_backend(provider)
+                sentiment_enricher.set_llm(llm)
+                from data.sentiment_rules import assessment_inputs, collection_failure
+
+                if (llm is not None and sentiment_task is not None
+                        and not collection_failure(ctx) and assessment_inputs(ctx)):
+                    sentiment_task.start(sentiment_enricher, ctx)
+
+        start_sentiment_if_ready()
         from data.peer_comparison import PeerComparisonService
 
         if on_progress and ctx.industry_data is not None and getattr(ctx.industry_data, "comparison_ready", False):
@@ -575,6 +604,7 @@ class Pipeline:
                     level=SufficiencyLevel.INSUFFICIENT, reason="同行比较数据获取失败",
                     sample_count=0, score_weight=0.0,
                 )
+        start_sentiment_if_ready(industry_ready=True)
         if self._extra_analysis_enabled and dimension in (None, "financial"):
             from data.financial_scoring_facts import FinancialScoringFactsService
 
@@ -600,19 +630,11 @@ class Pipeline:
                     )
                 except ProviderRequestError as error:
                     logger.warning("金融专项数据获取失败 %s: %s", symbol, type(error).__name__)
-        sentiment_enricher = SentimentEnricher()
-        has_main_data = any(
-            getattr(ctx.sufficiency, key).level != SufficiencyLevel.INSUFFICIENT
-            for key in ("price", "financial", "valuation", "industry")
-        )
-        if self._llm_enabled and (has_main_data or dimension == "sentiment"):
-            provider = self._config.get("llm.provider", "openai")
-            sentiment_enricher.set_llm(self._registry.get_llm_backend(provider))
-        sentiment_stage = ContextEnricher()
-        sentiment_stage.register(sentiment_enricher)
         if self._extra_analysis_enabled and market != "us":
             with stage("sentiment"):
-                ctx = sentiment_stage.enrich(ctx)
+                assessment = (sentiment_task.result(sentiment_enricher, ctx) if sentiment_task is not None
+                              else sentiment_enricher.assess(ctx))
+                ctx = sentiment_enricher.apply(ctx, assessment)
 
         # 加载按真实市场分类匹配的计分配置
         from analysis.stock_model import load_stock_scoring_config

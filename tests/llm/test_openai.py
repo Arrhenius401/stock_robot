@@ -3,6 +3,23 @@ from unittest.mock import MagicMock
 from llm.openai import OpenAIAdapter
 
 
+def test_cache_identity_covers_output_config_without_credentials():
+    from llm.claude import ClaudeAdapter
+
+    first = OpenAIAdapter(api_key="unused-secret", base_url="https://example.com/v1", temperature=.1)
+    changed = OpenAIAdapter(api_key="unused-secret", base_url="https://example.com/v1", temperature=.2)
+    claude = ClaudeAdapter(api_key="unused-secret", base_url="https://example.com/v1")
+    try:
+        assert first.cache_identity() != changed.cache_identity()
+        assert first.cache_identity() != claude.cache_identity()
+        assert "unused-secret" not in str(first.cache_identity())
+        assert first._cache_identity("openai", "https://user:password@example.com/v1") is None
+        assert first._cache_identity("openai", "https://example.com/v1?key=secret") is None
+    finally:
+        for model in (first, changed, claude):
+            model._client.close()
+
+
 class TestOpenAIAdapter:
     def test_generate_with_error_returns_data_only_message(self, mocker):
         mocker.patch("llm.base.time.sleep")

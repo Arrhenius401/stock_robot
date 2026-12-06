@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 
 import requests
 
+from data.cache import CacheManager
+
 logger = logging.getLogger(__name__)
 API_VERSION = 1
 T = TypeVar("T")
@@ -93,6 +95,8 @@ class SourceRequests:
 @dataclass
 class _Scope:
     runtime: CollectionRuntime
+    cache: CacheManager | None = None
+    refresh: bool = False
     lock: Any = field(default_factory=Lock)
     memo: dict[Any, Future] = field(default_factory=dict)
     timings: dict[str, float] = field(default_factory=dict)
@@ -107,6 +111,20 @@ _deadline: ContextVar[float | None] = ContextVar("collection_deadline", default=
 def current_runtime() -> CollectionRuntime | None:
     scope = _scope.get()
     return scope.runtime if scope is not None else None
+
+
+def current_cache() -> CacheManager | None:
+    scope = _scope.get()
+    return scope.cache if scope is not None else None
+
+
+def refresh_requested() -> bool:
+    scope = _scope.get()
+    return scope.refresh if scope is not None else False
+
+
+def check_deadline() -> None:
+    _remaining(_deadline.get())
 
 
 def memoized(key: Any, loader: Callable[[], T]) -> T:
@@ -221,8 +239,8 @@ class CollectionRuntime:
             return self._sources.setdefault(name, SourceRequests(self.interval, self.max_workers))
 
     @contextmanager
-    def scope(self):
-        scope = _Scope(self)
+    def scope(self, *, cache: CacheManager | None = None, refresh: bool = False):
+        scope = _Scope(self, cache=cache, refresh=refresh)
         token = _scope.set(scope)
         try:
             with stage("total"):

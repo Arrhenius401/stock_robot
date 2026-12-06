@@ -29,6 +29,9 @@ class BatchLLM:
         self.inputs = []
         self.change = change
 
+    def cache_identity(self):
+        return {"protocol": "fixed", "endpoint": "local", "model": "batch-v1", "parameters": {}}
+
     def generate(self, prompt):
         self.calls += 1
         self.inputs = json.loads(prompt.split("输入数据：\n", 1)[1])
@@ -53,6 +56,89 @@ def context(market="a-shares", count=1):
         ctx.raw_sentiment = RawSentimentData(symbol=ctx.symbol, fetch_date=NOW.date(), items=items)
         ctx.news_data = NewsData(symbol=ctx.symbol, date=NOW.date(), headlines=[x.title for x in items])
     return ctx
+
+
+def test_annotation_cache_revalidates_inputs_and_recomputes_window(tmp_path):
+    from data.cache import CacheManager
+
+    llm = BatchLLM()
+    cache = CacheManager(tmp_path / "cache.db")
+    enricher = SentimentEnricher(llm, cache=cache)
+    first = enricher.enrich(context())
+    again = context()
+    again.collected_at += timedelta(days=1)
+    assessment = enricher.assess(again)
+    assert again.enriched_sentiment is None
+    again = enricher.apply(again, assessment)
+    assert again.enriched_sentiment is not None and first.enriched_sentiment is not None
+    assert llm.calls == 1
+    assert again.enriched_sentiment.risk_score == first.enriched_sentiment.risk_score
+    assert again.enriched_sentiment.window_end == NOW.date() + timedelta(days=1)
+    changed = context()
+    assert changed.raw_sentiment is not None
+    changed.raw_sentiment.items[0].content = "修订后的原文摘要"
+    enricher.enrich(changed)
+    assert llm.calls == 2
+    SentimentEnricher(llm, cache=cache, refresh=True).enrich(context())
+    assert llm.calls == 3
+
+
+@pytest.mark.parametrize("blocked", ["collection", "model", "extra", "stale"])
+def test_cached_annotations_cannot_bypass_current_gates(tmp_path, blocked):
+    from data.cache import CacheManager
+
+    cache = CacheManager(tmp_path / "cache.db")
+    llm = BatchLLM()
+    SentimentEnricher(llm, cache=cache).enrich(context())
+    current = context()
+    if blocked == "collection":
+        current.collection_records["news"] = DataCollectionRecord(error_kind="failed")
+    elif blocked == "stale":
+        assert current.raw_sentiment is not None
+        current.raw_sentiment._from_stale_cache = True
+    elif blocked == "extra":
+        current.extra_analysis_enabled = False
+    result = SentimentEnricher(None if blocked == "model" else llm, cache=cache).enrich(current)
+    assert llm.calls == 1
+    assert result.enriched_sentiment is not None
+    assert result.enriched_sentiment.risk_score is None
+
+
+def test_invalid_annotations_are_not_cached_but_valid_unassessable_are(tmp_path):
+    from data.cache import CacheManager
+
+    cache = CacheManager(tmp_path / "cache.db")
+    llm = BatchLLM(lambda _: "bad json")
+    enricher = SentimentEnricher(llm, cache=cache)
+    for _ in range(2):
+        failed = enricher.enrich(context()).enriched_sentiment
+        assert failed is not None and failed.assessment_status == "failed"
+    assert llm.calls == 2
+    llm.change = lambda rows: [{**row, "assessable": False, "tendency": None, "severity": None,
+                               "evidence": ""} for row in rows]
+    for _ in range(2):
+        result = enricher.enrich(context()).enriched_sentiment
+        assert result is not None and result.risk_score is None and result.assessment_status == "unavailable"
+    assert llm.calls == 3
+
+
+def test_corrupted_cached_response_is_a_miss(tmp_path):
+    import sqlite3
+
+    from data.cache import CacheManager
+
+    path = tmp_path / "cache.db"
+    llm = BatchLLM()
+    enricher = SentimentEnricher(llm, cache=CacheManager(path))
+    enricher.enrich(context())
+    with sqlite3.connect(path) as connection:
+        key, raw = connection.execute("SELECT date_key,value FROM cache WHERE data_type='sentiment_annotations'").fetchone()
+        payload = json.loads(raw)
+        payload["value"] = None
+        connection.execute("UPDATE cache SET value=? WHERE date_key=?", (json.dumps(payload), key))
+    result = enricher.enrich(context()).enriched_sentiment
+    assert result is not None and result.assessment_status == "complete"
+    assert llm.calls == 2
 
 
 @pytest.mark.parametrize(("market", "tendency", "severity", "risk"), [
