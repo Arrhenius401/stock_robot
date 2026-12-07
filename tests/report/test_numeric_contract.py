@@ -49,8 +49,14 @@ DISPLAY_CASES = [
     ("roe", math.nan, "数据异常"),
 ]
 
+DATED_MARGIN_CASES = [
+    ("margin_balance", 1234.56, "1,234.56 亿"),
+    ("margin_change", -12.3, "-12.30 亿"),
+    ("margin_change", 0, "0.00 亿"),
+]
 
-@pytest.mark.parametrize("key,value,expected", DISPLAY_CASES)
+
+@pytest.mark.parametrize("key,value,expected", DISPLAY_CASES + DATED_MARGIN_CASES)
 def test_display_contract(key, value, expected):
     assert format_metric_value(key, value) == expected
 
