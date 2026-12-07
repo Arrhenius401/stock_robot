@@ -38,71 +38,38 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
   if (options.initialSymbol) { state.view = 'detail'; state.symbol = options.initialSymbol; }
   sessions.set(pool.id, state);
   const content = node('section', 'panel radar-stock-empty stock-management');
-  const taskBox = node('div', 'stock-task');
-  const taskUI = options.taskUI;
-  taskBox.hidden = !!taskUI;
+  const { taskUI } = options;
   const body = node('div', 'stock-body');
   const notice = node('p', 'radar-note stock-notice'); notice.setAttribute('role', 'status'); notice.hidden = true;
-  let disposed = false, timer = null, serial = 0, pollGeneration = 0, taskBusy = false, observer = null;
+  let disposed = false, serial = 0, observer = null;
   const current = () => !disposed && root.contains(content) && (scrollHost === root || scrollHost.classList.contains('active')) && (!options.isCurrent || options.isCurrent());
-  function dispose() { disposed = true; pollGeneration++; if (timer !== null) window.clearTimeout(timer); timer = null; observer?.disconnect(); window.removeEventListener?.('hashchange', onHash); }
+  function dispose() { disposed = true; observer?.disconnect(); window.removeEventListener?.('hashchange', onHash); }
   function onHash() { if (!current()) dispose(); }
   activeDispose = dispose;
   window.addEventListener('hashchange', onHash);
   const head = append(node('div', 'radar-pool-content-head'), button('返回筛选结果', () => renderRadarStockPool(root, header, pool, payload, { ...options, legacy: false })), node('h2', '', pool.name), button('候选与成员管理', () => { state.view = 'candidates'; state.symbol = null; show(); }, 'stock-manage'));
-  const prepare = button('准备候选', () => startTask('/discover', { pool_id: pool.id }), 'stock-prepare');
-  append(content, head, taskBox, notice, body);
+  const prepare = button('准备候选', () => startTask('discover_candidates'), 'stock-prepare');
+  append(content, head, notice, body);
   root.replaceChildren(header, content);
   if (typeof MutationObserver !== 'undefined') { observer = new MutationObserver(() => { if (!current()) dispose(); }); observer.observe(root, { childList: true }); }
   const refresh = header.querySelector('.radar-refresh');
-  if (taskUI) { const finance = button('财务复核', () => taskUI.confirmFinancial(pool).catch(messageError), 'stock-financial-review'); const controls = header.querySelector('.radar-update-actions'); if (controls) controls.prepend(finance); else header.append(finance); }
-  function messageError(error) { message('任务未能启动：' + error.message); }
-  if (refresh) refresh.onclick = () => startTask('/' + encodeURIComponent(pool.id) + '/update', {});
+  const finance = button('财务复核', () => taskUI.confirmFinancial(pool).catch(messageError), 'stock-financial-review');
+  const controls = header.querySelector('.radar-update-actions');
+  if (controls) controls.prepend(finance); else header.append(finance);
+  function messageError(error) { if (current()) message('任务未能启动：' + error.message); }
+  if (refresh) {
+    refresh.disabled = !(payload.items || []).some(item => ['active', 'effective', 'suspended'].includes(item.status));
+    refresh.onclick = () => startTask('refresh_members');
+  }
   function message(text) { notice.textContent = text; notice.hidden = !text; }
   function errorBox(error, retry) {
     const box = append(node('div', 'radar-note stock-error'), node('p', '', '读取失败：' + error.message), button('重试', retry, 'stock-retry'));
     body.replaceChildren(box);
   }
-  function busyButtons(value) { taskBusy = value; prepare.disabled = value; if (refresh) refresh.disabled = value || !(payload.items || []).some(item => ['active', 'effective', 'suspended'].includes(item.status)); }
-  function drawTask(task) {
-    taskBox.replaceChildren();
-    const run = task?.task || task?.run || task;
-    if (!run) { busyButtons(false); return false; }
-    const wasBusy = taskBusy;
-    const running = ['queued', 'running'].includes(run.status);
-    busyButtons(running);
-    const box = append(node('div', 'radar-note'), node('p', '', '资料任务 · ' + label(run.status) + ((run.phase || run.stage) ? ' · ' + label(run.phase || run.stage) : '')), node('p', 'radar-meta', running ? '任务在后台继续，切换页面不会取消。' : '资料发现完成不代表通过资格核验。'));
-    if (run.error || run.error_summary) append(box, node('p', '', run.error || run.error_summary));
-    const sources = node('div', 'stock-task-sources');
-    (run.results || []).forEach(item => append(sources, node('p', 'stock-check', item.scope + ' · ' + label(item.status) + ' · ' + (typeof item.summary === 'string' ? item.summary : JSON.stringify(item.summary || {})))));
-    append(box, fold('逐源结果与任务详情', append(sources, raw(run))));
-    append(taskBox, box);
-    if (wasBusy && !running && state.view === 'candidates') show();
-    return running;
-  }
-  async function poll(runId = null) {
-    const generation = ++pollGeneration;
-    if (timer !== null) window.clearTimeout(timer);
-    timer = null;
-    try {
-      const task = await request(API + (runId ? '/updates/' + encodeURIComponent(runId) : '/updates/latest?pool_id=' + encodeURIComponent(pool.id)));
-      if (!current() || generation !== pollGeneration) return;
-      const run = task?.task || task?.run || task;
-      if (drawTask(task)) timer = window.setTimeout(() => { timer = null; if (current()) poll(run?.run_id); else dispose(); }, 2000);
-    } catch (error) {
-      if (!current() || generation !== pollGeneration) return;
-      taskBox.replaceChildren(append(node('div', 'radar-note'), node('p', '', '任务状态读取失败：' + error.message), button('重新读取任务', () => poll(runId))));
-      busyButtons(false);
-    }
-  }
-  async function startTask(path, data) {
+  async function startTask(kind) {
     if (!current()) return;
-    if (taskUI) { try { await taskUI.start(pool, path === '/discover' ? 'discover_candidates' : 'refresh_members'); } catch (error) { messageError(error); } return; }
-    if (taskBusy) return;
-    busyButtons(true); message('');
-    pollGeneration++; if (timer !== null) window.clearTimeout(timer); timer = null;
-    try { const task = await request(API + path, post(data)); if (!current()) return; drawTask(task); await poll((task?.task || task?.run || task)?.run_id); }
-    catch (error) { if (!current()) return; busyButtons(false); message('任务未能启动：' + error.message); }
+    try { await taskUI.start(pool, kind); }
+    catch (error) { messageError(error); }
   }
   function nav() {
     return append(node('div', 'stock-toolbar'), button('返回成员', () => { state.view = 'members'; state.symbol = null; show(); }), button('初筛范围', () => { state.view = 'candidates'; state.symbol = null; show(); }), button('关注草案', () => { state.view = 'drafts'; state.historyPage = 1; show(); }), button('成员变更历史', () => { state.view = 'events'; state.historyPage = 1; show(); }));
@@ -343,6 +310,6 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
   }
   function show() { if (!current()) return; const token = ++serial; if (state.view === 'members') showMembers(); else if (state.view === 'candidates') showCandidates(token); else if (state.view === 'detail') showDetail(token); else showHistory(token); }
   show();
-  if (taskUI) { busyButtons(false); taskUI.select(pool); } else poll();
+  taskUI.select(pool);
   return dispose;
 }
