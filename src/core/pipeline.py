@@ -705,7 +705,12 @@ class Pipeline:
         commentary = {}
         from analysis.stock_model import A_SHARE_WEIGHTS
         from report.quality import build_data_quality, has_analysis_data
-        from report.scoring import compute_score_summary, participation_score
+        from report.scoring import (
+            DIM_LABELS,
+            SUFFICIENCY_LABEL,
+            compute_score_summary,
+            participation_score,
+        )
 
         if (not self._extra_analysis_enabled or (context is not None and not context.extra_analysis_enabled)
                 or not self._llm_enabled or not has_analysis_data(results, context)):
@@ -741,19 +746,12 @@ class Pipeline:
                 return {}
 
         # 准备维度得分数据
-        dim_labels = {
-            "financial": "财务健康", "technical": "技术趋势",
-            "valuation": "估值合理", "industry": "行业对比",
-            "sentiment": "舆情风险",
-        }
-        sufficiency_label = {"ok": "充足", "partial": "部分可用", "unavailable": "数据不足"}
-
         scores = []
         covered = []
         missing = []
         all_risk_flags = []
 
-        for dim, label in dim_labels.items():
+        for dim, label in DIM_LABELS.items():
             r = None
             for result in results:
                 if result.dimension == dim:
@@ -768,7 +766,7 @@ class Pipeline:
                 "label": label,
                 "score": r.score if available and r and scored else None,
                 "direction": "risk" if dim == "sentiment" else "higher_better",
-                "sufficiency": sufficiency_label.get(r.status, r.status) if r else "数据不足",
+                "sufficiency": SUFFICIENCY_LABEL.get(r.status, r.status) if r else SUFFICIENCY_LABEL["unavailable"],
                 "score_detail": r.score_detail if r else "",
                 "summary": r.summary if r else "",
                 "available": available,
