@@ -1116,16 +1116,14 @@ def _handle_slash_command(text, memory, renderer):
         console.print("""
 [bold]可用快捷指令:[/bold]
   /help     - 显示此帮助
-  /tools    - 列出可用工具
   /plan     - 显示最近一次执行计划
   /clear    - 清空当前会话上下文
-  /verbose  - 切换详细输出模式
   /exit     - 退出对话模式
         """.strip())
         return True
 
-    if cmd == "/tools":
-        console.print("[dim]工具列表功能需要在上下文中访问 registry，暂时不可用[/dim]")
+    if cmd in {"/tools", "/verbose"}:
+        console.print("[dim]该快捷指令已移除，输入 /help 查看可用指令[/dim]")
         return True
 
     if cmd == "/plan":
@@ -1139,10 +1137,6 @@ def _handle_slash_command(text, memory, renderer):
     if cmd == "/clear":
         memory.clear_session()
         console.print("[dim]会话上下文已清空[/dim]")
-        return True
-
-    if cmd == "/verbose":
-        console.print("[dim]详细模式已切换[/dim]")
         return True
 
     return False
