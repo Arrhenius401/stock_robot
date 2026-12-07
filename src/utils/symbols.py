@@ -171,7 +171,6 @@ def resolve_name(symbol: str) -> str:
 
 def validate_index_symbol(symbol: str) -> bool:
     """校验指数代码格式"""
-    import re
     # 支持 sh000001 / sz399001 / 000001 / HSI / SPX 等格式
     cleaned = symbol.strip().upper()
     if re.fullmatch(r"HSI:\d{5}\.\d{2}", cleaned):
@@ -192,7 +191,6 @@ def validate_index_symbol(symbol: str) -> bool:
 
 def normalize_index_symbol(symbol: str) -> str:
     """清理前缀，A 股指数补零到 6 位；海外指数保留大写"""
-    import re
     cleaned = symbol.strip().upper()
     if re.fullmatch(r"HSI:\d{5}\.\d{2}", cleaned):
         return cleaned
