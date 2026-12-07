@@ -1,9 +1,9 @@
 """ChatResponder — 闲聊的普通 AI 会话回复（LangChain 模型，无工具绑定）"""
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
-from agent.memory import Memory
+from agent.memory import TURN_MESSAGE_LIMIT, Memory, MemoryMessage
 from api.message_content import normalize_message_content, normalize_model_message
 
 logger = logging.getLogger(__name__)
@@ -37,30 +37,31 @@ class ChatResponder:
         self._model = model
 
     @staticmethod
-    def _messages_for_reply(user_input: str, memory: Memory) -> list[dict[str, str]]:
+    def _messages_for_reply(user_input: str, history: Sequence[MemoryMessage]) -> list[dict[str, str]]:
         messages = [{"role": "system", "content": CHAT_SYSTEM_PROMPT}]
-        for msg in memory.get_context_window(n=10):
+        for msg in history:
             if msg["role"] not in ("user", "assistant"):
                 continue
             content = msg["content"]
             if msg["role"] == "assistant":
                 content = normalize_message_content(content)["text"]
             messages.append({"role": msg["role"], "content": content})
-        last = messages[-1] if messages else None
-        if last is None or last.get("content") != user_input:
-            messages.append({"role": "user", "content": user_input})
+        messages.append({"role": "user", "content": user_input})
         return messages
 
     async def stream_reply_content(
-            self, user_input: str, memory: Memory) -> AsyncIterator[dict[str, str]]:
+            self, user_input: str, memory: Memory, *, history: Sequence[MemoryMessage] | None = None,
+    ) -> AsyncIterator[dict[str, str]]:
         """逐块产出普通会话正文，供 SSE 在模型生成期间即时转发。"""
         if self._model is None:
             yield {"text": MODEL_NOT_CONFIGURED_REPLY}
             return
         emitted_text = False
         try:
+            if history is None:
+                history = memory.get_context_window(n=TURN_MESSAGE_LIMIT - 1)
             async for response in self._model.astream(
-                    self._messages_for_reply(user_input, memory)):
+                    self._messages_for_reply(user_input, history)):
                 content = normalize_model_message(response)
                 if not content["text"] and not content.get("thinking"):
                     continue
@@ -72,13 +73,17 @@ class ChatResponder:
             logger.error("闲聊流式回复失败: %s", e)
             yield {"text": LLM_ERROR_REPLY.format(error=e)}
 
-    async def reply_content(self, user_input: str, memory: Memory) -> dict[str, str]:
-        """返回规范化的正文与可选推理，不负责写入 Memory。"""
+    async def reply_content(
+        self, user_input: str, memory: Memory, *, history: Sequence[MemoryMessage] | None = None,
+    ) -> dict[str, str]:
+        """回复独立传入的本轮消息，history 只包含此前消息。"""
         if self._model is None:
             return {"text": MODEL_NOT_CONFIGURED_REPLY}
         try:
+            if history is None:
+                history = memory.get_context_window(n=TURN_MESSAGE_LIMIT - 1)
             response = await self._model.ainvoke(
-                self._messages_for_reply(user_input, memory))
+                self._messages_for_reply(user_input, history))
             content = normalize_model_message(response)
             if not content["text"]:
                 return {"text": LLM_ERROR_REPLY.format(error="模型未返回有效回复")}
@@ -87,5 +92,7 @@ class ChatResponder:
             logger.error("闲聊回复失败: %s", e)
             return {"text": LLM_ERROR_REPLY.format(error=e)}
 
-    async def reply(self, user_input: str, memory: Memory) -> str:
-        return (await self.reply_content(user_input, memory))["text"]
+    async def reply(
+        self, user_input: str, memory: Memory, *, history: Sequence[MemoryMessage] | None = None,
+    ) -> str:
+        return (await self.reply_content(user_input, memory, history=history))["text"]

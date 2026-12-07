@@ -7,7 +7,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -17,7 +17,7 @@ from langchain_core.tools import StructuredTool
 from langgraph.errors import GraphRecursionError  # noqa: F401  # 重新导出供调用方捕获
 from langgraph.prebuilt import create_react_agent
 
-from agent.memory import Memory
+from agent.memory import TURN_MESSAGE_LIMIT, Memory, MemoryMessage
 from agent.tools import ToolProtocol, ToolRegistry, model_tool_data
 from api.message_content import (
     encode_message_content,
@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 _JSON_TYPE_MAP = {"string": str, "integer": int, "number": float,
                   "boolean": bool, "array": list}
 
-_HISTORY_WINDOW = 10
 _SUMMARY_LIMIT = 500
 
 EventCallback = Callable[[dict], None]
@@ -111,21 +110,22 @@ class ReActExecutor:
         self._persist_dir = persist_dir
         self._recursion_limit = recursion_limit
 
-    async def run(self, user_input: str,
-                  on_event: EventCallback | None = None) -> AgentOutcome:
+    async def run(
+        self, user_input: str, on_event: EventCallback | None = None, *,
+        history: Sequence[MemoryMessage] | None = None,
+    ) -> AgentOutcome:
         if self._model is None:
             raise RuntimeError("LangChain 模型未注入，无法执行自主循环")
 
         from agent.graph import close_checkpointer, create_checkpointer
 
-        history: list[BaseMessage] = [
+        if history is None:
+            history = self._memory.get_context_window(n=TURN_MESSAGE_LIMIT - 1)
+        messages: list[BaseMessage] = [
             _role_to_message(m["role"], m["content"])
-            for m in self._memory.get_context_window(n=_HISTORY_WINDOW)
+            for m in history
         ]
-        # app.py 入口已把用户消息写入 memory；重复注入会让模型上下文重复
-        if not (history and isinstance(history[-1], HumanMessage)
-                and history[-1].content == user_input):
-            history.append(HumanMessage(content=user_input))
+        messages.append(HumanMessage(content=user_input))
 
         lc_tools = [_as_lc_tool(t) for t in self._registry.list_all()]
         checkpointer = create_checkpointer(self._persist_dir)
@@ -152,9 +152,10 @@ class ReActExecutor:
         thinking = ""
         final_reply_streamed = False
         started_at = time.monotonic()
+        completed = False
         try:
             async for event in agent.astream_events(
-                    {"messages": history}, config=config, version="v2"):
+                    {"messages": messages}, config=config, version="v2"):
                 etype = event.get("event")
                 run_id = str(event.get("run_id", ""))
                 if etype == "on_chat_model_stream":
@@ -216,7 +217,12 @@ class ReActExecutor:
                     final_reply = normalized["text"]
                     thinking = normalized.get("thinking", "")
                     break
+            completed = True
         finally:
+            if not completed:
+                self._memory.discard_tool_messages({
+                    item["message_id"] for item in tool_calls if item["message_id"] is not None
+                })
             await close_checkpointer(agent)
         if not final_reply:
             final_reply = "（模型未给出回答）"

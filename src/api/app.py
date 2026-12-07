@@ -541,7 +541,7 @@ def create_app(
                                  "session_id": session_id or ""})
 
         try:
-            sid, memory = sessions.get_or_create_for_message(session_id, message)
+            sid, memory, history = sessions.begin_user_turn(session_id, message)
             if is_gold_request(message):
                 payload, _ = await _gold_chat(snapshot, sessions, sid, memory)
                 return JSONResponse({"response": payload["markdown"], "session_id": sid,
@@ -549,11 +549,11 @@ def create_app(
                                      "tool_results": [{"tool": "analyze_gold", "symbol": "GOLD",
                                                        "status": "done", "content": payload}]})
             planner, executor, chat_responder = _build_agent(memory, agent_core)
-            plan = await asyncio.to_thread(planner.plan, message)
+            plan = await asyncio.to_thread(planner.plan, message, history=history)
             if plan.mode == "chat":
                 # 闲聊：ChatResponder 普通会话回复，跳过执行器并写入会话消息
                 started_at = time.monotonic()
-                normalized = await chat_responder.reply_content(message, memory)
+                normalized = await chat_responder.reply_content(message, memory, history=history)
                 reply = normalized["text"]
                 memory.add_message(
                     "assistant", encode_message_content(
@@ -574,9 +574,8 @@ def create_app(
                 react = ReActExecutor(registry=agent_core.registry, memory=memory,
                                       model=agent_core.model, session_id=sid,
                                       persist_dir=str(DEFAULT_CHECKPOINT_DIR))
-                msg_snapshot = len(memory.messages)
                 try:
-                    outcome = await react.run(message)
+                    outcome = await react.run(message, history=history)
                     tool_results = [{
                         "tool": tc["tool"],
                         "symbol": tc["args"].get("symbol"),
@@ -599,9 +598,6 @@ def create_app(
                     })
                 except Exception as e:  # noqa: BLE001 — agent 失败降级 plan 单步
                     logger.warning("agent 模式失败，降级 plan 单步: %s", e)
-                    # 截断 react 中途写入的孤立 tool 消息，避免污染下一轮上下文
-                    # （add_message 超限时会重绑定列表对象，须用重绑定而非 del 切片）
-                    memory.messages = memory.messages[:msg_snapshot]
                     response, plan_payload, tool_results = await _agent_fallback(
                         executor, memory, message)
                     memory.add_message(
@@ -665,7 +661,7 @@ def create_app(
                     assert manager is not None
                     current_core = stream_core
                     assert current_core is not None
-                    sid, memory = manager.get_or_create_for_message(session_id, message)
+                    sid, memory, history = manager.begin_user_turn(session_id, message)
                     local_title = derive_session_title(message)
                     should_refine_title = False
                     try:
@@ -717,13 +713,13 @@ def create_app(
                         await queue.put({"type": "done"})
                         return
                     planner, executor, chat_responder = _build_agent(memory, current_core)
-                    plan = await asyncio.to_thread(planner.plan, message)
+                    plan = await asyncio.to_thread(planner.plan, message, history=history)
                     if plan.mode == "chat":
                         # 闲聊：模型 token 到达即转成正文增量，避免用户等待整段回复。
                         reply_parts: list[str] = []
                         thinking_parts: list[str] = []
                         started_at = time.monotonic()
-                        async for chunk in chat_responder.stream_reply_content(message, memory):
+                        async for chunk in chat_responder.stream_reply_content(message, memory, history=history):
                             if chunk["text"]:
                                 reply_parts.append(chunk["text"])
                                 await queue.put({"type": "text_delta",
@@ -760,10 +756,8 @@ def create_app(
                             registry=current_core.registry, memory=memory,
                             model=current_core.model,
                             session_id=sid, persist_dir=str(DEFAULT_CHECKPOINT_DIR))
-                        msg_snapshot = len(memory.messages)
                         try:
-                            outcome = await react.run(message,
-                                                      on_event=queue.put_nowait)
+                            outcome = await react.run(message, on_event=queue.put_nowait, history=history)
                             tool_results = [{
                                 "tool": tc["tool"],
                                 "symbol": tc["args"].get("symbol"),
@@ -787,9 +781,6 @@ def create_app(
                                 await queue.put({"type": "artifact", **artifact_event})
                         except Exception as e:  # noqa: BLE001 — agent 失败降级 plan 单步
                             logger.warning("agent 模式失败，降级 plan 单步: %s", e)
-                            # 截断 react 中途写入的孤立 tool 消息，避免污染下一轮上下文
-                            # （add_message 超限时会重绑定列表对象，须用重绑定而非 del 切片）
-                            memory.messages = memory.messages[:msg_snapshot]
                             summary, _, tool_results = await _agent_fallback(
                                 executor, memory, message)
                             # 降级结果也写入会话，确保切换会话后正文与思考占位仍可恢复。

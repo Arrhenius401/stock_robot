@@ -324,19 +324,25 @@ class SessionManager:
         self, session_id: str | None, message: str
     ) -> tuple[str, Memory]:
         """获取会话并持久化本轮用户消息；新会话的首条消息原子写入。"""
+        sid, memory, _ = self.begin_user_turn(session_id, message)
+        return sid, memory
+
+    def begin_user_turn(
+        self, session_id: str | None, message: str
+    ) -> tuple[str, Memory, list[MemoryMessage]]:
+        """写入本轮用户消息，同时截取只属于该请求的历史。"""
         with self._lock:
             if is_draft_session_id(session_id):
                 session_id = None
             if session_id and session_id in self._memories:
                 memory = self._memories[session_id]
-                memory.add_message("user", message)
-                return session_id, memory
+                return session_id, memory, memory.begin_user_turn(message)
             if session_id and self._store.session_exists(session_id):
                 memory = self._new_memory(session_id)
                 memory.messages = self._store.get_messages(session_id)[-self._max_messages:]
-                memory.add_message("user", message)
+                history = memory.begin_user_turn(message)
                 self._memories[session_id] = memory
-                return session_id, memory
+                return session_id, memory, history
             sid = uuid.uuid4().hex
             title = derive_session_title(message)
             message_id = self._store.create_session_with_initial_message(
@@ -349,7 +355,7 @@ class SessionManager:
                 "content": message,
             }]
             self._memories[sid] = memory
-            return sid, memory
+            return sid, memory, []
 
     def get_memory(self, session_id: str) -> Memory | None:
         with self._lock:

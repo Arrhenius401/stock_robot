@@ -1,6 +1,7 @@
 """FastAPI HTTP API 端点测试（真实接线：Planner/Executor/SessionManager）"""
 import asyncio
 import json
+import threading
 import uuid
 from datetime import date
 from types import SimpleNamespace
@@ -425,6 +426,53 @@ class TestRuntimeSnapshotEndpoints:
 
 
 class TestChatEndpoint:
+    @pytest.mark.asyncio
+    async def test_overlapping_chat_and_stream_keep_each_turn_context(self, tmp_path, monkeypatch):
+        from agent.planner import Planner
+
+        message = "你好"
+        store = SessionStore(tmp_path / "sessions.db")
+        sessions = SessionManager(store, facts_path=tmp_path / "facts.json")
+        sid, memory = sessions.get_or_create_for_message(None, "早上好")
+        memory.add_message("assistant", message)
+        model = FakeChatModel(content="回应")
+        app = create_app(core=make_chat_core(model), sessions=sessions, push=False)
+
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        release = threading.Event()
+        plan = Planner.plan
+
+        def interleave(planner, user_input, *, history=None):
+            if history is not None and len(history) == 2:
+                loop.call_soon_threadsafe(entered.set)
+                if not release.wait(timeout=5):
+                    raise TimeoutError("等待第二个请求超时")
+            return plan(planner, user_input, history=history)
+
+        monkeypatch.setattr(Planner, "plan", interleave)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            body = {"session_id": sid, "message": message}
+            first = asyncio.create_task(client.post("/api/v1/chat", json=body))
+            try:
+                await asyncio.wait_for(entered.wait(), timeout=4)
+                second = await client.post("/api/v1/chat/stream", json=body)
+            finally:
+                release.set()
+                response = await first
+
+        assert response.json()["response"] == "回应"
+        assert second.status_code == 200 and "回应" in second.text
+        first_history = [("user", "早上好"), ("assistant", message), ("user", message)]
+        assert [[(m["role"], m["content"]) for m in call[1:]] for call in model.calls] == [
+            [*first_history, ("user", message)],
+            first_history,
+        ]
+        persisted = [m for m in store.get_messages(sid) if m["role"] == "user" and m["content"] == message]
+        assert len(persisted) == 2
+        assert all(m.get("message_id") is not None for m in persisted)
+        assert persisted[0].get("message_id") != persisted[1].get("message_id")
+
     @pytest.mark.asyncio
     async def test_chat_runs_agent_end_to_end(self, client):
         resp = await client.post("/api/v1/chat", json={"message": "echo 测试"})
