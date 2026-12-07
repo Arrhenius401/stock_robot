@@ -485,7 +485,7 @@ class TestChatEndpoint:
                    for item in store.list_sessions())
 
     @pytest.mark.asyncio
-    async def test_chat_returns_500_on_agent_failure(self, tmp_path):
+    async def test_chat_returns_500_on_agent_failure(self, tmp_path, caplog):
         store = SessionStore(tmp_path / "sessions_err.db")
         sessions = SessionManager(store, facts_path=tmp_path / "facts_err.json")
         app_err = create_app(core=make_broken_core(), sessions=sessions, push=False)
@@ -494,7 +494,8 @@ class TestChatEndpoint:
             resp = await c.post("/api/v1/chat",
                                 json={"message": "分析平安银行的财务数据"})
         assert resp.status_code == 500
-        assert "处理请求时出错" in resp.json()["response"]
+        assert resp.json() == {"response": "处理请求时出错，请稍后重试", "session_id": ""}
+        assert "工具匹配崩溃" in caplog.text
 
     @pytest.mark.asyncio
     async def test_chat_chat_mode_returns_direct_reply(self, tmp_path):
@@ -1312,7 +1313,7 @@ class TestAnalyzeEndpoint:
         assert "8.0/10" in commentary
 
     @pytest.mark.asyncio
-    async def test_analyze_returns_500_on_pipeline_failure(self, tmp_path, mocker):
+    async def test_analyze_returns_500_on_pipeline_failure(self, tmp_path, mocker, caplog):
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
 
         class FailingPipeline:
@@ -1331,10 +1332,21 @@ class TestAnalyzeEndpoint:
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             resp = await c.post("/api/v1/analyze", json={"symbol": "000001"})
         assert resp.status_code == 500
-        assert "数据源崩溃" in resp.json()["error"]
+        assert resp.json() == {"symbol": "000001", "error": "个股分析失败，请稍后重试"}
+        assert "数据源崩溃" in caplog.text
 
 
 class TestIndexEndpoint:
+    @pytest.mark.asyncio
+    async def test_index_returns_safe_500_on_pipeline_failure(self, client, mocker, caplog):
+        mocker.patch.object(FakeIndexPipeline, "run", side_effect=RuntimeError("指数数据源故障"))
+
+        resp = await client.post("/api/v1/index", json={"symbol": "000300"})
+
+        assert resp.status_code == 500
+        assert resp.json() == {"symbol": "000300", "error": "指数分析失败，请稍后重试"}
+        assert "指数数据源故障" in caplog.text
+
     @pytest.mark.asyncio
     async def test_index_saves_markdown_report_to_report_library(self, client, tmp_path):
         resp = await client.post("/api/v1/index", json={"symbol": "000300"})

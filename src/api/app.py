@@ -631,7 +631,7 @@ def create_app(
             })
         except Exception as e:  # noqa: BLE001 — HTTP 边界兜底，返回 500 而非崩溃
             logger.error("Agent 对话失败: %s", e)
-            return JSONResponse({"response": f"处理请求时出错: {e}",
+            return JSONResponse({"response": "处理请求时出错，请稍后重试",
                                  "session_id": session_id or ""}, status_code=500)
 
     @app.post("/api/v1/chat/stream")
@@ -1007,7 +1007,7 @@ def create_app(
             raise
         except Exception as e:  # noqa: BLE001 — HTTP 边界兜底
             logger.error("个股分析失败: %s", e)
-            return JSONResponse({"symbol": symbol, "error": str(e)}, status_code=500)
+            return JSONResponse({"symbol": symbol, "error": "个股分析失败，请稍后重试"}, status_code=500)
 
     @app.post("/api/v1/gold")
     async def gold(request: Request):
@@ -1237,7 +1237,7 @@ def create_app(
             return JSONResponse(_json_safe(payload))
         except Exception as e:  # noqa: BLE001 — HTTP 边界兜底
             logger.error("指数分析失败: %s", e)
-            return JSONResponse({"symbol": symbols[0], "error": str(e)}, status_code=500)
+            return JSONResponse({"symbol": symbols[0], "error": "指数分析失败，请稍后重试"}, status_code=500)
 
     @app.post("/api/v1/industry-mapping/update")
     async def industry_mapping_update(request: Request):
