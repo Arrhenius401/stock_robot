@@ -4,32 +4,25 @@
 
 ## 检查时机
 
-- 全量检查耗时约 4 分钟（ruff 数秒 + pyright ~1 分钟 + pytest ~3 分钟），**默认不要在每次任务中自动运行**
 - 全量检查安排在合并或发布前，或用户明确要求“全量检查/全量回归”时；普通“检查一下”“提交一下”按改动范围验证，不自动触发全量。
 - 开发过程中先执行单文件检查和相关模块测试，代码稳定后再做必要的门禁；相同代码状态已验证通过的范围可以复用结果，不因分笔提交重复执行。
 - 检查失败时先保留异常和失败清单，定位到单个用例或模块；修复后优先复核失败用例及受影响范围。只有证据表明影响扩大或存在明确验收门禁时才重复全量。
-- 日常编码依赖 IDE 实时诊断；**修复循环中不要反复跑全量 pyright**，优先秒级单文件检查：
-  - `pyright <文件>` 或 `pyright <文件1> <文件2>`（单文件约 2 秒，只检查改动波及的文件）
-  - `ruff check <文件>`
-  - `.venv/Scripts/python -m pytest <测试文件> -q`
-- pyright/ruff 输出量大时先聚合（`--outputjson | python 汇总为 行号+规则+摘要`），避免原始输出灌入上下文
-- 涉及类型系统边界行为（Protocol/ClassVar 结构匹配、`cast` 到 Literal、`# pyright: ignore` 规则码）先用 10 行临时探针 + `pyright <探针>` 验证再大规模应用
-- `mcp__ide__getDiagnostics` 依赖 IDE 连接，时有时无，**不可作为复查依赖**
+- 日常检查使用项目环境里的 Ruff、Pyright 和 pytest。修复时优先检查改动涉及的文件和测试，命令示例见[开发与维护](../../docs/开发与维护.md#开发与验证)。
+- 涉及不确定的类型行为时，先用小范围示例确认 Pyright 的实际结果。
 
-推荐入口为 `.\scripts\verify.ps1 -Scope Changed`；它按 Git 改动选择相关验证集，**不会自动回退全量**。提交前使用 `-Source Staged`，全量必须显式使用 `-Scope Full`。可加 `-PlanOnly` 查看 JSON 检查计划而不运行工具。无法归类的代码会退出并提示用 `-Files` 指定相关源码/测试，记录覆盖范围；不能把未覆盖的改动表述为验证通过。
+Windows 上推荐运行 `.\scripts\verify.ps1 -Scope Changed`。它按 Git 改动选择检查，提交前用 `-Source Staged`。查看检查清单可加 `-PlanOnly`，全量检查用 `-Scope Full`。无法归类时可用 `-Files` 指定相关源码和测试。报告检查结果时写明实际覆盖范围。
 
-## 环境事实
+## 开发环境
 
-- `python`/`pip` 裸命令可能指向系统 Python 或 Anaconda——**所有 Python 命令显式用 `.venv/Scripts/python`**；Anaconda 缺 pytest-asyncio，用它跑 async 测试会误报失败
-- 首次开发环境同步执行 `.\scripts\bootstrap-dev.ps1`；它将 Ruff、Pyright、pytest 固定到 `.venv`，不依赖 VS Code 扩展或用户目录中的全局工具。
-- 环境探测合并为一条命令（`which python ruff pyright`），不要逐个探测
+- 安装、运行和验证应指向同一个项目环境。用所选环境的 Python 执行 `-m pip` 和 `-m pytest`，需要确认解释器时执行 `-c "import sys; print(sys.executable)"`。
+- `bootstrap-dev.ps1` 使用 uv 同步开发工具。Windows 的 `verify.ps1` 默认从 `.venv/Scripts/` 读取工具，也可用 `-VenvPath` 指向具有相同目录布局的环境。Linux 可用对应环境的命令直接运行检查。
 
 ## 提交检查
 
 - 动手提交前先核对范围，按完整事项组织提交。相关源码、测试和正式设计或部署文档放在一起。预览、截图、缓存、日志、配置凭据和测试产物默认留在本地，个人文档目录见 [AGENTS.md](../../AGENTS.md)。
 - 仅文档、忽略规则或移除 preview 的改动：执行 `git diff --cached --check`，不重跑业务测试。
-- 普通代码提交：执行 `.\scripts\verify.ps1 -Scope Changed -Source Staged`，或复用同一代码状态已通过的相关检查，并补 `git diff --cached --check`。暂存文件应与验证时的工作区内容一致，验证后再修改必须复核受影响部分。
-- 跨模块重构、依赖/配置变化：本地提交执行相关模块测试和必要冒烟验证，说明尚未覆盖的范围；合并或发布前执行 `.\scripts\verify.ps1 -Scope Full`，要求全量 Ruff、Pyright、pytest 通过。
+- 普通代码提交应检查暂存范围。Windows 可运行 `.\scripts\verify.ps1 -Scope Changed -Source Staged`，也可复用同一代码状态已通过的检查，再运行 `git diff --cached --check`。验证后有修改时，复核受影响部分。
+- 跨模块重构、依赖或配置变化需要相关模块测试和必要的冒烟验证。合并或发布前，运行全量 Ruff、Pyright 和 pytest。Windows 可用 `.\scripts\verify.ps1 -Scope Full`。
 - 提交时不隐式启动全量门禁，不重复已完成的真实服务和浏览器验收。前端/会话改动仍须满足 [Web 与会话验收](web.md)。
 
 ## 测试静态资源
