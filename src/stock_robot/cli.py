@@ -119,28 +119,6 @@ def _register_core_cleanup(core) -> None:
         context.call_on_close(close)
 
 
-def _get_registry():
-    """构建默认注册表"""
-    from analysis.financial import FinancialAnalyzer
-    from analysis.industry import IndustryAnalyzer
-    from analysis.sentiment import SentimentAnalyzer
-    from analysis.technical import TechnicalAnalyzer
-    from analysis.valuation import ValuationAnalyzer
-    from core.registry import Registry
-    from data.akshare import AkShareAdapter
-    from data.hk_hsics_peers import HKIndustryAdapter
-
-    reg = Registry()
-    reg.register_data_source(AkShareAdapter())
-    reg.register_data_source(HKIndustryAdapter())
-    reg.register_analysis_module(FinancialAnalyzer())
-    reg.register_analysis_module(TechnicalAnalyzer())
-    reg.register_analysis_module(ValuationAnalyzer())
-    reg.register_analysis_module(IndustryAnalyzer())
-    reg.register_analysis_module(SentimentAnalyzer())
-    return reg
-
-
 def _register_llm(reg, config):
     """注册 LLM 后端（复用 bootstrap 构建逻辑，含重试/超时参数）"""
     from api.bootstrap import build_llm
@@ -152,13 +130,14 @@ def _register_llm(reg, config):
 
 def _build_pipeline(llm_enabled=True):
     """构建管道"""
+    from api.bootstrap import build_analysis_registry
     from core.pipeline import Pipeline
+    from data.collection_runtime import CollectionRuntime
     from utils.config import Config
 
     config = Config()
-    reg = _get_registry()
+    reg = build_analysis_registry()
     _register_llm(reg, config)
-    from data.collection_runtime import CollectionRuntime
 
     pipeline = Pipeline(registry=reg, config=config, llm_enabled=llm_enabled, runtime=CollectionRuntime())
     context = click.get_current_context(silent=True)

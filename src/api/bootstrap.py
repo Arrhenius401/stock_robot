@@ -11,6 +11,7 @@ from agent.pipeline_tools import (
     _wrap_pipeline,
 )
 from agent.tools import ToolRegistry
+from core.registry import Registry
 from llm.base import LLMBackend
 
 if TYPE_CHECKING:
@@ -72,30 +73,15 @@ def build_llm(config, strict: bool = False) -> LLMBackend | None:
     return None
 
 
-def build_agent_core(
-    config=None,
-    llm_enabled: bool | None = None,
-    strict_llm: bool = False,
-) -> AgentCore:
-    """组装 Agent 完整依赖：Pipeline、工具注册表、LLM
-
-    Pipeline/IndexPipeline 各构建一次并注入工具，消除每次工具调用重建的开销。
-    """
+def build_analysis_registry() -> Registry:
+    """为分析管道注册默认数据源和分析模块。"""
     from analysis.financial import FinancialAnalyzer
     from analysis.industry import IndustryAnalyzer
     from analysis.sentiment import SentimentAnalyzer
     from analysis.technical import TechnicalAnalyzer
     from analysis.valuation import ValuationAnalyzer
-    from core.pipeline import Pipeline
-    from core.registry import Registry
     from data.akshare import AkShareAdapter
-    from data.collection_runtime import CollectionRuntime
     from data.hk_hsics_peers import HKIndustryAdapter
-    from index.pipeline import IndexPipeline
-    from utils.config import Config
-
-    config = config or Config()
-    llm = build_llm(config, strict=strict_llm)
 
     reg = Registry()
     reg.register_data_source(AkShareAdapter())
@@ -105,6 +91,27 @@ def build_agent_core(
     reg.register_analysis_module(ValuationAnalyzer())
     reg.register_analysis_module(IndustryAnalyzer())
     reg.register_analysis_module(SentimentAnalyzer())
+    return reg
+
+
+def build_agent_core(
+    config=None,
+    llm_enabled: bool | None = None,
+    strict_llm: bool = False,
+) -> AgentCore:
+    """组装 Agent 完整依赖：Pipeline、工具注册表、LLM
+
+    Pipeline/IndexPipeline 各构建一次并注入工具，消除每次工具调用重建的开销。
+    """
+    from core.pipeline import Pipeline
+    from data.collection_runtime import CollectionRuntime
+    from index.pipeline import IndexPipeline
+    from utils.config import Config
+
+    config = config or Config()
+    llm = build_llm(config, strict=strict_llm)
+
+    reg = build_analysis_registry()
     if llm is not None:
         reg.register_llm_backend(llm, provider=config.get("llm.provider", "openai"))
 
