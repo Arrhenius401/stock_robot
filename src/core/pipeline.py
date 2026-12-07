@@ -30,7 +30,6 @@ from data.hk_news import HK_TZ
 from data.schemas import (
     AnalysisContext,
     AnalysisResult,
-    AnalysisTarget,
     DataCollectionRecord,
     SufficiencyLevel,
 )
@@ -57,14 +56,6 @@ DIMENSION_LABELS = {
     "valuation": "估值分析",
     "industry": "行业分析",
     "sentiment": "舆情分析",
-}
-
-DIMENSION_LLM_LABELS = {
-    "financial": "生成财务解读",
-    "technical": "生成技术面解读",
-    "valuation": "生成估值解读",
-    "industry": "生成行业解读",
-    "sentiment": "生成舆情解读",
 }
 
 # 分析维度到所需数据类型的映射
@@ -97,9 +88,6 @@ TTL_KEY_MAP = {
     "financial": "quarterly", "industry": "quarterly",
     "news": "news",
 }
-
-# Schema 类型映射（用于反序列化缓存）
-SCHEMA_CLASS_MAP = {}
 
 # 港股估值降级结果短 TTL：尽快等待下次实时采集补全，不用整天复用残缺快照
 HK_VALUATION_DEGRADED_TTL = 1800
@@ -492,14 +480,6 @@ class Pipeline:
                 "error_message": "本次刷新失败，使用此前缓存；条目仍按近30天过滤",
             })
         return None, failure
-
-    def collect_from_target(self, target: AnalysisTarget) -> AnalysisContext:
-        """从 AnalysisTarget 收集数据 — 个股管道的入口适配"""
-        return self.collect(
-            symbol=target.symbol,
-            name=target.name,
-            market=target.market,
-        )
 
     def run(self, symbol: str, name: str, market: str = "a-shares",
             dimension: str | None = None, refresh_cache: bool = False,
