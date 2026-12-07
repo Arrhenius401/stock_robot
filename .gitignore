@@ -2,7 +2,7 @@
 .env
 .env.*
 !.env.example
-/docs/superpowers/previews/
+/docs/development/
 .worktrees/
 .codegraph/
 /.stock_robot/

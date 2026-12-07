@@ -21,7 +21,7 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 - 遵守全局协作、文档与提交约定；当前用户明确要求优先。
 - 新功能、业务变化、跨模块重构和明显 UI 改动使用 `design-before-implementation`；先确认完整方案，UI 另确认预览。已确认计划与明确小修复直接执行。
 - 正式文档操作使用 `document-lifecycle`：执行中缺陷、阶段和验收归属原项目；独立小修复不另建设计/计划。技能不可用时仍遵守这些底线。
-- 设计放 `docs/superpowers/specs/<年月>/`，计划放 `docs/superpowers/plans/<年月>/`；阶段不另拆文件，完整研究及临时产物放忽略目录 `tmp/`。
+- 设计、个人草稿、计划、实施记录和预览分别放在 `docs/development/` 下的 `specs/`、`drafts/`、`plans/`、`implementations/` 和 `previews/`，由 Git 忽略。阶段记录归入同一项目，完整研究及临时产物放 `tmp/`。
 - 开发、修复及提示词/模板修改使用 `test-discipline`；先读取下表中所有适用的项目细则。
 - 本仓库默认只授权本地提交；推送、合并、发布及改写既有历史按用户授权执行。
 - 关键决定和验证在聊天及提交中说明，不为每一步新建正式文档。
