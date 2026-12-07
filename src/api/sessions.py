@@ -4,6 +4,8 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from agent.memory import Memory, MemoryMessage
@@ -26,11 +28,13 @@ class SessionStore:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_db()
 
-    def _get_conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self._db_path))
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA foreign_keys=ON")
-        return conn
+    @contextmanager
+    def _get_conn(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(str(self._db_path))) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            with conn:
+                yield conn
 
     def _init_db(self) -> None:
         with self._lock, self._get_conn() as conn:
@@ -117,7 +121,7 @@ class SessionStore:
                 "INSERT INTO messages (session_id, role, content, created_at) VALUES (?,?,?,?)",
                 (session_id, "user", content, now),
             )
-        message_id = cursor.lastrowid
+            message_id = cursor.lastrowid
         if message_id is None:
             raise RuntimeError("SQLite 未返回首条消息 ID")
         return int(message_id)
@@ -165,7 +169,7 @@ class SessionStore:
                 "UPDATE sessions SET updated_at=? WHERE session_id=?",
                 (now, session_id),
             )
-        message_id = cursor.lastrowid
+            message_id = cursor.lastrowid
         if message_id is None:
             raise RuntimeError("SQLite 未返回新消息 ID")
         return int(message_id)
@@ -183,7 +187,7 @@ class SessionStore:
             params += _AUTOMATIC_TITLE_SOURCES
         with self._lock, self._get_conn() as conn:
             result = conn.execute(query, params)
-        return result.rowcount == 1
+            return result.rowcount == 1
 
     def delete_session(self, session_id: str) -> None:
         with self._lock, self._get_conn() as conn:

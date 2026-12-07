@@ -2,6 +2,7 @@
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from agent.memory import Memory
 from api.session_titles import derive_session_title_from_messages
 from api.sessions import SessionManager, SessionStore
+from data.cache import CacheManager
 
 
 @pytest.fixture
@@ -19,6 +21,36 @@ def store(tmp_path):
 @pytest.fixture
 def facts_path(tmp_path):
     return tmp_path / "facts.json"
+
+
+@pytest.mark.parametrize("store_type", [SessionStore, CacheManager])
+def test_sqlite_operation_commits_or_rolls_back_and_closes(store_type, tmp_path, monkeypatch):
+    store = store_type(tmp_path / "state.db")
+
+    with store._get_conn() as conn:
+        conn.execute("CREATE TABLE probe (value INTEGER)")
+        conn.execute("INSERT INTO probe VALUES (1)")
+    with pytest.raises(sqlite3.ProgrammingError):
+        conn.execute("SELECT 1")
+
+    with pytest.raises(ValueError, match="取消操作"), store._get_conn() as conn:
+        conn.execute("INSERT INTO probe VALUES (2)")
+        raise ValueError("取消操作")
+    with pytest.raises(sqlite3.ProgrammingError):
+        conn.execute("SELECT 1")
+    with store._get_conn() as conn:
+        assert conn.execute("SELECT value FROM probe").fetchall() == [(1,)]
+
+    class FailingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=(), /):
+            raise sqlite3.OperationalError("连接设置失败")
+
+    with closing(sqlite3.connect(":memory:", factory=FailingConnection)) as failing_conn:
+        monkeypatch.setattr(sqlite3, "connect", lambda *_: failing_conn)
+        with pytest.raises(sqlite3.OperationalError, match="连接设置失败"), store._get_conn():
+            pytest.fail("连接设置失败后不应进入操作")
+        with pytest.raises(sqlite3.ProgrammingError):
+            failing_conn.cursor()
 
 
 class TestSessionStore:

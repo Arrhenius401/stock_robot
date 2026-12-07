@@ -1,6 +1,8 @@
 import hashlib
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,10 +30,12 @@ class CacheManager:
         }
         self._init_db()
 
-    def _get_conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self._db_path))
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+    @contextmanager
+    def _get_conn(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(str(self._db_path))) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            with conn:
+                yield conn
 
     @property
     def folder(self) -> Path:
@@ -183,7 +187,7 @@ class CacheManager:
         with self._get_conn() as conn:
             cursor = conn.execute("DELETE FROM cache WHERE data_type=?", (data_type,))
             conn.execute("DELETE FROM cache_metadata WHERE data_type=?", (data_type,))
-        return cursor.rowcount
+            return cursor.rowcount
 
     def clear(self):
         with self._get_conn() as conn:
