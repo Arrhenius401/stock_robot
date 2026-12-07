@@ -16,7 +16,7 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 
 ## 核心流程与底线
 
-- 新功能、业务变化、跨模块重构和明显 UI 改动先确认方案。UI 改动还需确认预览，详见[实施与审查约定](.agents/references/workflow.md)。
+- 新功能、业务变化、跨模块重构和明显 UI 改动先确认方案。UI 改动还需确认预览，详见[实施与审查约定](docs/references/workflow.md)。
 - 使用已有项目文档记录实施中的修复、阶段和验收。独立小修复可以在改动说明中记录。
 - 设计、个人草稿、实施记录和预览分别放在 `docs/development/` 下的 `specs/`、`drafts/`、`plans/` 和 `previews/`，由 Git 忽略。阶段记录归入同一项目，完整研究及临时产物放 `tmp/`。
 - 检查范围随改动和风险确定，优先复用已有测试。先读取下表中适用的项目细则。
@@ -29,17 +29,17 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 
 | 任务 | 必须读取 |
 |---|---|
-| 修改 Python 源码或测试 | [Python 编码约定](.agents/references/python.md) |
-| 运行检查/测试、修改测试资源、依赖/配置变化或提交 | [验证与提交检查](.agents/references/verification.md) |
-| 新功能、业务变化、跨模块/高风险改动、复杂任务实施或安排审查 | [实施与审查约定](.agents/references/workflow.md) |
-| 前端、页面布局、会话、SSE 或历史消息解析 | [Web 与会话验收](.agents/references/web.md) |
-| 配置雷达、回测曲线或相关详情页 | [配置雷达与图表约定](.agents/references/radar.md)；涉及前端时还读 Web 约定 |
+| 修改 Python 源码或测试 | [Python 编码约定](docs/references/python.md) |
+| 运行检查/测试、修改测试资源、依赖/配置变化或提交 | [验证与提交检查](docs/references/verification.md) |
+| 新功能、业务变化、跨模块/高风险改动、复杂任务实施或安排审查 | [实施与审查约定](docs/references/workflow.md) |
+| 前端、页面布局、会话、SSE 或历史消息解析 | [Web 与会话验收](docs/references/web.md) |
+| 配置雷达、回测曲线或相关详情页 | [配置雷达与图表约定](docs/references/radar.md)；涉及前端时还读 Web 约定 |
 
 ## 验证入口
 
-- 日常按改动范围验证，合并或发布前执行全量检查。命令和报告范围见[验证与提交检查](.agents/references/verification.md)。
+- 日常按改动范围验证，合并或发布前执行全量检查。命令和报告范围见[验证与提交检查](docs/references/verification.md)。
 - Ruff 和 Pyright 配置在 `pyproject.toml`。
-- 前端、会话和 SSE 改动需要在真实服务中完成一次浏览器交互，见[Web 与会话验收](.agents/references/web.md)。
+- 前端、会话和 SSE 改动需要在真实服务中完成一次浏览器交互，见[Web 与会话验收](docs/references/web.md)。
 
 ## 维护规则
 
