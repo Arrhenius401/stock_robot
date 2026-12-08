@@ -1,12 +1,23 @@
-"""Planner — LLM 驱动的任务拆解，只做拆解不绑定工具"""
+"""Planner — 会话分类，投研交给 agent，闲聊交给 chat。"""
 import json
 import logging
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
-from agent.memory import Memory, MemoryMessage, Plan, TaskStep
+from agent.memory import Memory, MemoryMessage
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class ConversationRoute:
+    """分类结果，不包含固定执行步骤。"""
+    goal: str
+    mode: Literal["agent", "chat"] = "agent"
+    context_summary: str = ""
+
 
 SIMPLE_QUERY_PREFIXES = [
     "什么是", "最近", "最新", "当前", "现在", "今天",
@@ -27,16 +38,12 @@ _CHAT_PHRASE_PATTERN = re.compile(
 )
 _PUNCTUATION = "，。！？,．.!?~～、… \t\n"
 
-PLANNER_SYSTEM_PROMPT = """你是一个股票投研任务规划器。你的职责是将用户的投资研究问题拆解为有序的执行步骤。
+PLANNER_SYSTEM_PROMPT = """你是一个股票投研会话分类器。根据当前问题和历史判断会话类型。
 
 ## 规则
-1. 先判断问题复杂度：简单查询（单一信息）→ 1步，复杂研究（多维度）→ 多步
-2. 每步只描述"做什么"，不指定"用哪个工具"（工具选择由执行器负责）
-3. 标注步骤间的依赖关系
-4. 复杂问题步骤数不超过5步，简单问题1步
-5. mode 判断：所有投资研究问题（结构化分析、探索式/对比、简单查询）→ agent；
+1. 所有投资研究问题（结构化分析、探索式/对比、简单查询）→ agent；
    仅当与投资研究完全无关（问候、道谢、闲聊、非金融话题）→ chat。
-   plan 模式为内部保留（复杂多步骤工具编排场景），agent 与 chat 模式 steps 必须为空数组。
+2. 不生成执行步骤；工具选择与多步执行由 agent 自主完成。
 
 ## 可用能力概览
 {capabilities}
@@ -46,38 +53,33 @@ PLANNER_SYSTEM_PROMPT = """你是一个股票投研任务规划器。你的职�
 ```json
 {{
   "goal": "用户目标的简洁概括",
-  "complexity": "simple|complex",
-  "mode": "plan|agent|chat",
-  "steps": [
-    {{"id": "step-1", "description": "步骤描述"}},
-    {{"id": "step-2", "description": "步骤描述", "depends_on": ["step-1"]}}
-  ]
+  "mode": "agent|chat"
 }}
 ```
 """.strip()
 
 
 class Planner:
-    """任务规划器 — LLM 驱动的任务拆解"""
+    """会话分类器，保留 plan 方法名供调用方迁移。"""
 
     def __init__(self, llm=None, registry=None, memory=None):
         self._llm = llm
         self._registry = registry
         self._memory = memory or Memory()
 
-    def plan(self, user_input: str, *, history: Sequence[MemoryMessage] | None = None) -> Plan:
-        """根据用户输入生成执行计划"""
+    def plan(self, user_input: str, *, history: Sequence[MemoryMessage] | None = None) -> ConversationRoute:
+        """根据用户输入和历史选择会话类型。"""
         context = self._memory.get_context_window(n=10) if history is None else history
         facts = self._memory.facts
 
         # 硬编码纯客套快路径 —— 闲聊直接 chat 模式，零成本
         if self._is_chat_message(user_input):
-            return Plan(goal=user_input.strip(), steps=[], mode="chat",
+            return ConversationRoute(goal=user_input.strip(), mode="chat",
                         context_summary="闲聊，普通会话")
 
         # 硬编码前缀拦截 —— 简单查询免 LLM 规划，直接 agent 自主执行（产出正文）
         if self._is_simple_query(user_input):
-            return Plan(goal=user_input.strip(), steps=[], mode="agent",
+            return ConversationRoute(goal=user_input.strip(), mode="agent",
                         context_summary="简单查询，agent 自主执行")
 
         # 构建上下文摘要
@@ -99,8 +101,8 @@ class Planner:
             plan = self._parse_response(response, user_input)
             plan.context_summary = context_summary
             return plan
-        except Exception as e:  # noqa: BLE001 — LLM 失败降级为单步计划
-            logger.warning(f"Planner LLM 调用失败，使用降级单步计划: {e}")
+        except Exception as e:  # noqa: BLE001 — 分类模型调用失败，仍交给 agent 处理
+            logger.warning("会话分类失败，交给 agent 处理: %s", e)
             return self._fallback_plan(user_input, context_summary)
 
     def _is_chat_message(self, text: str) -> bool:
@@ -142,7 +144,7 @@ class Planner:
         parts.append(f"\n## 当前任务\n{user_input}")
         return "\n".join(parts)
 
-    def _parse_response(self, response: str, fallback_goal: str) -> Plan:
+    def _parse_response(self, response: str, fallback_goal: str) -> ConversationRoute:
         response = response.strip()
         if "```" in response:
             lines = response.split("\n")
@@ -162,33 +164,21 @@ class Planner:
         except json.JSONDecodeError:
             return self._fallback_plan(fallback_goal, "")
 
-        mode = data.get("mode", "plan")
-        if mode == "chat":
-            return Plan(goal=data.get("goal", fallback_goal), steps=[],
-                        mode="chat")
-        if mode == "agent":
-            return Plan(goal=data.get("goal", fallback_goal), steps=[],
-                        mode="agent")
-
-        steps = []
-        for s in data.get("steps", []):
-            step = TaskStep(
-                id=s.get("id", f"step-{len(steps) + 1}"),
-                description=s.get("description", ""),
-                depends_on=s.get("depends_on", []),
-            )
-            steps.append(step)
-
-        if not steps:
+        if not isinstance(data, dict):
             return self._fallback_plan(fallback_goal, "")
+        mode = data.get("mode", "agent")
+        if mode == "chat":
+            return ConversationRoute(goal=data.get("goal", fallback_goal),                         mode="chat")
+        if mode == "agent":
+            return ConversationRoute(goal=data.get("goal", fallback_goal),                         mode="agent")
 
-        return Plan(goal=data.get("goal", fallback_goal), steps=steps)
+        # 旧模型仍可能返回 plan 或步骤；不再启动旧执行链。
+        return self._fallback_plan(fallback_goal, "")
 
-    def _fallback_plan(self, goal: str, context_summary: str) -> Plan:
+    def _fallback_plan(self, goal: str, context_summary: str) -> ConversationRoute:
         """降级方案：agent 自主循环兜底（模型自主决定工具调用并产出正文）"""
-        return Plan(
+        return ConversationRoute(
             goal=goal,
-            steps=[],
-            mode="agent",
+                        mode="agent",
             context_summary=context_summary,
         )

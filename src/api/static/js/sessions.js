@@ -5,7 +5,7 @@ import {
   sessionDetailGeneration,
 } from "./state.js?v=20261127-task19-final";
 import { api } from "./api.js?v=h2-web-login";
-import { renderMessageHistory, clearChatScroll, cancelSessionRuns } from "./chat.js?v=20261207-margin-units";
+import { renderMessageHistory, clearChatScroll, cancelSessionRuns } from "./chat.js?v=20261208-chat-state";
 import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { el } from "./components.js?v=20261127-task19-final";
 
@@ -252,7 +252,10 @@ export async function selectSession(id) {
           && !Object.hasOwn(store.sessionArtifacts, id)))) {
         store.sessionArtifacts[id] = data.artifacts || [];
       }
-      if (valid) delete store.sessionDetailStale[id];
+      if (valid) {
+        store.sessionDetails[id] = { ...(store.sessionDetails[id] || {}), historyRuns: data.runs || [] };
+        delete store.sessionDetailStale[id];
+      }
     } catch (error) {
       if (generation === sessionDetailGeneration(id) && !store.sessionTombstones[id]) {
         if (!hasMessages) delete store.sessionMessages[id];
@@ -260,12 +263,22 @@ export async function selectSession(id) {
       }
       console.error("恢复会话详情失败:", error);
       if (store.currentSessionId !== id || sequence !== selectionSequence) return;
+      const errorCard = document.createElement("div");
+      errorCard.className = "error-card";
+      errorCard.textContent = "读取会话失败，请重试。";
+      const retry = document.createElement("button");
+      retry.className = "btn-retry";
+      retry.textContent = "重试";
+      retry.addEventListener("click", () => { store.currentSessionId = null; selectSession(id); });
+      errorCard.appendChild(retry);
+      document.getElementById("chatScroll").appendChild(errorCard);
+      return;
     }
   }
   if (store.currentSessionId !== id || sequence !== selectionSequence) return;
   // 加载期间也可能从其他入口打开抽屉；提交新会话视图前再次关闭。
   closeReportDrawer();
-  renderMessageHistory(store.sessionMessages[id] || [], store.sessionArtifacts[id] || []);
+  renderMessageHistory(store.sessionMessages[id] || [], store.sessionArtifacts[id] || [], store.sessionDetails[id]?.historyRuns || []);
   await refreshSessionList();
 }
 

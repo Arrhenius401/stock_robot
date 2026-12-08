@@ -1,7 +1,7 @@
 """Memory 数据结构与持久化测试"""
 import json
 
-from agent.memory import Memory, Plan
+from agent.memory import Memory
 
 
 class TestMemory:
@@ -54,15 +54,12 @@ class TestMemory:
         assert m.facts["preferred_style"] == "value"
         assert m.facts["favorite_stocks"] == ["600519"]
 
-    def test_clear_session_resets_messages_and_plans_only(self, tmp_path):
+    def test_clear_session_resets_messages_only(self, tmp_path):
         facts_file = tmp_path / "facts.json"
         m = Memory(facts_path=facts_file)
         m.add_message("user", "test")
-        plan = Plan(goal="test", steps=[], context_summary="")
-        m.add_plan(plan)
         m.set_fact("key", "value")
 
         m.clear_session()
         assert m.messages == []
-        assert m.plan_history == []
         assert m.facts == {"key": "value"}  # facts 保留

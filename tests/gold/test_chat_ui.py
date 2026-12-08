@@ -14,7 +14,7 @@ const { store } = await import(__STATE__);
 const { sendMessage } = await import(__CHAT__);
 store.currentSessionId = "gold-session";
 api.chatStream = async (_message, _sessionId, handlers) => {
-  handlers.plan({session_id:"gold-session", mode:"gold", steps:[]});
+  handlers.session({session_id:"gold-session", run_id:"gold-run"});
   handlers.progress({label:"正在采集黄金数据"});
   if (!chatScroll.textContent.includes("正在采集黄金数据")) throw new Error("缺少采集状态");
   if (byClass(chatScroll,"message-thinking").length) throw new Error("采集被伪装成思考");

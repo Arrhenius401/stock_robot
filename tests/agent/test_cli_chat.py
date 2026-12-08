@@ -19,7 +19,7 @@ class TestChatCommand:
             return_value=SimpleNamespace(llm=None, registry=object(), model=None),
         )
         mocker.patch("agent.planner.Planner")
-        mocker.patch("agent.executor.Executor")
+        mocker.patch("agent.react.ReActExecutor")
         mocker.patch("agent.chat.ChatResponder")
         mock_run = mocker.patch("stock_robot.cli._run_agent_query")
         result = runner.invoke(main, ["chat", "--ask", "什么是PE"])
@@ -32,7 +32,7 @@ class TestChatCommand:
         mocker.patch("api.bootstrap.build_agent_core",
                      return_value=SimpleNamespace(llm=None, registry=object(), model=None))
         planner = mocker.patch("agent.planner.Planner").return_value
-        executor = mocker.patch("agent.executor.Executor").return_value
+        executor = mocker.patch("agent.react.ReActExecutor").return_value
         responder = mocker.patch("agent.chat.ChatResponder").return_value
         mocker.patch("agent.memory.Memory")
         result = runner.invoke(main, ["chat"], input="/help\n/exit\n")
@@ -41,5 +41,53 @@ class TestChatCommand:
         assert "终端命令帮助：stock-robot help" in result.output
         assert "可用快捷指令" in result.output
         planner.plan.assert_not_called()
-        executor.execute.assert_not_called()
+        executor.run.assert_not_called()
         responder.reply.assert_not_called()
+
+    def test_agent_conversation_preserves_history_and_prints_answers(self, runner, mocker, tmp_path):
+        """通过真实 ReAct 工具循环验证两轮终端会话，避免只断言 Mock 调用。"""
+        from langchain_core.messages import AIMessage
+
+        from agent.memory import Memory
+        from agent.tools import ToolRegistry
+        from tests.agent.fake_chat_model import FakeChatModel
+        from tests.agent.test_react import EchoTool
+
+        model = FakeChatModel(responses=[
+            AIMessage(content="", tool_calls=[
+                {"name": "echo", "args": {"text": "第一轮资料"}, "id": "echo-1"}]),
+            AIMessage(content="第一轮结果"),
+            AIMessage(content="第二轮结果"),
+        ])
+        registry = ToolRegistry()
+        registry.register(EchoTool())
+        memory = Memory(facts_path=tmp_path / "facts.json")
+        mocker.patch("agent.memory.Memory", return_value=memory)
+        mocker.patch("agent.graph.DEFAULT_CHECKPOINT_DIR", tmp_path / "checkpoint.sqlite")
+        mocker.patch("api.bootstrap.build_agent_core", return_value=SimpleNamespace(
+            llm=None, registry=registry, model=model))
+
+        result = runner.invoke(main, ["chat", "--verbose"], input="查一下资料\n继续比较\n/exit\n")
+
+        assert result.exit_code == 0, result.output
+        assert "第一轮结果" in result.output and "第二轮结果" in result.output
+        assert "调用工具：echo" in result.output
+        assert "完成: " not in result.output
+        assert [item["content"] for item in memory.messages if item["role"] == "user"] == [
+            "查一下资料", "继续比较"]
+        assert [item["content"] for item in memory.messages if item["role"] == "assistant"] == [
+            "第一轮结果", "第二轮结果"]
+        contents = [message.content for message in model.calls[-1]]
+        assert contents.count("继续比较") == 1
+        assert "第一轮结果" in contents
+
+    def test_agent_failure_is_visible(self, runner, mocker, tmp_path):
+        from agent.tools import ToolRegistry
+
+        mocker.patch("agent.graph.DEFAULT_CHECKPOINT_DIR", tmp_path / "checkpoint.sqlite")
+        mocker.patch("api.bootstrap.build_agent_core", return_value=SimpleNamespace(
+            llm=None, registry=ToolRegistry(), model=None))
+        result = runner.invoke(main, ["chat", "--ask", "分析一下公司"])
+        assert result.exit_code == 0, result.output
+        assert "本次回复未完成" in result.output
+        assert "完成: " not in result.output

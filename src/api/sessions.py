@@ -7,11 +7,13 @@ import uuid
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Literal
 
 from agent.memory import Memory, MemoryMessage
 from api.session_titles import derive_session_title, derive_session_title_from_messages
 
 _AUTOMATIC_TITLE_SOURCES = ("legacy", "local", "llm", "default")
+RunStatus = Literal["running", "completed", "failed", "interrupted"]
 
 
 def is_draft_session_id(session_id: str | None) -> bool:
@@ -67,6 +69,21 @@ class SessionStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_artifacts_session
                     ON artifacts(session_id, created_at);
+                CREATE TABLE IF NOT EXISTS chat_runs (
+                    run_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    user_message_id INTEGER NOT NULL,
+                    assistant_message_id INTEGER,
+                    status TEXT NOT NULL DEFAULT 'running',
+                    content TEXT NOT NULL DEFAULT '',
+                    thinking TEXT NOT NULL DEFAULT '',
+                    error TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL,
+                    FOREIGN KEY(session_id) REFERENCES sessions(session_id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_chat_runs_session
+                    ON chat_runs(session_id, user_message_id);
             """)
             columns = {row[1] for row in conn.execute("PRAGMA table_info(sessions)")}
             if "title_source" not in columns:
@@ -191,9 +208,61 @@ class SessionStore:
 
     def delete_session(self, session_id: str) -> None:
         with self._lock, self._get_conn() as conn:
+            conn.execute("DELETE FROM chat_runs WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM artifacts WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM messages WHERE session_id=?", (session_id,))
             conn.execute("DELETE FROM sessions WHERE session_id=?", (session_id,))
+
+    def start_run(self, session_id: str, user_message_id: int) -> dict:
+        """记录本轮开始；旧消息不回填，异常退出后仍可辨认未结束轮次。"""
+        now = time.time()
+        run_id = uuid.uuid4().hex
+        with self._lock, self._get_conn() as conn:
+            user = conn.execute(
+                "SELECT 1 FROM messages WHERE id=? AND session_id=? AND role='user'",
+                (user_message_id, session_id),
+            ).fetchone()
+            if user is None:
+                raise ValueError("会话轮次必须关联所属会话的用户消息")
+            conn.execute(
+                "INSERT INTO chat_runs (run_id, session_id, user_message_id, created_at, updated_at) "
+                "VALUES (?,?,?,?,?)", (run_id, session_id, user_message_id, now, now),
+            )
+        return {"run_id": run_id, "session_id": session_id, "user_message_id": user_message_id,
+                "assistant_message_id": None, "status": "running", "content": "",
+                "thinking": "", "error": "", "created_at": now, "updated_at": now}
+
+    def update_run(
+        self, run_id: str, *, content: str, thinking: str, status: RunStatus = "running",
+        error: str = "", assistant_message_id: int | None = None,
+    ) -> bool:
+        """原子保存已展示内容和状态；终态不可被迟到事件覆盖。"""
+        with self._lock, self._get_conn() as conn:
+            if assistant_message_id is not None:
+                valid = conn.execute(
+                    "SELECT 1 FROM messages m JOIN chat_runs r ON m.session_id=r.session_id "
+                    "WHERE r.run_id=? AND m.id=? AND m.role='assistant'",
+                    (run_id, assistant_message_id),
+                ).fetchone()
+                if valid is None:
+                    raise ValueError("助手消息不属于该会话轮次")
+            result = conn.execute(
+                "UPDATE chat_runs SET content=?, thinking=?, status=?, error=?, "
+                "assistant_message_id=?, updated_at=? WHERE run_id=? AND status='running'",
+                (content, thinking, status, error, assistant_message_id, time.time(), run_id),
+            )
+            return result.rowcount == 1
+
+    def list_runs(self, session_id: str) -> list[dict]:
+        """读取轮次快照，running 在历史视图中应解释为未确认完成。"""
+        columns = ("run_id", "session_id", "user_message_id", "assistant_message_id",
+                   "status", "content", "thinking", "error", "created_at", "updated_at")
+        with self._lock, self._get_conn() as conn:
+            rows = conn.execute(
+                f"SELECT {', '.join(columns)} FROM chat_runs "
+                "WHERE session_id=? ORDER BY user_message_id, rowid", (session_id,),
+            ).fetchall()
+        return [dict(zip(columns, row, strict=True)) for row in rows]
 
     @staticmethod
     def _artifact_from_row(
@@ -361,6 +430,28 @@ class SessionManager:
         with self._lock:
             return self._memories.get(session_id)
 
+    def begin_run(self, session_id: str | None, message: str) -> tuple[str, Memory, list[MemoryMessage], dict]:
+        """在管理器锁内关联本轮用户消息，防止并发请求错配消息 ID。"""
+        with self._lock:
+            sid, memory, history = self.begin_user_turn(session_id, message)
+            user_message_id = memory.messages[-1].get("message_id")
+            if user_message_id is None:
+                raise RuntimeError("本轮用户消息未持久化")
+            run = self._store.start_run(sid, user_message_id)
+            return sid, memory, history, run
+
+    def update_run(
+        self, run: dict, memory: Memory, *, content: str, thinking: str,
+        status: RunStatus = "running", error: str = "", assistant_message_id: int | None = None,
+    ) -> bool:
+        """拒绝删除会话后的迟到写入，快照与终态使用同一次事务保存。"""
+        with self._lock:
+            if self._memories.get(run["session_id"]) is not memory or not memory.active:
+                return False
+            return self._store.update_run(
+                run["run_id"], content=content, thinking=thinking, status=status,
+                error=error, assistant_message_id=assistant_message_id)
+
     def list_sessions(self) -> list[dict]:
         with self._lock:
             self._store.purge_empty_sessions()
@@ -433,6 +524,7 @@ class SessionManager:
             return {
                 "messages": self._store.get_messages(session_id),
                 "artifacts": self._store.list_artifacts(session_id),
+                "runs": self._store.list_runs(session_id),
             }
 
     def delete(self, session_id: str) -> bool:

@@ -54,6 +54,39 @@ def test_sqlite_operation_commits_or_rolls_back_and_closes(store_type, tmp_path,
 
 
 class TestSessionStore:
+    def test_run_snapshot_survives_restart_and_terminal_state_rejects_late_updates(self, tmp_path):
+        db_path = tmp_path / "run-history.db"
+        store = SessionStore(db_path)
+        manager = SessionManager(store, facts_path=tmp_path / "facts.json")
+        sid, memory, history, run = manager.begin_run(None, "研究公司")
+        assert history == []
+        assert manager.update_run(run, memory, content="已有部分回答", thinking="核对资料")
+
+        restarted = SessionManager(SessionStore(db_path), facts_path=tmp_path / "facts.json")
+        detail = restarted.get_session_detail(sid)
+        assert detail is not None
+        assert detail["runs"][0]["status"] == "running"
+        assert detail["runs"][0]["content"] == "已有部分回答"
+        assert len(detail["messages"]) == 1  # 不把快照伪造成助手正文
+        assert manager.update_run(run, memory, content="已有部分回答", thinking="核对资料",
+                                  status="failed", error="模型连接失败")
+        assert not manager.update_run(run, memory, content="迟到正文", thinking="", status="completed")
+        final = store.list_runs(sid)[0]
+        assert final["status"] == "failed" and final["content"] == "已有部分回答"
+        assert manager.delete(sid)
+        assert not manager.update_run(run, memory, content="删除后正文", thinking="")
+        assert store.list_runs(sid) == []
+
+    def test_old_messages_are_preserved_without_invented_run_status(self, tmp_path):
+        db_path = tmp_path / "old-history.db"
+        store = SessionStore(db_path)
+        store.create_session("old", "旧会话")
+        message_id = store.append_message("old", "assistant", "目标: 研究\n完成: 0/1 步骤")
+        restarted = SessionStore(db_path)
+        assert restarted.list_runs("old") == []
+        assert restarted.get_messages("old") == [
+            {"message_id": message_id, "role": "assistant", "content": "目标: 研究\n完成: 0/1 步骤"}]
+
     def test_initialization_migrates_legacy_database_title_source(self, tmp_path):
         """旧会话库升级后应清理没有消息的历史会话。"""
         db_path = tmp_path / "legacy.db"
@@ -310,6 +343,7 @@ class TestSessionManager:
                 "content": "继续分析",
             }],
             "artifacts": [artifact],
+            "runs": [],
         }
         assert mgr.get_artifact(artifact["artifact_id"]) == artifact
 

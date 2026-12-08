@@ -5,7 +5,6 @@
 """
 import json
 import logging
-import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -41,6 +40,7 @@ class AgentOutcome:
     final_reply: str
     thinking: str = ""
     tool_calls: list[dict] = field(default_factory=list)
+    assistant_message_id: int | None = None
     # tool_calls 元素: {"tool", "args", "status": "success|error", "summary"}
 
 
@@ -151,7 +151,8 @@ class ReActExecutor:
         final_reply = ""
         thinking = ""
         final_reply_streamed = False
-        started_at = time.monotonic()
+        streamed_models: set[str] = set()
+        thinking_models: set[str] = set()
         completed = False
         try:
             async for event in agent.astream_events(
@@ -163,19 +164,19 @@ class ReActExecutor:
                     # 工具调用参数流不当作推理文本。DeepSeek 的 reasoning_content
                     # 常位于 additional_kwargs 且正文 content 为空，不能据 content
                     # 是否为空决定跳过。
-                    if chunk and not getattr(chunk, "tool_call_chunks", None) and on_event:
-                        # 工具完成后紧接的模型输出是面向用户的最终回答，必须
-                        # 作为正文增量推送；此前统一标为 thinking 导致正文只能
-                        # 在整个 agent 结束、重载历史后才出现。
+                    if chunk and on_event:
                         normalized = normalize_model_message(chunk)
-                        event_type = "text_delta" if tool_calls else "thinking"
-                        if event_type == "thinking":
-                            stream_content = normalized.get("thinking") or normalized["text"]
-                        else:
-                            stream_content = normalized["text"]
-                        if stream_content:
-                            on_event({"type": event_type, "content": stream_content})
-                            final_reply_streamed = final_reply_streamed or event_type == "text_delta"
+                        reasoning = normalized.get("thinking", "")
+                        if reasoning:
+                            separator = "\n\n" if thinking_models and run_id not in thinking_models else ""
+                            thinking_models.add(run_id)
+                            on_event({"type": "thinking", "content": separator + reasoning})
+                        # 工具参数与正文分开提取；正文类型不依赖工具是否执行过。
+                        if normalized["text"]:
+                            separator = "\n\n" if streamed_models and run_id not in streamed_models else ""
+                            streamed_models.add(run_id)
+                            on_event({"type": "text_delta", "content": separator + normalized["text"]})
+                            final_reply_streamed = True
                 elif etype == "on_tool_start":
                     data = event.get("data", {})
                     args = data.get("input", {})
@@ -211,12 +212,12 @@ class ReActExecutor:
                                   "message_id": message_id})
             # 必须在关闭 checkpointer 之前读取终态（SQLite 连接关闭后无法查询）
             state = await agent.aget_state(config)
-            for msg in reversed(state.values.get("messages", [])):
-                if isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
-                    normalized = normalize_model_message(msg)
-                    final_reply = normalized["text"]
-                    thinking = normalized.get("thinking", "")
-                    break
+            # 仅汇总本轮新增模型消息；保留工具前后的正文与真实思考，排除传入历史。
+            outputs = [normalize_model_message(msg)
+                       for msg in state.values.get("messages", [])[len(messages):]
+                       if isinstance(msg, AIMessage)]
+            final_reply = "\n\n".join(item["text"] for item in outputs if item["text"])
+            thinking = "\n\n".join(item["thinking"] for item in outputs if item.get("thinking"))
             completed = True
         finally:
             if not completed:
@@ -225,16 +226,15 @@ class ReActExecutor:
                 })
             await close_checkpointer(agent)
         if not final_reply:
-            final_reply = "（模型未给出回答）"
+            raise RuntimeError("模型未返回有效回复，请重试")
         # 少数模型/测试实现不触发 token stream 事件。仍在返回最终 outcome 前
         # 补发一次正文增量，保证前端无需等待切换会话才能显示回答。
         if on_event and not final_reply_streamed:
             on_event({"type": "text_delta", "content": final_reply})
-        self._memory.add_message(
+        assistant_message_id = self._memory.add_message(
             "assistant", encode_message_content(
                 final_reply,
                 thinking,
-                thinking_duration_seconds=time.monotonic() - started_at if thinking else None,
             ))
         return AgentOutcome(final_reply=final_reply, thinking=thinking,
-                            tool_calls=tool_calls)
+                            tool_calls=tool_calls, assistant_message_id=assistant_message_id)

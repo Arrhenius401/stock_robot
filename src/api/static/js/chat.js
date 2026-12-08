@@ -30,39 +30,74 @@ function mdDiv(text) {
   return div;
 }
 
-function formatThinkingDuration(seconds) {
-  const value = Number(seconds);
-  return Number.isFinite(value) && value > 0 ? `（用时 ${Math.max(1, Math.round(value))} 秒）` : "";
-}
-
-function thinkingDetails(text, fallback = false, durationSeconds = null,
-    open = true, onToggle = null) {
-  const content = typeof text === "string" && text.trim()
-    ? text : (fallback ? "思考中..." : "");
-  if (!content) return null;
+function thinkingDetails(text, active = false, open = false, onToggle = null) {
+  if (typeof text !== "string" || !text.trim() || text.trim() === "思考中...") return null;
   const details = el("details", "message-thinking");
   details.open = open;
   const summary = el("summary", "message-thinking-summary");
   summary.appendChild(el("span", "message-thinking-icon", "✳"));
-  summary.appendChild(el("span", "message-thinking-label",
-    fallback ? "思考中..." : `已思考${formatThinkingDuration(durationSeconds)}`));
+  summary.appendChild(el("span", "message-thinking-label", active ? "思考中…" : "思考过程"));
   summary.appendChild(el("span", "message-thinking-chevron", "›"));
   details.appendChild(summary);
-  // 推理明文不做 markdown 渲染，避免 `**`/反引号等符号干扰阅读
   const body = el("div", "message-thinking-body");
-  body.textContent = content;
+  body.textContent = text;
   details.appendChild(body);
-  if (onToggle) details.addEventListener("toggle", onToggle);
+  if (onToggle) summary.addEventListener("click", () => onToggle(!details.open));
   return details;
 }
 
-function assistantMessage(content, thinking = "", thinkingDurationSeconds = null) {
-  const node = el("div", "assistant-message");
-  const isFallback = typeof thinking === "string" && thinking.trim() === "思考中...";
-  const details = thinkingDetails(thinking, isFallback, thinkingDurationSeconds);
-  if (details) node.appendChild(details);
-  node.appendChild(mdDiv(content));
+function assistantIdentity() {
+  const node = el("div", "assistant-identity");
+  node.appendChild(el("span", "assistant-identity-icon", "✳"));
+  node.appendChild(el("span", "", "Stock Robot"));
   return node;
+}
+
+const historyThinkingOpen = new Map();
+
+function assistantMessage(content, thinking = "", _duration = null, message = {}) {
+  const node = el("div", "assistant-message");
+  node.appendChild(assistantIdentity());
+  const foldKey = message.historyRunId || `${store.currentSessionId}:${messageId(message)}`;
+  const details = thinkingDetails(thinking, false, historyThinkingOpen.get(foldKey) === true,
+    (open) => { historyThinkingOpen.set(foldKey, open); });
+  if (details) node.appendChild(details);
+  if (content) node.appendChild(mdDiv(content));
+  if (message.run_status && message.run_status !== "completed") {
+    node.appendChild(interruptedCard(() => sendMessage(message.retry_prompt),
+      message.run_error || "上次回复未确认完成"));
+  }
+  return node;
+}
+
+function mergeHistoryRuns(messages, runs, activeRuns) {
+  const activeIds = new Set(activeRuns.map(run => run.serverRunId));
+  const liveAssistantIds = new Set(runs.filter(run => activeIds.has(run.run_id))
+    .map(run => String(run.assistant_message_id)));
+  messages = messages.filter(m => m.role !== "assistant" || !liveAssistantIds.has(String(messageId(m))));
+  const saved = runs.filter(run => !activeIds.has(run.run_id));
+  const byAssistant = new Map(saved.filter(run => run.assistant_message_id != null)
+    .map(run => [String(run.assistant_message_id), run]));
+  const byUser = new Map(saved.filter(run => run.assistant_message_id == null)
+    .map(run => [String(run.user_message_id), run]));
+  const prompts = new Map(messages.filter(m => m.role === "user").map(m => [String(messageId(m)), m.content]));
+  const result = [];
+  let pending = null;
+  const decorate = (m, run) => ({ ...m, content: run.content, thinking: run.thinking,
+    run_status: run.status, run_error: run.error, historyRunId: run.run_id,
+    retry_prompt: prompts.get(String(run.user_message_id)) || "" });
+  const flush = () => {
+    if (pending) result.push(decorate({ role: "assistant" }, pending));
+    pending = null;
+  };
+  for (const m of messages) {
+    if (m.role === "user") flush();
+    const run = byAssistant.get(String(messageId(m)));
+    result.push(run ? decorate(m, run) : m);
+    if (m.role === "user") pending = byUser.get(String(messageId(m))) || null;
+  }
+  flush();
+  return result;
 }
 
 function appendUser(text) {
@@ -203,30 +238,25 @@ export function cancelSessionRuns(sessionId) {
 function buildRunBubble(run) {
   const wrap = el("div", "msg agent");
   wrap.dataset.runId = run.id;
-  const content = el("div", "content");
+  const content = el("div", "assistant-message");
   wrap.appendChild(content);
-
-  const duration = run.done ? (Date.now() - run.startedAt) / 1000 : null;
-  // 流式重建时保留用户手动折叠状态，避免每次增量强制重新展开
-  const details = thinkingDetails(
-    run.thinking, run.thinkingFallback, duration, run.thinkingOpen !== false,
-    (event) => { run.thinkingOpen = event.target.open; });
+  content.appendChild(assistantIdentity());
+  const details = thinkingDetails(run.thinking, !run.done && run.phase === "thinking",
+    run.thinkingOpen !== false, (open) => { run.thinkingOpen = open; run.thinkingTouched = true; });
   if (details) content.appendChild(details);
-  if (run.plan?.mode === "gold" && !run.done && !run.answers.length && !run.error) {
-    content.appendChild(el("div", "report-summary-meta", run.progress?.label || "正在采集金价与长期因子…"));
+  if (!run.done && !run.error && !run.interrupted) {
+    const toolsRunning = Object.values(run.toolCalls).some(tool => tool.status === "running");
+    const label = toolsRunning ? "正在查询资料…" : run.phase === "answer" ? "正在生成回答…"
+      : run.phase === "thinking" ? "思考中…" : run.progress?.label || "正在准备回复…";
+    const status = el("div", "message-run-status", label);
+    status.setAttribute("role", "status");
+    content.appendChild(status);
   }
   for (const answer of run.answers) content.appendChild(mdDiv(answer));
   for (const artifact of run.artifacts) appendReportSummary(artifact, content);
-  if (run.error) {
-    const card = el("div", "error-card");
-    card.appendChild(el("div", "error-msg", run.error));
-    content.appendChild(card);
-  }
-  if (run.interrupted) {
-    content.appendChild(interruptedCard(() => {
-      removeRun(run);
-      sendMessage(run.message);
-    }, run.interruptedMessage));
+  if (run.error || run.interrupted) {
+    content.appendChild(interruptedCard(() => sendMessage(run.message),
+      run.error || run.interruptedMessage || "连接中断"));
   }
   return wrap;
 }
@@ -249,10 +279,11 @@ export function renderSessionRuns(sessionId) {
   }
 }
 
-export function renderMessageHistory(messages, artifacts = []) {
+export function renderMessageHistory(messages, artifacts = [], runs = []) {
   clearChatScroll();
   const activeRuns = (store.sessionRuns[store.currentSessionId] || [])
     .filter((run) => !run.done);
+  messages = mergeHistoryRuns(messages, runs, activeRuns);
   const liveArtifacts = activeRuns.flatMap((run) => run.artifacts);
   const liveArtifactIds = new Set(liveArtifacts
     .map((artifact) => artifactId(artifact)).filter((id) => id != null));
@@ -283,7 +314,7 @@ export function renderMessageHistory(messages, artifacts = []) {
       }
     } else if (m.role === "assistant") {
       appendBubble("agent", assistantMessage(
-        m.content, m.thinking || "", m.thinking_duration_seconds));
+        m.content, m.thinking || "", null, m));
       for (const artifact of pendingCards) {
         appendReportSummary(artifact);
       }
@@ -326,9 +357,11 @@ export async function sendMessage(text) {
       message: msg,
       startedAt: Date.now(),
       thinking: "",
-      thinkingFallback: true,
+      phase: "preparing",
+      thinkingTouched: false,
+      bodyStarted: false,
+      serverRunId: null,
       thinkingOpen: true,
-      plan: null,
       progress: null,
       toolCalls: {},
       resultTools: [],
@@ -395,7 +428,18 @@ export async function sendMessage(text) {
       scrollEl().appendChild(run.mount);
     }
 
+    const beginAnswer = () => {
+      run.phase = "answer";
+      if (!run.bodyStarted && !run.thinkingTouched) run.thinkingOpen = false;
+      run.bodyStarted = true;
+    };
     const handlers = {
+      session: (e) => {
+        if (!adoptSession(e.session_id)) return;
+        run.serverRunId = e.run_id;
+        run.userMessageId = e.user_message_id;
+        renderRun(run);
+      },
       session_title: (e) => {
         const sessionId = e.session_id || streamSid;
         if (!adoptSession(sessionId) || sessionId !== streamSid) return;
@@ -429,23 +473,17 @@ export async function sendMessage(text) {
         else run.artifacts.push(cached);
         renderRun(run);
       },
-      plan: (e) => {
-        if (!adoptSession(e.session_id || streamSid)) return;
-        run.plan = e;
-        // 旧 plan 模式无模型推理，带步骤的 plan 事件不显示思考占位
-        if ((e.steps || []).length || e.mode === "gold") run.thinkingFallback = false;
-        renderRun(run);
-      },
       thinking: (e) => {
-        if (!runIsValid(run)) return;
+        if (!runIsValid(run) || run.done) return;
         if (typeof e.content === "string" && e.content.trim()) {
           run.thinking += e.content;
-          run.thinkingFallback = false;
+          run.phase = "thinking";
         }
         renderRun(run);
       },
       tool_call: (e) => {
-        if (!runIsValid(run)) return;
+        if (!runIsValid(run) || run.done) return;
+        run.phase = "tool";
         const key = e.run_id || "default";
         run.toolCalls[key] = {
           tool: e.tool,
@@ -457,7 +495,7 @@ export async function sendMessage(text) {
         renderRun(run);
       },
       tool_result: (e) => {
-        if (!runIsValid(run)) return;
+        if (!runIsValid(run) || run.done) return;
         const key = e.run_id || "default";
         run.toolCalls[key] = {
           ...(run.toolCalls[key] || { tool: e.tool || "tool" }),
@@ -469,29 +507,26 @@ export async function sendMessage(text) {
         renderRun(run);
       },
       progress: (e) => {
-        if (!runIsValid(run)) return;
+        if (!runIsValid(run) || run.done) return;
         run.progress = e;
+        run.phase = "preparing";
         renderRun(run);
-      },
-      result: (e) => {
-        if (!runIsValid(run)) return;
-        if (e.summary) run.answers.push(e.summary);
-        run.resultTools = e.tool_results || [];
-        renderRun(run);
-        bus.dispatchEvent(new Event("chat-done"));
       },
       error: (e) => {
-        if (!runIsValid(run)) return;
+        if (!runIsValid(run) || run.done) return;
         run.error = e.message || "处理请求时出错";
+        run.done = true;
+        if (streamSid) markSessionDetailStale(streamSid);
         renderRun(run);
         bus.dispatchEvent(new Event("chat-done"));
       },
       text: (e) => {
-        if (!runIsValid(run)) return;
+        if (!runIsValid(run) || run.done) return;
         if (typeof e.thinking === "string" && e.thinking.trim()) {
           run.thinking = e.thinking;
-          run.thinkingFallback = false;
+
         }
+        beginAnswer();
         if (e.content) {
           // 流式片段已展示时，最终事件携带的是完整正文，替换而非重复追加。
           run.answers = run.answerStreamed ? [e.content] : [...run.answers, e.content];
@@ -500,7 +535,8 @@ export async function sendMessage(text) {
         bus.dispatchEvent(new Event("chat-done"));
       },
       text_delta: (e) => {
-        if (!runIsValid(run) || !e.content) return;
+        if (!runIsValid(run) || run.done || !e.content) return;
+        beginAnswer();
         run.answerStreamed = true;
         if (!run.answers.length) run.answers.push("");
         run.answers[run.answers.length - 1] += e.content;
@@ -509,28 +545,29 @@ export async function sendMessage(text) {
       done: () => {
         if (!runIsValid(run)) return;
         run.done = true;
-        if (streamSid && !run.committed && run.answers.length) {
-          const fallbackThinking = run.thinking || (run.thinkingFallback ? "思考中..." : "");
+        if (streamSid && !run.committed && (run.answers.length || run.thinking || run.error)) {
           (store.sessionMessages[streamSid] = store.sessionMessages[streamSid] || [])
-            .push({ role: "assistant", content: run.answers.join("\n\n"),
-              ...(fallbackThinking ? {
-                thinking: fallbackThinking,
-                thinking_duration_seconds: (Date.now() - run.startedAt) / 1000,
-              } : {}) });
+            .push({ role: "assistant", content: run.answers.join("\n\n"), thinking: run.thinking,
+              run_status: run.error ? "failed" : "completed", run_error: run.error,
+              retry_prompt: run.message });
           run.committed = true;
         }
         if (streamSid) markSessionDetailStale(streamSid);
         renderRun(run);
-        if (streamSid) {
-          store.sessionRuns[streamSid] = (store.sessionRuns[streamSid] || [])
-            .filter((item) => item !== run);
-        }
+        if (streamSid) store.sessionRuns[streamSid] = (store.sessionRuns[streamSid] || []).filter(item => item !== run);
         finish();
       },
     };
     try {
+      let closed = false;
+      const onDone = handlers.done;
+      handlers.done = () => { closed = true; onDone(); };
       await api.chatStream(msg, streamSid, handlers);
+      if (!closed && !run.done) throw new Error("连接中断");
     } catch {
+      if (run.cancelled) return;
+      run.done = true;
+      if (streamSid) markSessionDetailStale(streamSid);
       if (!runIsValid(run)) {
         // 冷启动时服务可能在 session_title 之前就断开。此前直接返回会让
         // 用户只看到自己的提问，以为 AI 没有回应；此时仍应展示可重试错误。

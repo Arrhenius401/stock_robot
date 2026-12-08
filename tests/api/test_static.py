@@ -1402,8 +1402,8 @@ api.chatStream = (_message, _sessionId, handlers) => {
 };
 const pendingSend = sendMessage("分析两个标的");
 await Promise.resolve();
-streamHandlers.result({
-  summary: "阶段结论",
+streamHandlers.text({
+  content: "阶段结论",
   tool_results: [
         { tool: "analyze_stock", symbol: "000001", status: "done",
           content: "000001 原始结果", message_id: 101 },
@@ -1543,7 +1543,7 @@ if (!sawLive) throw new Error("流式正文处理器未在结束前完成渲染"
         _run_node(tmp_path, script)
 
     def test_assistant_thinking_precedes_body_and_can_be_collapsed(self, tmp_path):
-        """历史消息的思考区应位于正文前，默认展开且保留可收起入口。"""
+        """历史思考在正文前，默认收起且保留入口。"""
         chat_url = json.dumps(_module_url("src/api/static/js/chat.js"))
         state_url = json.dumps(_module_url("src/api/static/js/state.js"))
         script = _DOM_STUB + r"""
@@ -1555,14 +1555,14 @@ renderMessageHistory([{
   role: "assistant", content: "这是独立的正文。", thinking: "这是可展开的思考。",
 }], []);
 const message = byClass(chatScroll, "assistant-message")[0];
-if (!message || !message.children[0].classList.contains("message-thinking")
-    || !message.children[0].open || !message.children[1].classList.contains("md")
-    || !message.children[0].textContent.includes("已思考")) {
+if (!message || !message.children[1].classList.contains("message-thinking")
+    || message.children[1].open || !message.children[2].classList.contains("md")
+    || !message.children[1].textContent.includes("思考过程")) {
   throw new Error("思考区没有在正文前默认展开，或缺少已思考入口");
 }
-message.children[0].open = false;
-if (message.children[0].open || !message.children[0].textContent.includes("已思考")
-    || !message.children[1].innerHTML.includes("这是独立的正文。")) {
+message.children[1].open = false;
+if (message.children[1].open || !message.children[1].textContent.includes("思考过程")
+    || !message.children[2].innerHTML.includes("这是独立的正文。")) {
   throw new Error("收起思考后未保留入口，或错误隐藏了正文");
 }
 """.replace("__CHAT_URL__", chat_url).replace("__STATE_URL__", state_url)
@@ -1583,13 +1583,13 @@ const { sendMessage } = await import(__CHAT_URL__);
 store.currentSessionId = "s1";
 api.chatStream = async (_message, _sessionId, handlers) => {
   handlers.session_title({ session_id: "s1", title: "思考流测试" });
-  handlers.plan({ session_id: "s1", steps: ["内部步骤"] });
+  handlers.session({ session_id: "s1", steps: ["内部步骤"] });
   handlers.thinking({ content: { opaque: true } });
   handlers.thinking({ content: "正在核对数据" });
   // 用户手动收起思考区（stub 无原生 toggle，手动派发）
   const thinking = byClass(chatScroll, "message-thinking")[0];
+  thinking.children[0].click();
   thinking.open = false;
-  thinking.dispatchEvent({ type: "toggle", target: thinking });
   handlers.tool_result({ tool: "analyze_stock", content: "内部工具结果" });
   handlers.text({ content: "最终正文" });
   handlers.done({});
@@ -1612,8 +1612,89 @@ if (!visibleHtml.includes("最终正文")
         script = script.replace("__STATE_URL__", state_url)
         _run_node(tmp_path, script)
 
-    def test_thinking_fallback_survives_after_final_body(self, tmp_path):
-        """无法提取明文思考时，正文结束后仍保留可展开的思考占位。"""
+    @pytest.mark.parametrize("ending", ["eof", "error"])
+    def test_partial_reply_terminal_state_and_failed_history(self, tmp_path, ending):
+        """断流或错误保留正文，迟到片段不激活终态，历史未完成轮次可恢复。"""
+        script = _DOM_STUB + r'''
+const chatScroll = makeElement("chatScroll");
+makeElement("chatInput", "textarea");
+makeElement("sendBtn", "button");
+const { api } = await import(__API_URL__);
+const { store } = await import(__STATE_URL__);
+const { sendMessage, renderMessageHistory } = await import(__CHAT_URL__);
+store.currentSessionId = "s1";
+api.chatStream = async (_message, _sessionId, handlers) => {
+  handlers.session({ session_id: "s1", run_id: "r1", user_message_id: 1 });
+  handlers.thinking({ content: "核对资料" });
+  handlers.text_delta({ content: "部分回答" });
+  if (__ENDING__ === "error") {
+    handlers.error({ message: "本轮失败" });
+    handlers.text_delta({ content: "迟到正文" });
+    handlers.thinking({ content: "迟到思考" });
+    handlers.done();
+  }
+};
+await sendMessage("研究问题");
+const html = descendants(chatScroll).map(item => item.innerHTML).join("\n");
+if (!html.includes("部分回答") || html.includes("迟到正文")
+    || chatScroll.textContent.includes("迟到思考")
+    || byClass(chatScroll, "message-run-status").length
+    || !byClass(chatScroll, "btn-retry").length) throw new Error("终态或断流处理错误");
+store.sessionRuns.s1 = [];
+renderMessageHistory([{ role: "user", content: "研究问题", message_id: 1 }], [], [{
+  run_id: "r1", user_message_id: 1, assistant_message_id: null, status: "running",
+  content: "部分回答", thinking: "核对资料", error: ""
+}]);
+if (!chatScroll.textContent.includes("上次回复未确认完成")
+    || !chatScroll.textContent.includes("核对资料")
+    || byClass(chatScroll, "message-run-status").length) throw new Error("历史误判仍在执行");
+'''
+        for token, value in {
+            "__API_URL__": json.dumps(_module_url("src/api/static/js/api.js")),
+            "__STATE_URL__": json.dumps(_module_url("src/api/static/js/state.js")),
+            "__CHAT_URL__": json.dumps(_module_url("src/api/static/js/chat.js")),
+            "__ENDING__": json.dumps(ending),
+        }.items():
+            script = script.replace(token, value)
+        _run_node(tmp_path, script)
+
+    def test_saved_reply_during_title_refinement_does_not_duplicate_live_bubble(self, tmp_path):
+        """已入库助手与仍在等待标题的实时轮次，只显示一份正文。"""
+        script = _DOM_STUB + r'''
+const chatScroll = makeElement("chatScroll");
+makeElement("chatInput", "textarea"); makeElement("sendBtn", "button");
+const { api } = await import(__API_URL__);
+const { store } = await import(__STATE_URL__);
+const { sendMessage, renderMessageHistory } = await import(__CHAT_URL__);
+store.currentSessionId = "s1";
+let handlers, release;
+api.chatStream = async (_message, _sid, h) => {
+  handlers = h;
+  h.session({ session_id: "s1", run_id: "r1", user_message_id: 1 });
+  h.text({ content: "唯一回答" });
+  await new Promise(resolve => { release = resolve; });
+};
+const pending = sendMessage("问题");
+await Promise.resolve();
+renderMessageHistory([
+  { role: "user", content: "问题", message_id: 1 },
+  { role: "assistant", content: "唯一回答", message_id: 2 }
+], [], [{ run_id: "r1", user_message_id: 1, assistant_message_id: 2,
+  status: "completed", content: "唯一回答", thinking: "" }]);
+const html = descendants(chatScroll).map(n => n.innerHTML).join("\n");
+if ((html.match(/唯一回答/g) || []).length !== 1) throw new Error("标题收尾窗口正文重复");
+handlers.done(); release(); await pending;
+'''
+        for token, value in {
+            "__API_URL__": json.dumps(_module_url("src/api/static/js/api.js")),
+            "__STATE_URL__": json.dumps(_module_url("src/api/static/js/state.js")),
+            "__CHAT_URL__": json.dumps(_module_url("src/api/static/js/chat.js")),
+        }.items():
+            script = script.replace(token, value)
+        _run_node(tmp_path, script)
+
+    def test_no_thinking_placeholder_after_final_body(self, tmp_path):
+        """没有真实思考时，完成后不保留占位且不污染历史。"""
         chat_url = json.dumps(_module_url("src/api/static/js/chat.js"))
         api_url = json.dumps(_module_url("src/api/static/js/api.js"))
         state_url = json.dumps(_module_url("src/api/static/js/state.js"))
@@ -1634,14 +1715,10 @@ api.chatStream = async (_message, _sessionId, handlers) => {
 await sendMessage("测试无明文思考");
 const thinking = byClass(chatScroll, "message-thinking")[0];
 const visibleHtml = descendants(chatScroll).map((item) => item.innerHTML).join("\n");
-if (!thinking || !thinking.open || !thinking.textContent.includes("思考中...")
-    || !visibleHtml.includes("最终正文")) {
-  throw new Error("正文完成后丢失了思考占位或正文");
-}
-thinking.open = false;
-if (thinking.open || !thinking.textContent.includes("思考中...")
-    || !visibleHtml.includes("最终正文")) {
-  throw new Error("收起思考占位后没有保留入口，或错误隐藏了正文");
+if (thinking || !visibleHtml.includes("最终正文")
+    || byClass(chatScroll, "message-run-status").length
+    || store.sessionMessages.s1.some(m => m.thinking === "思考中...")) {
+  throw new Error("完成后仍有空思考占位或进行中状态，或丢失正文");
 }
 """.replace("__CHAT_URL__", chat_url).replace("__API_URL__", api_url)
         script = script.replace("__STATE_URL__", state_url)
@@ -1697,7 +1774,7 @@ let resolveStream;
 api.chatStream = (_message, sessionId, streamHandlers) => {
   if (sessionId !== draftId) throw new Error("首条消息必须携带草稿 ID");
   handlers = streamHandlers;
-  handlers.plan({ session_id: "server-1", steps: [] });
+  handlers.session({ session_id: "server-1", steps: [] });
   handlers.session_title({ session_id: "server-1", title: "真实会话" });
   return new Promise((resolve) => { resolveStream = resolve; });
 };
@@ -1766,7 +1843,7 @@ const pending = sendMessage("会被取消的问题");
 await Promise.resolve();
 await document.getElementById("newSessionBtn").click();
 handlers.session_title({ session_id: "server-late", title: "迟到标题" });
-handlers.plan({ session_id: "server-late", steps: [] });
+handlers.session({ session_id: "server-late", steps: [] });
 handlers.artifact({ artifact: {
   artifact_id: "late-artifact", session_id: "server-late",
   payload: { symbol: "000001", name: "迟到成果" },
