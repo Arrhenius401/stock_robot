@@ -8,15 +8,12 @@ from tests.api.test_static import _DOM_STUB, _run_node
 def _script(body: str) -> str:
     url = Path('src/api/static/js/radar-stock-view.js').resolve().as_uri()
     return _DOM_STUB + '\n' + "import assert from 'node:assert/strict';\n" + f"const {{renderRadarStockPool: renderOriginal}} = await import({json.dumps(url)});\n" + r"""
-const renderRadarStockPool = (root,header,pool,payload,options={}) => renderOriginal(root,header,pool,payload,{...options,legacy:true});
+const renderRadarStockPool = (root,header,pool,payload,options={}) => renderOriginal(root,header,pool,payload,{taskUI: {select() {}}, ...options, legacy:true});
 Element.prototype.append = function(...children) { children.forEach(child => this.appendChild(child)); };
 globalThis.innerWidth = 1280; globalThis.innerHeight = 900;
 const events = {};
 window.addEventListener = (name, callback) => { (events[name] ||= []).push(callback); };
 window.removeEventListener = (name, callback) => { events[name] = (events[name] || []).filter(item => item !== callback); };
-let timers = new Map(), timerId = 0;
-window.setTimeout = callback => { timers.set(++timerId, callback); return timerId; };
-window.clearTimeout = id => timers.delete(id);
 const tick = async () => { for(let i = 0; i < 12; i++) await Promise.resolve(); };
 const find = (root, text) => descendants(root).find(el => el.tagName === 'BUTTON' && el.textContent === text);
 const click = async (root, text) => { const b = find(root, text); assert.ok(b, text); assert.equal(b.disabled, false, text); await b.click(); await tick(); };
@@ -75,15 +72,25 @@ assert.equal(find(root, '新增 / 恢复正式成员').disabled, true); dispose(
 """))
 
 
-def test_stock_task_poll_is_single_chain_and_stops_on_switch(tmp_path):
+def test_stock_management_uses_shared_tasks(tmp_path):
     _run_node(tmp_path, _script(r"""
-let latest = 0;
-const request = async (url, options) => { calls.push([url, options]); if (url.includes('/updates/')) { latest++; return latest === 1 ? null : {run_id:'task1', status:'running', phase:'collect'}; } return {run_id:'task1', status:'queued'}; };
-const dispose = renderRadarStockPool(root, header, pool, empty, {request, isCurrent: () => current}); await tick();
-await click(root, '准备候选'); assert.equal(timers.size, 1); assert.ok(calls.some(([url]) => url.endsWith('/updates/task1')));
-const start = calls.find(([url]) => url.endsWith('/discover')); assert.deepEqual(JSON.parse(start[1].body), {pool_id: pool.id});
-const timer = [...timers.values()][0]; timers.clear(); await timer(); await tick(); assert.equal(timers.size, 1);
-current = false; const count = calls.length; const stop = [...timers.values()][0]; timers.clear(); await stop(); await tick(); assert.equal(calls.length, count); assert.equal(timers.size, 0); dispose();
+const tasks = [];
+const taskUI = {
+ select: selected => tasks.push(['select', selected.id]),
+ start: async (selected, kind) => {
+   tasks.push([kind, selected.id]);
+   if (kind === 'discover_candidates') throw new Error('网络中断');
+ },
+ confirmFinancial: async selected => tasks.push(['financial_review', selected.id])
+};
+const request = async url => { assert.ok(!url.includes('/updates/')); return list(); };
+const dispose = renderRadarStockPool(root, header, pool, {items:[{status:'active'}]}, {request, taskUI}); await tick();
+await click(root, '准备候选');
+assert.ok(root.textContent.includes('任务未能启动：网络中断'));
+assert.equal(refresh.disabled, false); await refresh.onclick();
+await click(root, '财务复核');
+assert.deepEqual(tasks, ['select', 'discover_candidates', 'refresh_members', 'financial_review'].map(kind => [kind, pool.id]));
+dispose();
 """))
 
 

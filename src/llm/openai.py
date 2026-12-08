@@ -34,12 +34,17 @@ class OpenAIAdapter(LLMBackend):
         if base_url:
             client_kwargs["base_url"] = base_url
         self._client = OpenAI(**client_kwargs)
+        self._cache_endpoint = str(self._client.base_url)
         # 提前加载 SDK 延迟资源，避免首次导入占用生成截止预算。
         _ = self._client.chat.completions
 
     @property
     def model_name(self) -> str:
         return self._model
+
+    def cache_identity(self) -> dict[str, Any] | None:
+        return self._cache_identity("openai", self._cache_endpoint,
+                                    temperature=self._temperature, max_tokens=self._max_tokens)
 
     def generate(self, prompt: str, system: str | None = None, **kwargs) -> str:
         messages = []

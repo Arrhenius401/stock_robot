@@ -305,19 +305,15 @@ class ScreenStocksTool:
             from data.industry_classifier import IndustryClassifier
             classifier = IndustryClassifier()
 
-            # IndustryClassifier 仅提供 symbol→行业 单向查表，
-            # 此处反向遍历 _mapping 按行业名称模糊匹配
-            matching = []
-            for entry in classifier._mapping.values():
-                sw1 = entry.sw_level1 or ""
-                sw2 = entry.sw_level2 or ""
-                if industry in sw1 or industry in sw2:
-                    matching.append({
-                        "symbol": entry.symbol,
-                        "sw_level1": sw1,
-                        "sw_level2": sw2,
-                        "style_category": entry.style_category,
-                    })
+            matching = [
+                {
+                    "symbol": entry.symbol,
+                    "sw_level1": entry.sw_level1 or "",
+                    "sw_level2": entry.sw_level2 or "",
+                    "style_category": entry.style_category,
+                }
+                for entry in classifier.get_stocks_by_industry(industry)
+            ]
 
             if not matching:
                 return ToolResult(

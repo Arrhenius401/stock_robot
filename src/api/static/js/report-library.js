@@ -1,8 +1,8 @@
-import { api } from "./api.js?v=20261127-task19-final";
+import { api } from "./api.js?v=h2-web-login";
 import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
 import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
 import { bus } from "./state.js?v=20261127-task19-final";
-import { localizeReportMarkdown, renderStockMarkdownReport, renderStockReport } from "./report-renderer.js?v=20261127-price-note";
+import { localizeReportMarkdown, renderStockMarkdownReport, renderStockReport } from "./report-renderer.js?v=20261207-margin-units";
 
 const TYPE_LABELS = {
   stock: "个股",

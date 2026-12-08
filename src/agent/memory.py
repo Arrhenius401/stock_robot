@@ -18,6 +18,9 @@ class MemoryMessage(TypedDict):
     message_id: NotRequired[int]
 
 
+TURN_MESSAGE_LIMIT = 10
+
+
 class TaskStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
@@ -113,6 +116,22 @@ class Memory:
         with self._state_lock:
             self._active = False
 
+    def begin_user_turn(self, content: str) -> list[MemoryMessage]:
+        """保存本轮消息，并返回写入前的历史副本。"""
+        with self._state_lock:
+            limit = min(TURN_MESSAGE_LIMIT, self._max_messages) - 1
+            history = self.get_context_window(limit) if limit > 0 else []
+            self.add_message("user", content)
+            return history
+
+    def discard_tool_messages(self, message_ids: set[int]) -> None:
+        """从上下文移除失败工具轮次写入的消息。"""
+        with self._state_lock:
+            self.messages = [
+                message for message in self.messages
+                if message["role"] != "tool" or message.get("message_id") not in message_ids
+            ]
+
     @property
     def active(self) -> bool:
         """返回当前 Memory 是否仍允许持久化本轮执行结果。"""
@@ -127,7 +146,8 @@ class Memory:
 
     def get_context_window(self, n: int = 20) -> list[MemoryMessage]:
         """返回最近 N 轮对话，供 Planner 使用"""
-        window = self.messages[-n:] if len(self.messages) > n else list(self.messages)
+        with self._state_lock:
+            window = [message.copy() for message in self.messages[-n:]] if n > 0 else []
         return [{**message, "content": model_tool_message(message["content"])}
                 if message["role"] == "tool" else message for message in window]
 

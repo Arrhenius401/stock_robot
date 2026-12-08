@@ -1,11 +1,25 @@
 // HTTP 封装：JSON 请求 + SSE 事件流消费
 import { bus } from "./state.js?v=20261127-task19-final";
 
+let logoutInProgress = false;
+let sessionExpiredDuringLogout = false;
+
 // 包装 fetch：网络层失败（fetch reject，通常为 "Failed to fetch"）派发 conn-down，
 // 成功则派发 conn-up，供顶栏全局连接状态条消费
-async function safeFetch(url, options) {
+function returnToLogin() {
+  // 主动退出也会撤销会话。等退出请求完成，避免并发请求覆盖退出提示。
+  if (logoutInProgress) {
+    sessionExpiredDuringLogout = true;
+    return;
+  }
+  const { pathname, search, hash } = location;
+  location.replace(`/login?expired=1&next=${encodeURIComponent(pathname + search)}${hash}`);
+}
+
+export async function safeFetch(url, options) {
   try {
     const resp = await fetch(url, options);
+    if (resp.status === 401 && resp.headers?.get("X-Stock-Robot-Login") === "required") returnToLogin();
     bus.dispatchEvent(new Event("conn-up"));
     return resp;
   } catch (err) {
@@ -59,6 +73,11 @@ export async function consumeSSE(url, body, handlers) {
         } catch {
           continue; // 半帧 JSON 不应出现（按 \n\n 分帧），防御性跳过
         }
+        if (event.type === "session_expired") {
+          returnToLogin();
+          await reader.cancel();
+          return;
+        }
         const handler = handlers[event.type];
         if (handler) handler(event);
       }
@@ -67,6 +86,28 @@ export async function consumeSSE(url, body, handlers) {
 }
 
 export const api = {
+  async webSession() {
+    const response = await safeFetch("/api/v1/auth/session");
+    return response.ok ? response.json() : null;
+  },
+  changeWebPassword(current, next, repeated) {
+    return request("/api/v1/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: current, new_password: next, repeat_password: repeated }),
+    });
+  },
+  async logoutWeb() {
+    logoutInProgress = true;
+    sessionExpiredDuringLogout = false;
+    try {
+      await request("/api/v1/auth/logout", { method: "POST" });
+      location.replace("/login?logout=1");
+    } catch (error) {
+      logoutInProgress = false;
+      if (sessionExpiredDuringLogout) returnToLogin();
+      throw error;
+    }
+  },
   chatStream(message, sessionId, handlers) {
     return consumeSSE("/api/v1/chat/stream",
                       { message, session_id: sessionId }, handlers);

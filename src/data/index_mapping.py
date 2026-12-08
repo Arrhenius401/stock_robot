@@ -1,8 +1,10 @@
 """指数目录、名称解析与人工核验的 ETF 跟踪关系。"""
 import csv
 import logging
+from copy import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
+from threading import Lock
 from typing import Literal, cast
 
 from data.global_index import GLOBAL_INDEX_MARKETS
@@ -11,6 +13,8 @@ from utils.paths import resource_root
 IndexStyle = Literal["broad", "sector", "overseas", "strategy"]
 INDEX_MARKETS = frozenset({"a-shares", "hk", "us", *GLOBAL_INDEX_MARKETS})
 _DATA = resource_root() / "data"
+_SOURCES = ("hsi", "cni", "csi1", "csi2", "sw", "nasdaq")
+_DEFAULT_CATALOG_LOCK = Lock()
 
 
 @dataclass
@@ -38,6 +42,25 @@ class IndexMappingEntry:
         return self.market in INDEX_MARKETS
 
 
+_FileVersion = tuple[int, int, int, int] | None
+_CatalogVersion = tuple[tuple[Path, _FileVersion], ...]
+_default_catalog: tuple[
+    _CatalogVersion, dict[str, IndexMappingEntry], dict[str, bool | float | None]
+] | None = None
+
+
+def _catalog_version(paths: tuple[Path, ...]) -> _CatalogVersion:
+    versions = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            version = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino)
+        except (FileNotFoundError, NotADirectoryError):
+            version = None
+        versions.append((path, version))
+    return tuple(versions)
+
+
 class IndexMapping:
     """从 CSV 加载目录；旧四列格式仍可读取。"""
 
@@ -51,21 +74,58 @@ class IndexMapping:
         self.catalog_status: dict[str, bool | float | None] = {
             'hsi_loaded': False, 'hsi_aliases_loaded': False, 'hsi_updated_at': None,
         }
-        self._load()
         if snapshot_path is None and csv_path is None:
-            base = Path.cwd() / ".stock_robot"
-            for source in ("hsi", "cni", "csi1", "csi2", "sw", "nasdaq"):
-                candidate = base / f"index-catalog-{source}.json"
-                if candidate.exists():
-                    try:
-                        self._load_snapshot(candidate)
-                    except (OSError, ValueError, TypeError, KeyError) as error:
-                        logging.getLogger(__name__).warning("指数目录快照不可用：%s", error)
-        if snapshot_path is not None:
-            try:
-                self._load_snapshot(Path(snapshot_path))
-            except (OSError, ValueError, TypeError, KeyError) as error:
-                logging.getLogger(__name__).warning("指数目录快照不可用：%s", error)
+            self._load_default()
+        else:
+            self._load()
+            if snapshot_path is not None:
+                self._try_load_snapshot(Path(snapshot_path))
+
+    def _load_default(self) -> None:
+        global _default_catalog
+        base = Path.cwd() / ".stock_robot"
+        snapshots = tuple(base / f"index-catalog-{source}.json" for source in _SOURCES)
+        hsi = snapshots[0]
+        aliases = hsi.with_suffix(".aliases.json")
+        paths = (self._csv_path, *snapshots, aliases, hsi.with_suffix(".aliases.pending"))
+        initial_status = self.catalog_status.copy()
+        with _DEFAULT_CATALOG_LOCK:
+            version = _catalog_version(paths)
+            if _default_catalog is not None and _default_catalog[0] == version:
+                _, mapping, status = _default_catalog
+                self._mapping = {symbol: copy(entry) for symbol, entry in mapping.items()}
+                self.catalog_status = status.copy()
+                return
+
+            # 发布可能跨主快照、别名和提交标记三个文件，读取前后都检查版本。
+            for _ in range(2):
+                self._mapping.clear()
+                self.catalog_status = initial_status.copy()
+                self._load()
+                loaded = True
+                for path in snapshots:
+                    if path.exists() and not self._try_load_snapshot(path):
+                        loaded = False
+                if aliases.exists() and not self.catalog_status["hsi_aliases_loaded"]:
+                    loaded = False
+                current = _catalog_version(paths)
+                if current == version:
+                    if loaded:
+                        _default_catalog = (
+                            version,
+                            {symbol: copy(entry) for symbol, entry in self._mapping.items()},
+                            self.catalog_status.copy(),
+                        )
+                    return
+                version = current
+
+    def _try_load_snapshot(self, path: Path) -> bool:
+        try:
+            self._load_snapshot(path)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            logging.getLogger(__name__).warning("指数目录快照不可用：%s", error)
+            return False
+        return True
 
     def _load_snapshot(self, path: Path) -> None:
         from data.index_catalog_sources import (

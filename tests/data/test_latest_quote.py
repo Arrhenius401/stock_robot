@@ -44,14 +44,14 @@ def test_bad_values_or_identity_rejected(raw):
 
 def test_primary_success_does_not_call_backup(monkeypatch):
     request = Mock(return_value=Mock(text=tencent(), raise_for_status=lambda: None))
-    monkeypatch.setattr("data.latest_quote.requests.get", request)
+    monkeypatch.setattr("data.latest_quote.collection_get", request)
     q = load_latest_quote("000338", now=NOW)
     assert q["source"] == "腾讯行情" and request.call_count == 1
 
 
 def test_failed_primary_uses_sina_and_bad_time_rejects(monkeypatch):
     request = Mock(side_effect=[TimeoutError("主源超时"), Mock(text=sina(), raise_for_status=lambda: None)])
-    monkeypatch.setattr("data.latest_quote.requests.get", request)
+    monkeypatch.setattr("data.latest_quote.collection_get", request)
     q = load_latest_quote("000338", now=NOW)
     assert q["source"] == "新浪行情" and len(q["attempts"]) == 2
     request.side_effect = None
@@ -62,7 +62,7 @@ def test_failed_primary_uses_sina_and_bad_time_rejects(monkeypatch):
 
 def test_old_quote_cannot_override_newer_daily(monkeypatch):
     request = Mock(return_value=Mock(text=tencent(), raise_for_status=lambda: None, json=lambda: {"data": None}))
-    monkeypatch.setattr("data.latest_quote.requests.get", request)
+    monkeypatch.setattr("data.latest_quote.collection_get", request)
     assert load_latest_quote("000338", daily_end="2026-11-14", now=NOW)["status"] == "unavailable"
 
 
@@ -70,7 +70,7 @@ def test_two_failed_sources_use_eastmoney(monkeypatch):
     response = Mock(raise_for_status=lambda: None, json=lambda: {"data": {
         "f57": "000338", "f43": 18.75, "f60": 19.8, "f86": 1794555255}})
     request = Mock(side_effect=[TimeoutError("腾讯失败"), ValueError("新浪无效"), response])
-    monkeypatch.setattr("data.latest_quote.requests.get", request)
+    monkeypatch.setattr("data.latest_quote.collection_get", request)
     quote = load_latest_quote("000338", now=NOW)
     assert quote["source"] == "东方财富行情" and request.call_count == 3
 
@@ -90,7 +90,7 @@ def test_budget_stops_scheduling_more_sources(monkeypatch):
 
 def test_unsupported_code_does_not_request_or_break_report(monkeypatch):
     request = Mock()
-    monkeypatch.setattr("data.latest_quote.requests.get", request)
+    monkeypatch.setattr("data.latest_quote.collection_get", request)
     assert load_latest_quote("bad", now=NOW)["status"] == "unavailable"
     request.assert_not_called()
 

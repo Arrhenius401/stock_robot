@@ -1,8 +1,9 @@
 // 配置管理视图：仅呈现受控配置 API 暴露的字段，密钥按需读取。
-import { api } from "./api.js?v=20261127-task19-final";
+import { api } from "./api.js?v=h2-web-login";
 import { mountCollectorSettings } from "./collector-settings.js?v=20261127-task19-final";
 import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
 import { bus, store } from "./state.js?v=20261127-task19-final";
+import { createAccountSection } from "./web-account.js?v=h2-web-login";
 
 const SECTIONS = [
   {
@@ -240,7 +241,7 @@ function addSelectField(container, field, value) {
   container.appendChild(row);
 }
 
-function addSecretField(container, field, secret) {
+function addSecretField(container, field, secret, remoteWeb) {
   const row = el("div", "settings-field settings-secret-field");
   const label = fieldLabel(field);
   label.id = `${inputId(field.path)}-label`;
@@ -314,12 +315,13 @@ function addSecretField(container, field, secret) {
     refreshDirtyBar();
   });
   control.appendChild(input);
-  control.appendChild(toggle);
+  if (!remoteWeb) control.appendChild(toggle);
+  else control.classList.remove("settings-secret-control");
   row.appendChild(control);
   container.appendChild(row);
 }
 
-function addSection(container, section, config) {
+function addSection(container, section, config, remoteWeb) {
   const panel = el("section", "panel settings-section");
   panel.appendChild(el("h3", "settings-section-title", section.title));
   if (section.description) panel.appendChild(el("p", "settings-section-description", section.description));
@@ -333,7 +335,7 @@ function addSection(container, section, config) {
       grid.appendChild(heading);
     }
     const value = getValue(config, field.path);
-    if (field.type === "secret") addSecretField(grid, field, value || {});
+    if (field.type === "secret") addSecretField(grid, field, value || {}, remoteWeb);
     else if (field.type === "select") addSelectField(grid, field, value);
     else addLabeledField(grid, field, value);
   }
@@ -509,7 +511,7 @@ export function renderSettings(payload) {
   edit.innerHTML = EDIT_ICON;
   edit.appendChild(el("span", "settings-action-label", "编辑配置文件"));
   edit.addEventListener("click", openFileEditor);
-  actions.appendChild(edit);
+  if (!payload.remote_web) actions.appendChild(edit);
   actions.appendChild(save);
   box.appendChild(dirtyBar);
   const message = el("div", "settings-message");
@@ -524,6 +526,7 @@ export function renderSettings(payload) {
   const panels = [], buttons = [];
   function selectModule(index) {
     activeModule = index;
+    actions.hidden = index === MODULES.length;
     panels.forEach((panel, i) => { panel.hidden = i !== index; });
     buttons.forEach((button, i) => {
       button.classList.toggle("active", i === index);
@@ -592,7 +595,7 @@ export function renderSettings(payload) {
       else if (index === 2) section = { title: tabIndex === 0 ? "推送设置" : "邮箱",
         fields: SECTIONS[3].fields.filter(field => tabIndex === 0 ? !field.group : field.group) };
       else section = SECTIONS[tabIndex === 0 ? 5 : 2];
-      addSection(group, section, payload.config);
+      addSection(group, section, payload.config, payload.remote_web);
       if (index === 3 && tabIndex === 0) addCollectorAutostart(group);
       if (index === 3 && tabIndex === 1) group.appendChild(paths);
       tabPanels.push(group); panel.appendChild(group);
@@ -600,9 +603,20 @@ export function renderSettings(payload) {
     selectTab(activeTabs[index]);
     panels.push(panel); body.appendChild(panel);
   });
+  if (payload.remote_web) {
+    const button = el("button", "settings-module-button", "登录与安全");
+    button.type = "button";
+    button.addEventListener("click", () => selectModule(MODULES.length));
+    buttons.push(button);
+    nav.appendChild(button);
+    const panel = el("div", "settings-module");
+    panel.append(createAccountSection());
+    panels.push(panel);
+    body.appendChild(panel);
+  }
   layout.appendChild(nav); layout.appendChild(body); layout.appendChild(actions);
   box.appendChild(layout);
-  selectModule(activeModule);
+  selectModule(activeModule < panels.length ? activeModule : 0);
   refreshDirtyBar();
 }
 

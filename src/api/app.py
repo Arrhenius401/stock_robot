@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
@@ -34,6 +33,7 @@ from api.report_library import (
 from api.runtime import RuntimeManager, RuntimeSnapshot
 from api.session_titles import SessionTitleRefiner, derive_session_title
 from api.sessions import is_draft_session_id
+from api.web_access import WebSession
 from gold.service import GoldService, is_gold_request
 from push.backends.base import get_backend
 from push.models import Subscription
@@ -326,18 +326,23 @@ def _initial_core_factory(core: Any):
     return build
 
 
-def _maintenance_lifespan(maintenance: Any):
+def _maintenance_lifespan(maintenance: Any, runtime: Any = None):
     """只对显式注入的维护任务启停后台线程；测试与模块级 app 不启动清理。"""
-    if maintenance is None:
+    if maintenance is None and runtime is None:
         return None
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        maintenance.start()
+        if maintenance is not None:
+            maintenance.start()
         try:
             yield
         finally:
-            await asyncio.to_thread(maintenance.stop)
+            if maintenance is not None:
+                await asyncio.to_thread(maintenance.stop)
+            close = getattr(runtime, "close", None)
+            if callable(close):
+                await asyncio.to_thread(close)
 
     return lifespan
 
@@ -367,10 +372,8 @@ def create_app(
 
     app = FastAPI(title=f"{APP_NAME} API", version=VERSION,
                   description="AI 驱动的股票分析研报助手 HTTP API",
-                  lifespan=_maintenance_lifespan(maintenance))
+                  lifespan=_maintenance_lifespan(maintenance, runtime))
 
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
-                       allow_headers=["*"])
     app.include_router(create_configuration_router(runtime=runtime))
     app.include_router(create_maintenance_router(maintenance))
     # 正式服务启动前的历史日志不属于本次运行；测试和直接导入 app 时保留默认读取行为。
@@ -536,7 +539,7 @@ def create_app(
                                  "session_id": session_id or ""})
 
         try:
-            sid, memory = sessions.get_or_create_for_message(session_id, message)
+            sid, memory, history = sessions.begin_user_turn(session_id, message)
             if is_gold_request(message):
                 payload, _ = await _gold_chat(snapshot, sessions, sid, memory)
                 return JSONResponse({"response": payload["markdown"], "session_id": sid,
@@ -544,11 +547,11 @@ def create_app(
                                      "tool_results": [{"tool": "analyze_gold", "symbol": "GOLD",
                                                        "status": "done", "content": payload}]})
             planner, executor, chat_responder = _build_agent(memory, agent_core)
-            plan = await asyncio.to_thread(planner.plan, message)
+            plan = await asyncio.to_thread(planner.plan, message, history=history)
             if plan.mode == "chat":
                 # 闲聊：ChatResponder 普通会话回复，跳过执行器并写入会话消息
                 started_at = time.monotonic()
-                normalized = await chat_responder.reply_content(message, memory)
+                normalized = await chat_responder.reply_content(message, memory, history=history)
                 reply = normalized["text"]
                 memory.add_message(
                     "assistant", encode_message_content(
@@ -569,9 +572,8 @@ def create_app(
                 react = ReActExecutor(registry=agent_core.registry, memory=memory,
                                       model=agent_core.model, session_id=sid,
                                       persist_dir=str(DEFAULT_CHECKPOINT_DIR))
-                msg_snapshot = len(memory.messages)
                 try:
-                    outcome = await react.run(message)
+                    outcome = await react.run(message, history=history)
                     tool_results = [{
                         "tool": tc["tool"],
                         "symbol": tc["args"].get("symbol"),
@@ -594,9 +596,6 @@ def create_app(
                     })
                 except Exception as e:  # noqa: BLE001 — agent 失败降级 plan 单步
                     logger.warning("agent 模式失败，降级 plan 单步: %s", e)
-                    # 截断 react 中途写入的孤立 tool 消息，避免污染下一轮上下文
-                    # （add_message 超限时会重绑定列表对象，须用重绑定而非 del 切片）
-                    memory.messages = memory.messages[:msg_snapshot]
                     response, plan_payload, tool_results = await _agent_fallback(
                         executor, memory, message)
                     memory.add_message(
@@ -626,11 +625,12 @@ def create_app(
             })
         except Exception as e:  # noqa: BLE001 — HTTP 边界兜底，返回 500 而非崩溃
             logger.error("Agent 对话失败: %s", e)
-            return JSONResponse({"response": f"处理请求时出错: {e}",
+            return JSONResponse({"response": "处理请求时出错，请稍后重试",
                                  "session_id": session_id or ""}, status_code=500)
 
     @app.post("/api/v1/chat/stream")
     async def chat_stream(request: Request):
+        access: WebSession | None = getattr(request.state, "web_session", None)
         body = await request.json()
         message = str(body.get("message", "")).strip()
         if not message:
@@ -660,7 +660,7 @@ def create_app(
                     assert manager is not None
                     current_core = stream_core
                     assert current_core is not None
-                    sid, memory = manager.get_or_create_for_message(session_id, message)
+                    sid, memory, history = manager.begin_user_turn(session_id, message)
                     local_title = derive_session_title(message)
                     should_refine_title = False
                     try:
@@ -712,13 +712,13 @@ def create_app(
                         await queue.put({"type": "done"})
                         return
                     planner, executor, chat_responder = _build_agent(memory, current_core)
-                    plan = await asyncio.to_thread(planner.plan, message)
+                    plan = await asyncio.to_thread(planner.plan, message, history=history)
                     if plan.mode == "chat":
                         # 闲聊：模型 token 到达即转成正文增量，避免用户等待整段回复。
                         reply_parts: list[str] = []
                         thinking_parts: list[str] = []
                         started_at = time.monotonic()
-                        async for chunk in chat_responder.stream_reply_content(message, memory):
+                        async for chunk in chat_responder.stream_reply_content(message, memory, history=history):
                             if chunk["text"]:
                                 reply_parts.append(chunk["text"])
                                 await queue.put({"type": "text_delta",
@@ -755,10 +755,8 @@ def create_app(
                             registry=current_core.registry, memory=memory,
                             model=current_core.model,
                             session_id=sid, persist_dir=str(DEFAULT_CHECKPOINT_DIR))
-                        msg_snapshot = len(memory.messages)
                         try:
-                            outcome = await react.run(message,
-                                                      on_event=queue.put_nowait)
+                            outcome = await react.run(message, on_event=queue.put_nowait, history=history)
                             tool_results = [{
                                 "tool": tc["tool"],
                                 "symbol": tc["args"].get("symbol"),
@@ -782,9 +780,6 @@ def create_app(
                                 await queue.put({"type": "artifact", **artifact_event})
                         except Exception as e:  # noqa: BLE001 — agent 失败降级 plan 单步
                             logger.warning("agent 模式失败，降级 plan 单步: %s", e)
-                            # 截断 react 中途写入的孤立 tool 消息，避免污染下一轮上下文
-                            # （add_message 超限时会重绑定列表对象，须用重绑定而非 del 切片）
-                            memory.messages = memory.messages[:msg_snapshot]
                             summary, _, tool_results = await _agent_fallback(
                                 executor, memory, message)
                             # 降级结果也写入会话，确保切换会话后正文与思考占位仍可恢复。
@@ -818,13 +813,25 @@ def create_app(
                     await finish_title()
                 except Exception as e:  # noqa: BLE001 — SSE 流内兜底，错误以事件返回
                     logger.error("Agent 流式对话失败: %s", e)
-                    await queue.put({"type": "error", "message": str(e)})
+                    await queue.put({"type": "error", "message": "处理请求时出错，请稍后重试"})
                 await queue.put({"type": "done"})
 
             task = asyncio.create_task(run_agent())
             try:
+                next_check = time.monotonic() + 5
                 while True:
-                    event = await queue.get()
+                    if access is None:
+                        event = await queue.get()
+                    else:
+                        if time.monotonic() >= next_check:
+                            if not await access.is_valid():
+                                yield 'data: {"type":"session_expired"}\n\n'
+                                return
+                            next_check = time.monotonic() + 5
+                        try:
+                            event = await asyncio.wait_for(queue.get(), timeout=next_check - time.monotonic())
+                        except TimeoutError:
+                            continue
                     yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
                     if event["type"] == "done":
                         break
@@ -1002,7 +1009,7 @@ def create_app(
             raise
         except Exception as e:  # noqa: BLE001 — HTTP 边界兜底
             logger.error("个股分析失败: %s", e)
-            return JSONResponse({"symbol": symbol, "error": str(e)}, status_code=500)
+            return JSONResponse({"symbol": symbol, "error": "个股分析失败，请稍后重试"}, status_code=500)
 
     @app.post("/api/v1/gold")
     async def gold(request: Request):
@@ -1232,7 +1239,7 @@ def create_app(
             return JSONResponse(_json_safe(payload))
         except Exception as e:  # noqa: BLE001 — HTTP 边界兜底
             logger.error("指数分析失败: %s", e)
-            return JSONResponse({"symbol": symbols[0], "error": str(e)}, status_code=500)
+            return JSONResponse({"symbol": symbols[0], "error": "指数分析失败，请稍后重试"}, status_code=500)
 
     @app.post("/api/v1/industry-mapping/update")
     async def industry_mapping_update(request: Request):

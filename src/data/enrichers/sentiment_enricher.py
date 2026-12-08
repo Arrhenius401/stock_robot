@@ -1,8 +1,13 @@
 """舆情充实器：有限真实样本的一次批量标注和风险评估。"""
+import hashlib
 import json
 import logging
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import timedelta
 
+from data.analysis_cache import cached_value
+from data.cache import CacheManager
 from data.enricher import DataEnricher
 from data.hk_news import HK_TZ
 from data.schemas import (
@@ -38,20 +43,65 @@ evidence必须是title或content中的原文片段；不可评估时可为空，
 {items_json}"""
 
 
+ANNOTATION_VERSION = 1
+ANNOTATION_TTL = 604800
+
+
+class SentimentTask:
+    """单报告的独立标注任务；线程只处理输入副本，不修改报告上下文。"""
+
+    def __init__(self):
+        self.future: Future[EnrichedSentiment] | None = None
+        self._executor: ThreadPoolExecutor | None = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        if self._executor is not None:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def start(self, enricher: "SentimentEnricher", ctx: AnalysisContext) -> None:
+        if self.future is not None:
+            return
+        snapshot = enricher.snapshot(ctx)
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="sentiment")
+        self.future = self._executor.submit(copy_context().run, enricher.assess, snapshot)
+
+    def result(self, enricher: "SentimentEnricher", ctx: AnalysisContext) -> EnrichedSentiment:
+        return self.future.result() if self.future is not None else enricher.assess(ctx)
+
+
 class SentimentEnricher(DataEnricher):
-    def __init__(self, llm=None):
+    def __init__(self, llm=None, *, cache: CacheManager | None = None, refresh: bool = False):
         self._llm = llm
+        self._cache = cache
+        self._refresh = refresh
 
     def set_llm(self, llm):
         self._llm = llm
 
+    @staticmethod
+    def snapshot(ctx: AnalysisContext) -> AnalysisContext:
+        return AnalysisContext(symbol=ctx.symbol, name=ctx.name, market=ctx.market,
+            collected_at=ctx.collected_at, extra_analysis_enabled=ctx.extra_analysis_enabled,
+            news_data=ctx.news_data.model_copy(deep=True) if ctx.news_data is not None else None,
+            raw_sentiment=ctx.raw_sentiment.model_copy(deep=True) if ctx.raw_sentiment is not None else None,
+            collection_records={key: value.model_copy(deep=True) for key, value in ctx.collection_records.items()
+                                if key == "news"})
+
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        return self.apply(ctx, self.assess(ctx))
+
+    def assess(self, ctx: AnalysisContext) -> EnrichedSentiment:
         inputs = assessment_inputs(ctx)
         end = ctx.collected_at.astimezone(HK_TZ).date()
         enriched = EnrichedSentiment(total_count=len(inputs), assessment_status="unavailable",
             window_start=end - timedelta(days=29), window_end=end)
         reason = collection_failure(ctx)
-        if reason:
+        if not ctx.extra_analysis_enabled:
+            enriched.assessment_reason = "未启用额外分析，暂不计分"
+        elif reason:
             enriched.assessment_reason = reason
         elif not inputs:
             enriched.assessment_reason = "近30天未取得有效日期的新闻公告样本"
@@ -62,7 +112,29 @@ class SentimentEnricher(DataEnricher):
                 prompt = LLM_BATCH_PROMPT.format(symbol=ctx.symbol, name=ctx.name,
                     items_json=json.dumps(inputs, ensure_ascii=False))
                 # 业务层仅调用一次；超时与SDK重试继续服从现有模型配置。
-                response = self._llm.generate(prompt)
+                llm = self._llm
+                assert llm is not None
+
+                def valid_response(response):
+                    if not isinstance(response, str):
+                        return False
+                    try:
+                        validate_annotations(response, inputs)
+                        return True
+                    except (ValueError, TypeError, KeyError):
+                        return False
+
+                identify = getattr(llm, "cache_identity", None)
+                backend = identify() if callable(identify) else None
+                if isinstance(backend, dict) and backend:
+                    identity = {"version": ANNOTATION_VERSION, "market": ctx.market,
+                                "symbol": ctx.symbol, "name": ctx.name, "backend": backend,
+                                "prompt": hashlib.sha256(prompt.encode()).hexdigest()}
+                    response = cached_value(self._cache, "sentiment_annotations", ctx.symbol, identity,
+                                            ANNOTATION_TTL, lambda: llm.generate(prompt), valid_response,
+                                            refresh=self._refresh)
+                else:
+                    response = llm.generate(prompt)
                 enriched.all_items = validate_annotations(response, inputs)
                 valid = [item for item in enriched.all_items if item.related and item.assessable]
                 enriched.evaluated_count = len(valid)
@@ -85,6 +157,10 @@ class SentimentEnricher(DataEnricher):
                 logger.warning("LLM 舆情标注失败：%s", error)
                 enriched.assessment_status = "failed"
                 enriched.assessment_reason = "舆情模型标注失败或结果未通过完整性与原文依据校验"
+        return enriched
+
+    @staticmethod
+    def apply(ctx: AnalysisContext, enriched: EnrichedSentiment) -> AnalysisContext:
         ctx.enriched_sentiment = enriched
         complete = enriched.assessment_status == "complete"
         ctx.sufficiency.sentiment = DimensionSufficiency(

@@ -88,7 +88,7 @@ const METRIC_LABELS = {
   headlines: "近期新闻", top_headlines: "近期要闻", roe_trend: "净资产收益率走势",
   quarter: "报告期", valuation_valid: "估值样本有效", percentile_lookback_years: "分位回看年限",
   sample_start: "样本起始日期", sample_end: "样本结束日期", tag: "信号标签",
-  margin_balance: "融资余额", data_date: "数据日期", date: "数据日期",
+  margin_balance: "融资余额", margin_change: "融资余额较前一交易日变化", data_date: "数据日期", date: "数据日期",
 };
 
 Object.assign(METRIC_LABELS, {
@@ -220,13 +220,19 @@ const PERCENT_KEYS = new Set(['change_pct','pe_percentile','pb_percentile','targ
 const AMOUNT_KEYS = new Set(['reported_revenue','reported_revenue_ttm','revenue','net_profit','deducted_net_profit','total_assets','total_equity','common_equity','operating_cash_flow','net_profit_ttm','capital_expenditure','free_cash_flow','capital_expenditure_latest','free_cash_flow_latest','market_cap']);
 const ONE_DIGIT_KEYS = new Set(['score','base_score','final_score','risk_deduction']);
 const TWO_DIGIT_KEYS = new Set(['volume_ratio','operating_cash_flow_per_share','basic_eps','pmi','usd_cny']);
+const MARGIN_KEYS = ['margin_balance', 'margin_change'];
+
+function hasMarginDate(metrics) {
+  // 融资日期随沪深交易所汇总口径引入，该口径的余额和变化均已换算为亿元。
+  return typeof metrics.margin_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(metrics.margin_date);
+}
 
 function fixedNumber(value, digits) {
   const normalized = Number(value.toFixed(digits)) === 0 ? 0 : value;
   return normalized.toLocaleString('en-US', {minimumFractionDigits:digits, maximumFractionDigits:digits});
 }
 
-export function formatMetricValue(key, value) {
+export function formatMetricValue(key, value, context = {}) {
   if (value == null || value === 'N/A') return '暂无数据';
   if (typeof value !== 'number') return value;
   if (!Number.isFinite(value)) return '数据异常';
@@ -237,7 +243,7 @@ export function formatMetricValue(key, value) {
       ? compact.toExponential().replace(/e([+-])(\d)$/, (_,sign,digit)=>`e${sign}0${digit}`)
       : String(compact);
   };
-  if (key === 'north_bound') return flowNumber()+' 亿';
+  if (key === 'north_bound' || (MARGIN_KEYS.includes(key) && hasMarginDate(context))) return flowNumber()+' 亿';
   if (['main_net_inflow','margin_balance'].includes(key)) return flowNumber()+'（原始单位未记录）';
   if (AMOUNT_KEYS.has(key)) {
     const [divisor,unit] = Math.abs(value)>=1e8 ? [1e8,' 亿'] : Math.abs(value)>=1e4 ? [1e4,' 万'] : [1,''];
@@ -317,6 +323,10 @@ export function appendReadableMetric(grid, key, value, context = {}) {
   }
   if (key === "top_peers") {
     appendTopPeers(grid, value, context.peer_names);
+    return;
+  }
+  if (MARGIN_KEYS.includes(key) && hasMarginDate(context)) {
+    grid.appendChild(kv(metricLabel(key), metricText(formatMetricValue(key, value, context))));
     return;
   }
   appendMetrics(grid, key, value);
@@ -1160,7 +1170,7 @@ function renderGoldObservationMarkdown(markdown, options) {
     const label = match?.[1] || `报告章节 ${index + 1}`;
     const body = part.replace(/^##\s+.+\n?/, "");
     const card = index === 0 ? first : section(`gold-observation-${index}`, label, "panel", prefix);
-    if (label === "数据覆盖与时效") card.classList.add("gold-coverage-panel");
+    if (/^(?:五、)?数据覆盖与(?:时效|口径)$/.test(label)) card.classList.add("gold-coverage-panel");
     if (index === 0) card.appendChild(el("h3", "", label));
     card.appendChild(markdownBlock(body, "md"));
     if (index !== 0) article.appendChild(card);
@@ -1273,7 +1283,15 @@ export function renderIndexReport(report, options = {}) {
       continue;
     }
     if (part.summary) background.appendChild(el("p", "dim-sum", part.summary));
-    addRows(background, part.display?.rows);
+    const metrics = record(part.metrics);
+    const marginFallback = key === "capital" && part.status !== "unavailable"
+      && part.display?.rows == null && hasMarginDate(metrics);
+    const rows = marginFallback
+      ? MARGIN_KEYS.filter(field => Number.isFinite(metrics[field])).map(field => ({
+        label: metricLabel(field), value: formatMetricValue(field, metrics[field], metrics), note: metrics.margin_date,
+      }))
+      : part.display?.rows;
+    addRows(background, rows);
     const items = part.display?.items || part.metrics?.items || [];
     if (Array.isArray(items) && items.length) {
       const list = el("ul", "report-metric-list sentiment-source-list");

@@ -299,7 +299,8 @@ def _safe_reload_error(error: str | None, config: Config) -> str:
 
 def _is_loopback_client(request: Request) -> bool:
     """完整凭据只交给本机页面，拒绝跨站脚本借浏览器读取。"""
-    if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+    if (getattr(request.state, "remote_web", False) or request.client is None
+            or request.client.host not in {"127.0.0.1", "::1"}):
         return False
     if request.url.hostname not in {"127.0.0.1", "localhost", "::1", "testserver"}:
         return False
@@ -418,12 +419,13 @@ def create_configuration_router(
         return config_factory() if config_factory is not None else Config()
 
     @router.get("/api/v1/config")
-    async def get_public_config():
+    async def get_public_config(request: Request):
         config = get_config()
         with config.write_lock():
             config.reload()
             return JSONResponse({
                 "config": safe_config(config),
+                **({"remote_web": True} if getattr(request.state, "remote_web", False) else {}),
                 "revision": config.revision,
                 "paths": {
                     "state_dir": str(config.config_dir),

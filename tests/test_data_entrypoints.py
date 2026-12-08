@@ -111,7 +111,7 @@ def test_repository_entrypoints_are_clean():
 def test_pipeline_fetch_result_calls_are_declared(tmp_path):
     write(tmp_path, "src/core/pipeline.py", """
         class Pipeline:
-            def collect(self, source):
+            def _collect(self, source):
                 def fetch_one():
                     source.fetch_result("000001")
                 return fetch_one()

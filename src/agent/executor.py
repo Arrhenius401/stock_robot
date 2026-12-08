@@ -43,7 +43,7 @@ class Executor:
         graph = build_execution_graph(
             self._registry, self._memory, self._model, self._persist_dir,
             on_progress=on_progress)
-        state = plan_to_state(plan, self._session_id)
+        state = plan_to_state(plan)
         from langchain_core.runnables import RunnableConfig
         config: RunnableConfig = {
             "configurable": {"thread_id": self._session_id or "cli"}}

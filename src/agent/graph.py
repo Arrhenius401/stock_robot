@@ -26,8 +26,7 @@ class GraphState(TypedDict):
     tool_results: list[dict]
 
 
-def plan_to_state(plan: Plan, session_id: str = "") -> GraphState:
-    # session_id 预留：会话标识（Task 7 Executor 传入）
+def plan_to_state(plan: Plan) -> GraphState:
     return {
         "goal": plan.goal,
         "steps": [{

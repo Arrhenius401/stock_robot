@@ -1,7 +1,8 @@
 import { createStockTaskUI } from './radar-stock-tasks.js?v=20261127-task19-final';
 import { createRadarUpdateUI } from "./radar-update-ui.js?v=20261127-task19-final";
 import { createRadarPoolPicker } from "./radar-pool-picker.js?v=20261127-task19-final";
-import { renderRadarStockPool } from "./radar-stock-view.js?v=20261127-task19-final";
+import { renderRadarStockPool } from "./radar-stock-view.js?v=h2-web-login";
+import { safeFetch } from "./api.js?v=h2-web-login";
 // 配置雷达基础视图：使用浏览器兼容语法直接消费完成快照。
 var allocationUpdates = null;
 var allocationStockTasks = null;
@@ -19,7 +20,7 @@ function allocationElement(tagName, className, text) {
 }
 
 function allocationRequest(url, options) {
-  return fetch(url, options).then(function (response) {
+  return safeFetch(url, options).then(function (response) {
     return response.json().catch(function () { return {}; }).then(function (payload) {
       if (!response.ok) {
         var detail = payload.detail || payload.message || ("请求失败（" + response.status + "）");

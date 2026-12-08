@@ -1408,6 +1408,21 @@ body.subs-modal-open { overflow: hidden; }
 .settings-tab-button { padding:7px 12px; border:0; background:transparent; color:var(--text-3); border-radius:7px; cursor:pointer; }
 .settings-tab-button.active { color:var(--accent); background:var(--panel-2); font-weight:600; }
 .settings-actions { position:fixed; right:40px; bottom:62px; display:flex; flex-direction:column; gap:14px; z-index:5; }
+.settings-actions[hidden], .web-password-form[hidden], .logout-web[hidden], .logout-web-error[hidden] { display:none; }
+.logout-web { margin-left:auto; white-space:nowrap; cursor:pointer; }
+.logout-web-error { color:var(--danger); }
+.web-account.settings-section { padding:20px; }
+.web-account-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding-top:14px; }
+.web-account-name { margin-top:4px; color:var(--text-3); font-size:13px; }
+.web-password-form { margin-top:16px; padding-top:5px; border-top:1px solid var(--border-soft); }
+.web-password-buttons { display:flex; justify-content:flex-end; gap:8px; margin-top:12px; }
+.web-account .subs-btn { min-height:40px; padding-inline:12px; cursor:pointer; white-space:nowrap; }
+.web-account .settings-message { margin-block:12px 0; }
+@media (max-width:760px) {
+  .web-account.settings-section { padding:16px; }
+  .web-account .settings-control input:not([type="checkbox"]) { min-height:44px; font-size:16px; }
+  .web-account .subs-btn { min-height:44px; }
+}
 .settings-actions button { width:58px; height:58px; min-height:58px; padding:0; border:0; border-radius:50%; background:var(--accent); color:white; display:grid; place-items:center; cursor:pointer; box-shadow:0 3px 10px #1264e824; position:relative; }
 .settings-actions button:hover { filter:brightness(1.08); }
 .settings-actions button:disabled { opacity:.65; cursor:wait; }

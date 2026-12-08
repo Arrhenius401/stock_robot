@@ -65,19 +65,18 @@ class TestChatResponder:
         responder = ChatResponder(model=model)
         memory = Memory()
         memory.add_message("user", "你好")
-        memory.add_message("assistant", "回答")
+        memory.add_message("assistant", "接着聊")
         memory.add_message("tool", "[analyze_stock] 数据")
         memory.add_message("system", "执行: 分析")
-        memory.add_message("user", "接着聊")
 
         await responder.reply("接着聊", memory)
 
         last_messages = model.calls[0]
         roles = [m["role"] for m in last_messages]
-        # system prompt + 过滤后的 user/assistant（当前消息已在 memory，去重不追加）
+        # 助手与用户文字相同，两种角色仍各有一条消息。
         assert roles == ["system", "user", "assistant", "user"]
         contents = [str(m.get("content", "")) for m in last_messages]
-        assert contents[1:] == ["你好", "回答", "接着聊"]
+        assert contents[1:] == ["你好", "接着聊", "接着聊"]
         assert not any("[analyze_stock]" in c for c in contents)
 
     @pytest.mark.asyncio

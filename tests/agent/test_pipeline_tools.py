@@ -162,6 +162,31 @@ class TestGetSnapshotTool:
 
 class TestScreenStocksTool:
     @pytest.mark.asyncio
+    async def test_matches_both_industry_levels_in_catalog_order(self, tmp_path, mocker):
+        path = tmp_path / "industries.csv"
+        path.write_text(
+            "symbol,sw_level1,sw_level2,style_category\n"
+            "000002,半导体设备,半导体,制造\n"
+            "000001,电子,半导体材料,科技\n"
+            "000003,银行,,金融\n",
+            encoding="utf-8",
+        )
+        mocker.patch("data.industry_classifier.industry_mapping_path", return_value=path)
+
+        result = await ScreenStocksTool().execute(industry=" 半导体 ")
+
+        assert result.status == "success"
+        assert result.data == {
+            "stocks": [
+                {"symbol": "000002", "sw_level1": "半导体设备", "sw_level2": "半导体", "style_category": "制造"},
+                {"symbol": "000001", "sw_level1": "电子", "sw_level2": "半导体材料", "style_category": "科技"},
+            ],
+            "industry": "半导体",
+            "count": 2,
+        }
+        assert (await ScreenStocksTool().execute(industry="家电")).status == "error"
+
+    @pytest.mark.asyncio
     async def test_execute_returns_error_for_empty_industry(self):
         tool = ScreenStocksTool()
         result = await tool.execute(industry="")

@@ -11,6 +11,7 @@
   <a href="#快速开始">快速开始</a> ·
   <a href="docs/使用指南.md">使用指南</a> ·
   <a href="docs/运行环境.md">运行环境</a> ·
+  <a href="docs/开发与维护.md">开发与贡献</a> ·
   <a href="https://github.com/Arrhenius401/astrbot_plugin_stock_robot">AstrBot 插件</a>
 </p>
 
@@ -110,7 +111,7 @@ Web 或聊天中输入“黄金”“国内黄金”“国际黄金”“Au99.99
 | --- | --- |
 | [运行环境](docs/运行环境.md) | Windows/Linux 安装、启动器与虚拟环境 |
 | [使用指南](docs/使用指南.md) | CLI、配置、Web/API、RAG、MCP、回测及常见问题 |
-| [开发与维护](docs/开发与维护.md) | 模型输出预算、RAG、开发验证与港股行业数据 |
+| [开发与贡献](docs/开发与维护.md) | 初始化开发环境、定位代码、验证改动与维护数据 |
 | [升级与版本维护](docs/升级与版本维护.md) | 版本、依赖锁定与升级 |
 | [配置雷达自动采集部署](docs/配置雷达自动采集部署.md) | 数据采集与部署 |
 | [AGENTS.md](AGENTS.md) | 开发规范与验证要求 |

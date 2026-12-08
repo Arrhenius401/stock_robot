@@ -2,9 +2,16 @@
 
 这款模型每天收盘后看一次股票。如果今天出现买点，回测会在下一个交易日开盘尝试买入。如果之后出现卖点，就在下一个交易日开盘尝试卖出。名字里的 250 指训练时往后看了多少个交易日。实际持有多久，由每天的信号决定。
 
-模型于 2026 年 12 月 4 日归档。报告和单股回测均可通过配置选择它，默认使用原模型。先把 signal.database 设为已验收逐日 SQLite 的完整路径，并保留同一构建目录里的 daily 等配套行情和财务资料，再执行：
+模型于 2026 年 12 月 4 日归档。仓库提供两份锁定权重和版本清单，报告与单股回测默认使用原模型。选择 Twin 前，需要准备包含 `daily_model_eligibility` 和 `daily_samples` 的逐日 SQLite，并保留同一构建目录下的 `daily/` 行情（含 `sh.000300.json`）及配套财务、行业资料。数据需覆盖要查询的标的和日期。
+
+可以参考公开的数据集项目，准备自己的时点数据并构建 SQLite。该构建流程需要基础数据，历史验收库与研究脚本在版本清单里只有校验值，精确复现验收数字还需要对应原件。[数据集构建指南](https://github.com/Arrhenius401/stock-robot-datasets#按沪深-300-当时的成分训练)
+
+## 已有数据时运行
+
+将示例中的数据库路径替换为实际文件的绝对路径，再从 Stock Robot 的运行目录执行。
 
 ```powershell
+stock-robot config set signal.database "C:/path/to/dataset/training.sqlite"
 stock-robot config set signal.model nitori-twin-250-v1
 stock-robot analyze 000157 --as-of 2025-01-02
 stock-robot backtest 000157 --start 2025-01-01 --end 2025-12-31
@@ -67,4 +74,4 @@ Twin 有两个预测。把相似情况下的未来收益从低到高排好，第
 
 manifest.json 登记模型及研究证据的 SHA-256。research-lock.json 保存锁参时的记录，其中 dataset 字段实际指开发集逐股结果文件的指纹。清单按用途标识两份研究脚本、两份逐股明细和两个数据库。拿到对应文件后，可以对照 SHA-256 核验版本。运行模型时，逐日数据库的位置由使用者在本机的 signal.database 中设置。归档 JSON 在 2025 年 72,586 条可生成信号的记录上与训练版预测逐条相同。
 
-版本标识为 nitori-twin-250-v1，研究脚本中的候选名为 reconfirm。复现所需文件见[版本清单](manifest.json)。
+版本标识为 nitori-twin-250-v1，研究脚本中的候选名为 reconfirm。各项研究输入与权重的校验值见[版本清单](manifest.json)。

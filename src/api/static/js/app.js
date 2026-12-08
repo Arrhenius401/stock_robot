@@ -1,16 +1,17 @@
 // 应用主入口：导航接线、工作台覆盖层与各视图初始化。
 import { bus, store, switchView } from "./state.js?v=20261127-task19-final";
-import { initChat } from "./chat.js?v=20261127-price-note";
-import { initReportView, openReport } from "./report.js?v=20261127-price-note";
-import { initReportDrawer } from "./report-drawer.js?v=20261127-price-note";
-import { closeReportDrawer } from "./report-drawer.js?v=20261127-price-note";
+import { initChat } from "./chat.js?v=20261207-margin-units";
+import { initReportView, openReport } from "./report.js?v=20261207-margin-units";
+import { initReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
+import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { closeWorkspaceModal, openWorkspaceModal, syncWorkspaceModal } from "./workspace-modal.js?v=20261127-task19-final";
-import { initIndexView } from "./indexview.js?v=20261204-global-index";
-import { initReportLibrary } from "./report-library.js?v=20261127-price-note";
-import { initSessions, initSessionStartup } from "./sessions.js?v=20261127-price-note";
+import { initIndexView } from "./indexview.js?v=20261207-margin-units";
+import { initReportLibrary } from "./report-library.js?v=20261207-margin-units";
+import { initSessions, initSessionStartup } from "./sessions.js?v=20261207-margin-units";
 import { initSubscriptions } from "./subscriptions.js?v=20261127-task19-final";
-import { initSettings } from "./settings.js?v=20261127-task19-final";
+import { initSettings } from "./settings.js?v=h2-web-login";
 import { initLogs } from "./logs.js?v=20261127-task19-final";
+import { initWebAccount } from "./web-account.js?v=h2-web-login";
 
 const SIDEBAR_WIDTH_KEY = "stockRobot.sidebarWidth";
 const SIDEBAR_MIN_WIDTH = 210;
@@ -241,10 +242,11 @@ function init() {
   initSubscriptions();
   initLogs();
   initSettings();
+  initWebAccount().catch((error) => console.error("无法读取登录状态:", error));
   window.addEventListener("hashchange", syncViewFromHash);
   initSessionStartup()
     .catch((error) => console.error("会话初始化失败:", error))
-    .finally(() => import("./allocation-view.js?v=20261127-task19-final")
+    .finally(() => import("./allocation-view.js?v=h2-web-login")
       .then(({ initRadar: initializeRadar }) => initializeRadar())
       .catch((error) => {
         console.error("配置雷达初始化失败:", error);

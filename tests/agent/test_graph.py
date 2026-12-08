@@ -3,7 +3,7 @@ from typing import cast
 
 import pytest
 
-from agent.graph import build_execution_graph, close_checkpointer
+from agent.graph import build_execution_graph, close_checkpointer, plan_to_state
 from agent.memory import Memory, Plan, TaskStep
 from agent.tools import ToolRegistry, ToolResult
 from tests.agent.fake_chat_model import FakeChatModel, make_tool_call
@@ -32,11 +32,6 @@ def make_registry():
     reg.register(FakeTool("tool_a", return_data="result_a"))
     reg.register(FakeTool("tool_b", return_data="result_b"))
     return reg
-
-
-def plan_to_state(plan, session_id="s1"):
-    from agent.graph import plan_to_state
-    return plan_to_state(plan, session_id)
 
 
 class TestExecutionGraph:

@@ -64,7 +64,7 @@ async def test_stream_persists_report_and_recoverable_messages(connected_app):
 
 
 @pytest.mark.asyncio
-async def test_gold_chat_rest_and_stream_failure(connected_app):
+async def test_gold_chat_rest_and_stream_failure(connected_app, caplog):
     app, service, manager = connected_app
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         result = await client.post("/api/v1/chat", json={"message": "GOLD"})
@@ -74,7 +74,9 @@ async def test_gold_chat_rest_and_stream_failure(connected_app):
         service.run.side_effect = RuntimeError("测试采集失败")
         response = await client.post("/api/v1/chat/stream", json={"message": "黄金"})
         events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
-        assert any(event["type"] == "error" and "测试采集失败" in event["message"] for event in events)
+        assert any(event["type"] == "error" and "请稍后重试" in event["message"] for event in events)
+        assert "测试采集失败" not in response.text
+        assert "测试采集失败" in caplog.text
         assert events[-1]["type"] == "done"
 
 

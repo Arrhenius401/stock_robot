@@ -89,15 +89,15 @@ def compute_score_summary(results: list[AnalysisResult], *,
 
 def assess_report_signal(
     ctx: AnalysisContext, results: list[AnalysisResult], signal_cfg: SignalConfig | None,
+    *, include_model_identity: bool = True,
 ) -> tuple[ScoreSummary, dict, dict[str, str] | None]:
-    """汇总评分和信号门槛，供报告与历史回放复用。"""
+    """汇总评分和信号门槛。按生效配置保存模型定义的批量回放可省略逐行标识。"""
     from report.quality import build_data_quality
 
     weights = A_SHARE_WEIGHTS if ctx.market == "a-shares" else DIM_WEIGHTS
     scoring_results = results
     quality = build_data_quality(ctx, results)
-    model = stock_model_identity(ctx, signal_cfg.thresholds if signal_cfg else None)
-    if model is not None:
+    if include_model_identity and (model := stock_model_identity(ctx, signal_cfg.thresholds if signal_cfg else None)) is not None:
         quality["quant_model"] = model
     if quality.get("report_scope") == "facts_only":
         scoring_results = [r for r in scoring_results if r.dimension != "technical"]

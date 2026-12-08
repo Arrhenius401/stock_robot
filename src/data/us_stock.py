@@ -15,6 +15,9 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from data.analysis_cache import cached_result, observe_statement
+from data.collection_runtime import current_cache, memoized, refresh_requested
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ, search_news
 from data.schemas import (
@@ -183,7 +186,7 @@ def us_quote(ticker: str) -> dict[str, Any]:
     只读公开快照，不把盘后价当作收盘价；调用方决定使用哪些字段。
     """
     ticker = normalize_us_code(ticker)
-    response = requests.get(
+    response = collection_get(
         SINA_QUOTE_URL.format(ticker=ticker.lower()), headers=SINA_HEADERS, timeout=10,
     )
     response.raise_for_status()
@@ -357,7 +360,7 @@ def us_history(ticker: str, start: date | None = None, end: date | None = None,
 
 def _balance_statement(ticker: str) -> dict[str, dict[str, Any]]:
     code = _code(ticker)
-    response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+    response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": "RPT_USF10_FN_BALANCE", "columns": "ALL", "source": "SECURITIES", "client": "PC",
         "filter": f'(SECURITY_CODE="{code}")', "pageSize": 500, "pageNumber": 1,
         "sortColumns": "REPORT_DATE", "sortTypes": "-1",
@@ -399,7 +402,47 @@ def _balance_statement(ticker: str) -> dict[str, dict[str, Any]]:
     return {key: row for key, row in periods.items() if key not in conflicts}
 
 
-def _statement(ticker: str, statement: str) -> dict[str, dict[str, Any]]:
+STATEMENT_CACHE_VERSION = 1
+STATEMENT_TTL = 21600
+
+
+def _valid_statement(value: Any) -> bool:
+    if not isinstance(value, dict) or not value:
+        return False
+    today = datetime.now().astimezone().date()
+    for period, row in value.items():
+        day = _parse_date(period)
+        if day is None or day > today or not isinstance(row, dict):
+            return False
+        meta = row.get("_meta")
+        if not isinstance(meta, dict) or not FinancialData.normalize_report_currency(meta.get("currency")):
+            return False
+        notice = meta.get("notice")
+        parsed_notice = _parse_date(notice) if notice else None
+        if notice and (parsed_notice is None or parsed_notice > today):
+            return False
+        values = [amount for key, amount in row.items() if key != "_meta"]
+        if not values or any(not is_finite_number(amount) for amount in values):
+            return False
+    return True
+
+
+def _statement(ticker: str, statement: str, *, refresh_cache: bool = False) -> dict[str, dict[str, Any]]:
+    identity = {"version": STATEMENT_CACHE_VERSION, "security": _code(ticker),
+                "source": "eastmoney-us-f10", "report": statement,
+                "query": {"stock": _code(ticker), "symbol": statement, "indicator": "单季报",
+                          "periods": "all", "metadata_columns": "ALL", "metadata_page_size": 500,
+                          "metadata_page": 1, "metadata_sort": "REPORT_DATE desc"}}
+    refresh = refresh_cache or refresh_requested()
+    result = memoized(("us-statement", _code(ticker), statement, STATEMENT_CACHE_VERSION, refresh),
+                    lambda: cached_result(current_cache(), "us_statement", _code(ticker), identity,
+                                         STATEMENT_TTL, lambda: _load_statement(ticker, statement),
+                                         _valid_statement, refresh=refresh, order_key=lambda rows: max(rows)))
+    observe_statement(result, _code(ticker), statement)
+    return result.value
+
+
+def _load_statement(ticker: str, statement: str) -> dict[str, dict[str, Any]]:
     if statement == "资产负债表":
         return _balance_statement(ticker)
     import akshare as ak
@@ -455,7 +498,7 @@ def _statement_metadata(ticker: str, statement: str, start: str) -> dict[str, di
               "现金流量表": "RPT_USSK_FN_CASHFLOW"}[statement]
     code = _code(ticker)
     try:
-        response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+        response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
             "reportName": report, "columns": "ALL", "source": "SECURITIES", "client": "PC",
             "filter": f"(SECURITY_CODE=\"{code}\")(REPORT_DATE>='{start}')",
             "pageSize": 500, "pageNumber": 1, "sortColumns": "REPORT_DATE", "sortTypes": "-1",
@@ -526,13 +569,14 @@ def _annual_roe(ticker: str) -> tuple[float | None, date | None]:
 def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = False) -> list[FinancialData]:
     """东财美股 F10 单季报：最近八个财季，报告期按财季月末归一。"""
     ticker = normalize_us_code(ticker)
-    income = _statement(ticker, "综合损益表")
+    refresh_kwargs = {"refresh_cache": True} if refresh_cache else {}
+    income = _statement(ticker, "综合损益表", **refresh_kwargs)
     try:
-        balance = _statement(ticker, "资产负债表")
+        balance = _statement(ticker, "资产负债表", **refresh_kwargs)
     except (requests.RequestException, ValueError, TypeError, KeyError) as error:
         logger.warning("美股资产负债表失败 %s: %s", ticker, error)
         balance = {}
-    cash = _statement(ticker, "现金流量表")
+    cash = _statement(ticker, "现金流量表", **refresh_kwargs)
     periods = sorted(set(income) & (set(balance) | set(cash)))[-max_periods:]
     if not periods:
         raise ValueError("美股单季报没有可用报告期")
@@ -710,7 +754,7 @@ def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = Fa
 
 
 def _baidu_metric(ticker: str, metric: str, chart_select: str = "近一年") -> dict[date, float]:
-    response = requests.get(BAIDU_URL, params={
+    response = collection_get(BAIDU_URL, params={
         "openapi": "1", "dspName": "iphone", "tn": "tangram", "client": "app",
         "query": metric, "code": ticker, "word": "", "resource_id": "51171",
         "market": "us", "tag": metric, "chart_select": chart_select,
@@ -755,7 +799,7 @@ def _baidu_metric(ticker: str, metric: str, chart_select: str = "近一年") -> 
 
 def _tencent_pb(ticker: str) -> tuple[float | None, date | None]:
     """腾讯字段 51 仅作为 PB 第二快照，校验代码与源日期。"""
-    response = requests.get(f"https://qt.gtimg.cn/q=us{ticker}", timeout=10)
+    response = collection_get(f"https://qt.gtimg.cn/q=us{ticker}", timeout=10)
     response.raise_for_status()
     matched = re.search(r'v_us([^=]+)="([^"]*)"', response.content.decode("gbk", errors="replace"))
     if matched is None or matched[1].upper() != ticker.upper():

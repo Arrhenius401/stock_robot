@@ -72,3 +72,13 @@ class IndustryClassifier:
     @property
     def symbol_count(self) -> int:
         return len(self._mapping)
+
+    def get_stocks_by_industry(self, industry: str) -> list[IndustryClassification]:
+        """按申万一级或二级行业名称查找股票，保留映射表顺序。"""
+        query = industry.strip()
+        if not query:
+            return []
+        return [
+            entry for entry in self._mapping.values()
+            if query in (entry.sw_level1 or "") or query in (entry.sw_level2 or "")
+        ]

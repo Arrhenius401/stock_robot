@@ -65,9 +65,9 @@ class Planner:
         self._registry = registry
         self._memory = memory or Memory()
 
-    def plan(self, user_input: str) -> Plan:
+    def plan(self, user_input: str, *, history: Sequence[MemoryMessage] | None = None) -> Plan:
         """根据用户输入生成执行计划"""
-        context = self._memory.get_context_window(n=10)
+        context = self._memory.get_context_window(n=10) if history is None else history
         facts = self._memory.facts
 
         # 硬编码纯客套快路径 —— 闲聊直接 chat 模式，零成本

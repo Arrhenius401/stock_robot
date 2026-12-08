@@ -1,6 +1,8 @@
 import hashlib
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,10 +30,12 @@ class CacheManager:
         }
         self._init_db()
 
-    def _get_conn(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(str(self._db_path))
-        conn.execute("PRAGMA journal_mode=WAL")
-        return conn
+    @contextmanager
+    def _get_conn(self) -> Iterator[sqlite3.Connection]:
+        with closing(sqlite3.connect(str(self._db_path))) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            with conn:
+                yield conn
 
     @property
     def folder(self) -> Path:
@@ -154,6 +158,25 @@ class CacheManager:
                 (data_type, symbol, date_key),
             )
 
+    def put_if_current(self, data_type: str, symbol: str, date_key: str, expected: CacheEntry | None,
+                       value: str, created_at: float, ttl_seconds: int) -> bool:
+        """仅在读取后无人发布新值时写入，网络或模型执行期间不持有数据库锁。"""
+        with self._get_conn() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT c.value,c.created_at,c.ttl_seconds,m.metadata FROM cache c "
+                "LEFT JOIN cache_metadata m USING(data_type,symbol,date_key) "
+                "WHERE c.data_type=? AND c.symbol=? AND c.date_key=?",
+                (data_type, symbol, date_key),
+            ).fetchone()
+            if (CacheEntry(*row) if row else None) != expected:
+                return False
+            conn.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?,?,?,?)",
+                         (data_type, symbol, date_key, value, created_at, ttl_seconds))
+            conn.execute("DELETE FROM cache_metadata WHERE data_type=? AND symbol=? AND date_key=?",
+                         (data_type, symbol, date_key))
+            return True
+
     def invalidate_symbol(self, symbol: str):
         with self._get_conn() as conn:
             conn.execute("DELETE FROM cache WHERE symbol=?", (symbol,))
@@ -164,7 +187,7 @@ class CacheManager:
         with self._get_conn() as conn:
             cursor = conn.execute("DELETE FROM cache WHERE data_type=?", (data_type,))
             conn.execute("DELETE FROM cache_metadata WHERE data_type=?", (data_type,))
-        return cursor.rowcount
+            return cursor.rowcount
 
     def clear(self):
         with self._get_conn() as conn:

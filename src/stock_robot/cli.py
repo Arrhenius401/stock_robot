@@ -112,26 +112,11 @@ def _create_cli_progress():
     )
 
 
-def _get_registry():
-    """构建默认注册表"""
-    from analysis.financial import FinancialAnalyzer
-    from analysis.industry import IndustryAnalyzer
-    from analysis.sentiment import SentimentAnalyzer
-    from analysis.technical import TechnicalAnalyzer
-    from analysis.valuation import ValuationAnalyzer
-    from core.registry import Registry
-    from data.akshare import AkShareAdapter
-    from data.hk_hsics_peers import HKIndustryAdapter
-
-    reg = Registry()
-    reg.register_data_source(AkShareAdapter())
-    reg.register_data_source(HKIndustryAdapter())
-    reg.register_analysis_module(FinancialAnalyzer())
-    reg.register_analysis_module(TechnicalAnalyzer())
-    reg.register_analysis_module(ValuationAnalyzer())
-    reg.register_analysis_module(IndustryAnalyzer())
-    reg.register_analysis_module(SentimentAnalyzer())
-    return reg
+def _register_core_cleanup(core) -> None:
+    close = getattr(getattr(core, "pipeline", None), "close", None)
+    context = click.get_current_context(silent=True)
+    if context is not None and callable(close):
+        context.call_on_close(close)
 
 
 def _register_llm(reg, config):
@@ -145,13 +130,20 @@ def _register_llm(reg, config):
 
 def _build_pipeline(llm_enabled=True):
     """构建管道"""
+    from api.bootstrap import build_analysis_registry
     from core.pipeline import Pipeline
+    from data.collection_runtime import CollectionRuntime
     from utils.config import Config
 
     config = Config()
-    reg = _get_registry()
+    reg = build_analysis_registry()
     _register_llm(reg, config)
-    return Pipeline(registry=reg, config=config, llm_enabled=llm_enabled)
+
+    pipeline = Pipeline(registry=reg, config=config, llm_enabled=llm_enabled, runtime=CollectionRuntime())
+    context = click.get_current_context(silent=True)
+    if context is not None:
+        context.call_on_close(pipeline.close)
+    return pipeline
 
 
 def _get_cache():
@@ -906,7 +898,7 @@ def _resolve_api_bind(host: str | None, port: int | None, config: Config) -> tup
 
 
 def _runtime_uvicorn_log_config(runtime_log_path: Path) -> dict:
-    """构建同时写入控制台和本次服务日志的 Uvicorn 配置。"""
+    """构建控制台和本次服务日志的配置，覆盖远程入口启动诊断。"""
     from uvicorn.config import LOGGING_CONFIG
 
     log_config = deepcopy(LOGGING_CONFIG)
@@ -934,19 +926,62 @@ def _runtime_uvicorn_log_config(runtime_log_path: Path) -> dict:
     }
     log_config["loggers"]["uvicorn"]["handlers"].append("runtime_default")
     log_config["loggers"]["uvicorn.access"]["handlers"].append("runtime_access")
+    for name in ("api.auth_store", "api.web_listeners"):
+        # 控制台使用 Uvicorn 的默认输出，根记录器继续写入实例运行日志。
+        log_config["loggers"][name] = {"handlers": ["default"], "propagate": True}
     return log_config
 
 
 def _run_web_server(app, host: str, port: int, runtime_log_path: Path) -> None:
     """运行 Web 服务，并将访问日志写入本次服务的日志文件。"""
+    from logging.config import dictConfig
+
     import uvicorn
 
-    uvicorn.run(
-        app,
-        host=host,
-        port=port,
-        log_config=_runtime_uvicorn_log_config(runtime_log_path),
-    )
+    from api.web_access import WebAccess
+    from api.web_listeners import listeners
+
+    # 监听器预检在 Uvicorn 启动前执行，先接入控制台日志。
+    dictConfig(_runtime_uvicorn_log_config(runtime_log_path))
+    try:
+        with listeners(host, port, runtime_log_path.parent, os.environ) as (sockets, local_port, proxy):
+            server = uvicorn.Server(uvicorn.Config(
+                WebAccess(app, local_port, proxy),
+                proxy_headers=False,
+                lifespan="on",
+                workers=1,
+                log_config=None,
+            ))
+            server.run(sockets=sockets)
+            if not server.started:
+                raise click.ClickException("Web 服务启动失败")
+    except OSError as error:
+        raise click.ClickException(f"本机 Web 入口无法启动：{error}") from error
+
+
+@main.group("admin")
+def web_admin():
+    """管理 Web 登录凭据。"""
+
+
+@web_admin.command("set-password")
+def set_web_password() -> None:
+    """在当前实例目录重置 Web 登录密码。"""
+    from sqlite3 import Error as SQLiteError
+    from subprocess import SubprocessError
+
+    from filelock import Timeout
+
+    from api.auth_store import AuthStore
+    from utils.paths import project_state_dir
+
+    password = click.prompt("新密码", hide_input=True, confirmation_prompt="再次输入新密码")
+    try:
+        state_dir = project_state_dir()
+        AuthStore(state_dir).reset_password(password)
+    except (OSError, ValueError, SQLiteError, SubprocessError, Timeout) as error:
+        raise click.ClickException(f"无法重置 Web 密码：{error}") from error
+    console.print(f"已重置 {state_dir} 中的 Web 密码，原有会话已撤销。")
 
 
 @main.command("run")
@@ -956,18 +991,24 @@ def run(host, port):
     """启动 Web API 服务（含 Web UI）"""
     from api.app import create_app
     from api.bootstrap import build_agent_core
+    from api.web_listeners import local_loopback
     from maintenance.runner import MaintenanceRunner
 
     config = Config()
+    bind_host, bind_port = _resolve_api_bind(host, port, config)
+    try:
+        bind_host = local_loopback(bind_host)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
     runtime_log_path = _configure_runtime_log(config)
     try:
         runtime_log_offset = runtime_log_path.stat().st_size
     except FileNotFoundError:
         runtime_log_offset = 0
-    bind_host, bind_port = _resolve_api_bind(host, port, config)
     with _create_cli_progress() as progress:
         task_id = progress.add_task("正在构建 Agent 核心", total=3)
         core = build_agent_core(config)
+        _register_core_cleanup(core)
         progress.update(task_id, completed=1, description="正在创建 Web 应用")
         app = create_app(
             core=core,
@@ -1003,6 +1044,7 @@ def chat(ask, verbose):
     config = Config()
     renderer = RichRenderer(console=console)
     core = build_agent_core(config)
+    _register_core_cleanup(core)
 
     memory = Memory()
     planner = Planner(llm=core.llm, registry=core.registry, memory=memory)
@@ -1029,8 +1071,8 @@ def _run_agent_query(query, planner, executor, memory, renderer, chat_responder)
     if plan.mode == "chat":
         import asyncio
         # 与 API 路径对称：先写 user 再回复，保证 memory 有完整 user/assistant 轮次
-        memory.add_message("user", query)
-        reply = asyncio.run(chat_responder.reply(query, memory))
+        history = memory.begin_user_turn(query)
+        reply = asyncio.run(chat_responder.reply(query, memory, history=history))
         memory.add_message("assistant", reply)
         console.print(reply)
         return
@@ -1075,8 +1117,8 @@ def _run_interactive_chat(planner, executor, memory, renderer, chat_responder):
         if plan.mode == "chat":
             import asyncio
             # 与 API 路径对称：先写 user 再回复，保证 memory 有完整 user/assistant 轮次
-            memory.add_message("user", user_input)
-            reply = asyncio.run(chat_responder.reply(user_input, memory))
+            history = memory.begin_user_turn(user_input)
+            reply = asyncio.run(chat_responder.reply(user_input, memory, history=history))
             memory.add_message("assistant", reply)
             console.print(reply)
             continue
@@ -1101,16 +1143,14 @@ def _handle_slash_command(text, memory, renderer):
         console.print("""
 [bold]可用快捷指令:[/bold]
   /help     - 显示此帮助
-  /tools    - 列出可用工具
   /plan     - 显示最近一次执行计划
   /clear    - 清空当前会话上下文
-  /verbose  - 切换详细输出模式
   /exit     - 退出对话模式
         """.strip())
         return True
 
-    if cmd == "/tools":
-        console.print("[dim]工具列表功能需要在上下文中访问 registry，暂时不可用[/dim]")
+    if cmd in {"/tools", "/verbose"}:
+        console.print("[dim]该快捷指令已移除，输入 /help 查看可用指令[/dim]")
         return True
 
     if cmd == "/plan":
@@ -1124,10 +1164,6 @@ def _handle_slash_command(text, memory, renderer):
     if cmd == "/clear":
         memory.clear_session()
         console.print("[dim]会话上下文已清空[/dim]")
-        return True
-
-    if cmd == "/verbose":
-        console.print("[dim]详细模式已切换[/dim]")
         return True
 
     return False
@@ -1450,6 +1486,7 @@ def subscribe_run(sub_id):
         return
     from api.bootstrap import build_agent_core
     core = build_agent_core(config)
+    _register_core_cleanup(core)
     executor = PushExecutor(core, store, config)
     try:
         run_id = store.queue_run(sub, "manual")

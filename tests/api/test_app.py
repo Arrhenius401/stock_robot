@@ -1,6 +1,8 @@
 """FastAPI HTTP API 端点测试（真实接线：Planner/Executor/SessionManager）"""
 import asyncio
 import json
+import sqlite3
+import threading
 import uuid
 from datetime import date
 from types import SimpleNamespace
@@ -426,6 +428,53 @@ class TestRuntimeSnapshotEndpoints:
 
 class TestChatEndpoint:
     @pytest.mark.asyncio
+    async def test_overlapping_chat_and_stream_keep_each_turn_context(self, tmp_path, monkeypatch):
+        from agent.planner import Planner
+
+        message = "你好"
+        store = SessionStore(tmp_path / "sessions.db")
+        sessions = SessionManager(store, facts_path=tmp_path / "facts.json")
+        sid, memory = sessions.get_or_create_for_message(None, "早上好")
+        memory.add_message("assistant", message)
+        model = FakeChatModel(content="回应")
+        app = create_app(core=make_chat_core(model), sessions=sessions, push=False)
+
+        loop = asyncio.get_running_loop()
+        entered = asyncio.Event()
+        release = threading.Event()
+        plan = Planner.plan
+
+        def interleave(planner, user_input, *, history=None):
+            if history is not None and len(history) == 2:
+                loop.call_soon_threadsafe(entered.set)
+                if not release.wait(timeout=5):
+                    raise TimeoutError("等待第二个请求超时")
+            return plan(planner, user_input, history=history)
+
+        monkeypatch.setattr(Planner, "plan", interleave)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            body = {"session_id": sid, "message": message}
+            first = asyncio.create_task(client.post("/api/v1/chat", json=body))
+            try:
+                await asyncio.wait_for(entered.wait(), timeout=4)
+                second = await client.post("/api/v1/chat/stream", json=body)
+            finally:
+                release.set()
+                response = await first
+
+        assert response.json()["response"] == "回应"
+        assert second.status_code == 200 and "回应" in second.text
+        first_history = [("user", "早上好"), ("assistant", message), ("user", message)]
+        assert [[(m["role"], m["content"]) for m in call[1:]] for call in model.calls] == [
+            [*first_history, ("user", message)],
+            first_history,
+        ]
+        persisted = [m for m in store.get_messages(sid) if m["role"] == "user" and m["content"] == message]
+        assert len(persisted) == 2
+        assert all(m.get("message_id") is not None for m in persisted)
+        assert persisted[0].get("message_id") != persisted[1].get("message_id")
+
+    @pytest.mark.asyncio
     async def test_chat_runs_agent_end_to_end(self, client):
         resp = await client.post("/api/v1/chat", json={"message": "echo 测试"})
         assert resp.status_code == 200
@@ -485,7 +534,7 @@ class TestChatEndpoint:
                    for item in store.list_sessions())
 
     @pytest.mark.asyncio
-    async def test_chat_returns_500_on_agent_failure(self, tmp_path):
+    async def test_chat_returns_500_on_agent_failure(self, tmp_path, caplog):
         store = SessionStore(tmp_path / "sessions_err.db")
         sessions = SessionManager(store, facts_path=tmp_path / "facts_err.json")
         app_err = create_app(core=make_broken_core(), sessions=sessions, push=False)
@@ -494,7 +543,8 @@ class TestChatEndpoint:
             resp = await c.post("/api/v1/chat",
                                 json={"message": "分析平安银行的财务数据"})
         assert resp.status_code == 500
-        assert "处理请求时出错" in resp.json()["response"]
+        assert resp.json() == {"response": "处理请求时出错，请稍后重试", "session_id": ""}
+        assert "工具匹配崩溃" in caplog.text
 
     @pytest.mark.asyncio
     async def test_chat_chat_mode_returns_direct_reply(self, tmp_path):
@@ -704,6 +754,57 @@ class TestStockReportExtraction:
 
 
 class TestStreamEndpoint:
+    @pytest.mark.parametrize("invalidate", ["logout", "expire"])
+    async def test_remote_stream_closes_when_session_becomes_invalid(self, tmp_path, monkeypatch, invalidate):
+        from contextlib import closing
+        from ipaddress import ip_address
+
+        from api.auth_store import USERNAME, AuthStore
+        from api.web_access import ProxyAccess, WebAccess
+
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        async def slow_reply(self, *_args, **_kwargs):
+            try:
+                yield {"text": "正在回答", "thinking": ""}
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        monkeypatch.setattr("api.app.ChatResponder.stream_reply_content", slow_reply)
+        auth = AuthStore(tmp_path)
+        password = "example-stream-password"
+        auth.reset_password(password)
+        sessions = SessionManager(SessionStore(tmp_path / "web-stream.db"))
+        app = create_app(core=make_chat_core(), sessions=sessions, push=False)
+        authority = "example.test:18443"
+        origin = f"https://{authority}"
+        protected = WebAccess(app, 18080, ProxyAccess(authority, auth, ip_address("127.0.0.1"), 18443))
+        async with AsyncClient(transport=ASGITransport(app=protected, client=("127.0.0.1", 65320)),
+                               base_url=origin, headers={"Origin": origin, "X-Forwarded-Proto": "https",
+                                                          "X-Forwarded-For": "192.0.2.5"}) as client:
+            login = await client.post("/api/v1/auth/login", json={"username": USERNAME, "password": password})
+            assert login.is_success
+            stream = asyncio.create_task(client.post("/api/v1/chat/stream", json={"message": "你好"}))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                if invalidate == "logout":
+                    assert (await client.post("/api/v1/auth/logout")).status_code == 204
+                else:
+                    with closing(sqlite3.connect(auth.path)) as db, db:
+                        db.execute("UPDATE web_session SET expires_at = 0")
+                response = await asyncio.wait_for(stream, timeout=15)
+                assert response.status_code == 200
+                assert [event["type"] for event in parse_sse_events(response.text)][-2:] == [
+                    "text_delta", "session_expired",
+                ]
+                assert stopped.is_set()
+            finally:
+                if not stream.done():
+                    stream.cancel()
+                    await asyncio.gather(stream, return_exceptions=True)
+
     @pytest.mark.asyncio
     async def test_stream_delivers_ordered_plan_and_tool_results(self, client):
         draft_id = "draft-browser-1"
@@ -1312,7 +1413,7 @@ class TestAnalyzeEndpoint:
         assert "8.0/10" in commentary
 
     @pytest.mark.asyncio
-    async def test_analyze_returns_500_on_pipeline_failure(self, tmp_path, mocker):
+    async def test_analyze_returns_500_on_pipeline_failure(self, tmp_path, mocker, caplog):
         mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
 
         class FailingPipeline:
@@ -1331,10 +1432,21 @@ class TestAnalyzeEndpoint:
         async with AsyncClient(transport=transport, base_url="http://test") as c:
             resp = await c.post("/api/v1/analyze", json={"symbol": "000001"})
         assert resp.status_code == 500
-        assert "数据源崩溃" in resp.json()["error"]
+        assert resp.json() == {"symbol": "000001", "error": "个股分析失败，请稍后重试"}
+        assert "数据源崩溃" in caplog.text
 
 
 class TestIndexEndpoint:
+    @pytest.mark.asyncio
+    async def test_index_returns_safe_500_on_pipeline_failure(self, client, mocker, caplog):
+        mocker.patch.object(FakeIndexPipeline, "run", side_effect=RuntimeError("指数数据源故障"))
+
+        resp = await client.post("/api/v1/index", json={"symbol": "000300"})
+
+        assert resp.status_code == 500
+        assert resp.json() == {"symbol": "000300", "error": "指数分析失败，请稍后重试"}
+        assert "指数数据源故障" in caplog.text
+
     @pytest.mark.asyncio
     async def test_index_saves_markdown_report_to_report_library(self, client, tmp_path):
         resp = await client.post("/api/v1/index", json={"symbol": "000300"})

@@ -11,18 +11,20 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from functools import cache, partial
 from pathlib import Path
 from typing import cast
 
 import numpy as np
 import pandas as pd
 
-from backtest.daily import DailyBar, TradingCosts, simulate_single_stock
+from backtest.daily import DailyBar, ShareExchange, TradingCosts, simulate_single_stock
 from backtest.daily_dataset import (
     HistoricalScorer,
     load_samples,
     load_training,
     number,
+    read_bars,
     read_json,
     stock_return_labels,
 )
@@ -153,6 +155,32 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def load_share_exchanges(path: Path) -> dict[str, ShareExchange]:
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='corporate_actions'").fetchone():
+            return {}
+        return {old: ShareExchange(new, suspended, issued, tradable, numerator, denominator)
+                for old, new, suspended, issued, tradable, numerator, denominator in db.execute(
+                    """SELECT old_code,new_code,suspended_from,issued_day,tradable_from,numerator,denominator
+                       FROM corporate_actions""")}
+
+
+def historical_bar(scorer: HistoricalScorer, day: str, member: bool, signal: Signal | None) -> DailyBar:
+    outside_lifetime = bool((scorer.listed and day < scorer.listed) or (scorer.delisted and day > scorer.delisted))
+    return bar_from_quote(scorer.quotes.get(day), day, member, signal, outside_lifetime)
+
+
+def bar_from_quote(quote: dict | None, day: str, member: bool, signal: Signal | None,
+                   outside_lifetime: bool = False) -> DailyBar:
+    opening = number(quote.get("open")) if quote else None
+    close = number(quote.get("close")) if quote else None
+    trading = bool(quote and quote.get("tradestatus") == "1")
+    tradable = trading and (number(quote.get("volume")) or 0) > 0 if quote else False
+    missing = quote is None or (trading and (not opening or not close))
+    return DailyBar(day, opening if opening and opening > 0 else None,
+                    close if close and close > 0 else None, tradable, member, signal, missing, outside_lifetime)
+
+
 class ResearchRun:
     def __init__(self, root: Path, output: Path, *, resume: bool = False):
         self.root, self.output = root, output
@@ -161,6 +189,7 @@ class ResearchRun:
         actual = sha256(self.database)
         if actual != self.manifest["database_sha256"]:
             raise ValueError("v4 数据库散列与验收清单不一致")
+        self.share_exchanges = load_share_exchanges(self.database.resolve())
         output.mkdir(parents=True, exist_ok=resume)
         if resume and read_json(output / "run.json")["database_sha256"] != actual:
             raise ValueError("恢复运行的数据源与原运行不一致")
@@ -170,9 +199,12 @@ class ResearchRun:
             CREATE TABLE IF NOT EXISTS equity(phase TEXT,model TEXT,code TEXT,day TEXT,equity REAL,cash REAL,shares INTEGER,
               signal TEXT,member INTEGER,missing_quote INTEGER,pending TEXT,PRIMARY KEY(phase,model,code,day));
             CREATE TABLE IF NOT EXISTS trades(phase TEXT,model TEXT,code TEXT,day TEXT,signal_day TEXT,side TEXT,
-              price REAL,quantity INTEGER,notional REAL,fees REAL);
+              price REAL,quantity INTEGER,notional REAL,fees REAL,security_code TEXT);
             CREATE TABLE IF NOT EXISTS events(phase TEXT,model TEXT,code TEXT,payload TEXT);
         """)
+        if not any(column[1] == "security_code" for column in self.db.execute("PRAGMA table_info(trades)")):
+            self.db.execute("ALTER TABLE trades ADD COLUMN security_code TEXT")
+            self.db.execute("UPDATE trades SET security_code=code")
         benchmark = read_json(root / "daily/sh.000300.json")
         self.benchmark = {r[0]: dict(zip(benchmark["fields"], r, strict=True)) for r in benchmark["rows"]}
         self.calendar = sorted(self.benchmark)
@@ -183,7 +215,7 @@ class ResearchRun:
                    "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                    "research_sources": {p.name: sha256(p) for p in Path(__file__).parent.glob("daily*.py")},
                    "costs": asdict(self.costs), "initial_cash_per_symbol": 1000000,
-                   "accounting": "独立单股全买全卖，扣费用不复权价格回报，不含分红送转，不是投资组合",
+                   "accounting": "独立单股全买全卖，扣费用不复权价格回报，纳入已核验换股，不含分红送转",
                    "label_basis": "stock_price_return", "training_objective": "买入组标签均值减卖出组标签均值的一半，20/40/60日等权、组内按日等权",
                    "minimum_signal_rows": 1000, "minimum_signal_days": 60,
                    "execution_proxy": "相对前一有效收盘涨8%禁买、跌8%禁卖；非盘口验证"})
@@ -202,6 +234,20 @@ class ResearchRun:
         dates = [d for d in self.calendar if start <= d <= end]
         summaries, years = [], []
         parity = []
+        @cache
+        def successor_quotes(symbol: str) -> dict:
+            try:
+                return read_bars(self.root, symbol)
+            except FileNotFoundError:
+                return {}
+
+        @cache
+        def successor_scorer(symbol: str) -> HistoricalScorer | None:
+            try:
+                return HistoricalScorer(self.root, symbol)
+            except FileNotFoundError:
+                return None
+
         for index, (code, group) in enumerate(frame.groupby("code", sort=True)):
             code = str(code)
             scorer = HistoricalScorer(self.root, code)
@@ -220,7 +266,7 @@ class ResearchRun:
                             continue
                         raise ValueError(f"评分对账不一致 {code} {expected['day']} {key}: {a} != {b}")
                     parity.append({"code": code, "day": expected["day"], "matched": True})
-            def outside(day: str, symbol=code, source=scorer) -> Signal | None:
+            def supplemental(symbol: str, source: HistoricalScorer, day: str) -> Signal | None:
                 stored = self.db.execute("SELECT payload FROM supplemental_scores WHERE code=? AND day=?", (symbol, day)).fetchone()
                 if stored:
                     row = json.loads(stored[0])
@@ -231,28 +277,33 @@ class ResearchRun:
 
             bars = []
             for day in dates:
-                quote = scorer.quotes.get(day)
                 row = rows.get(day, {})
                 signal = schedule(day).signal(row)
                 if strict and (pd.isna(row.get("latest_update")) or row.get("has_unknown_update") != 0
                                or str(row["latest_update"]) >= day):
                     signal = None
-                tradable = bool(quote and quote.get("tradestatus") == "1" and (number(quote.get("volume")) or 0) > 0)
-                opening = number(quote.get("open")) if quote else None
-                close = number(quote.get("close")) if quote else None
-                missing = quote is None or (quote.get("tradestatus") == "1" and (not opening or not close))
-                outside_lifetime = bool((scorer.listed and day < scorer.listed) or (scorer.delisted and day > scorer.delisted))
-                bars.append(DailyBar(day, opening if opening and opening > 0 else None,
-                                     close if close and close > 0 else None, tradable,
-                                     bool(row.get("can_open_position", False)), signal, missing, outside_lifetime))
-            result = simulate_single_stock(code, bars, self.costs, outside_signal=outside)
+                bars.append(historical_bar(scorer, day, bool(row.get("can_open_position", False)), signal))
+            exchange = self.share_exchanges.get(code)
+
+            def successor_signal(symbol: str, day: str) -> Signal | None:
+                source = successor_scorer(symbol)
+                return supplemental(symbol, source, day) if source else None
+
+            result = simulate_single_stock(
+                code, bars, self.costs, outside_signal=partial(supplemental, code, scorer),
+                share_exchange=exchange,
+                successor_bar=(lambda day, symbol=exchange.successor:
+                               bar_from_quote(successor_quotes(symbol).get(day), day, False, None))
+                if exchange else None,
+                successor_signal=partial(successor_signal, exchange.successor) if exchange else None,
+            )
             summaries.append({"code": code, **result["metrics"]})
             self.db.executemany("INSERT INTO equity VALUES(?,?,?,?,?,?,?,?,?,?,?)", [
                 (phase, name, code, r["day"], r["equity"], r["cash"], r["shares"], r["signal"],
                  int(r["member"]), int(r["missing_quote"]), r["pending"]) for r in result["curve"]])
-            self.db.executemany("INSERT INTO trades VALUES(?,?,?,?,?,?,?,?,?,?)", [
+            self.db.executemany("INSERT INTO trades VALUES(?,?,?,?,?,?,?,?,?,?,?)", [
                 (phase, name, code, r["day"], r["signal_day"], r["side"], r["price"], r["quantity"],
-                 r["notional"], r["fees"]) for r in result["trades"]])
+                 r["notional"], r["fees"], r.get("security_code", code)) for r in result["trades"]])
             self.db.executemany("INSERT INTO events VALUES(?,?,?,?)", [
                 (phase, name, code, json.dumps(r, ensure_ascii=False)) for r in result["events"]])
             prior = 1.0
