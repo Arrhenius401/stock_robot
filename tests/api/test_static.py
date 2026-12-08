@@ -214,6 +214,32 @@ async def client():
 
 
 class TestStaticUI:
+    def test_tools_dialog_is_read_only_retries_and_preserves_input(self, tmp_path):
+        """只覆盖弹窗读取、失败重试、参数隔离与输入保留，不冻结具体工具文案。"""
+        script = _DOM_STUB + r'''
+document.body = makeElement("body");
+Element.prototype.showModal = function() { this.open = true; };
+Element.prototype.close = async function() { this.open = false; await this.dispatchEvent({type:"close"}); document.ids.delete(this.id); };
+const chatScroll = makeElement("chatScroll");
+const input = makeElement("chatInput"); input.value = "保留的草稿";
+const opener = makeElement("quickTools", "button");
+const { api } = await import(__API__);
+const { showToolsPanel } = await import(__CHAT__);
+let failed = true;
+api.listTools = async () => { if (failed) throw new Error("断网"); return {tools:[{name:"sample_tool",description:"查询公开资料。参数：secret_key 不应显示"}]}; };
+await showToolsPanel();
+if (!byClass(document.body,"btn-retry").length) throw new Error("没有失败重试");
+failed = false; await byClass(document.body,"btn-retry")[0].click();
+const dialog = document.getElementById("chatToolsDialog");
+if (!dialog.open || !dialog.textContent.includes("查询公开资料。") || dialog.textContent.includes("secret_key")) throw new Error("工具描述或参数隔离错误");
+if (input.value !== "保留的草稿" || chatScroll.children.length) throw new Error("弹窗污染了会话或草稿");
+await byClass(dialog,"chat-tools-close")[0].click();
+if (document.activeElement !== opener || dialog.parentNode?.children.includes(dialog)) throw new Error("未清理弹窗或恢复焦点");
+'''
+        script = script.replace("__API__", json.dumps(_module_url("src/api/static/js/api.js")))
+        script = script.replace("__CHAT__", json.dumps(_module_url("src/api/static/js/chat.js")))
+        _run_node(tmp_path, script)
+
     def test_negative_equity_risk_is_localized_in_cards_and_legacy_markdown(self, tmp_path):
         script = _DOM_STUB + r"""
 const {riskText, localizeReportMarkdown, renderStockReport} = await import(__RENDERER__);

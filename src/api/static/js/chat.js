@@ -592,27 +592,55 @@ export async function sendMessage(text) {
   }
 }
 
-async function showToolsPanel() {
-  const agentBox = appendBubble("agent", el("div", "content"));
-  const card = el("div", "card");
-  card.appendChild(el("div", "card-title", "可用工具"));
-  try {
-    const data = await api.listTools();
-    const tools = data.tools || [];
-    if (!tools.length) {
-      card.appendChild(el("div", "tooltext", "（无可用工具）"));
-    } else {
-      for (const t of tools) {
-        const row = el("div", "tool-row");
-        row.appendChild(el("span", "chip", t.name));
-        row.appendChild(el("span", "tool-desc", t.description || ""));
-        card.appendChild(row);
+export async function showToolsPanel() {
+  const existing = document.getElementById("chatToolsDialog");
+  if (existing) { if (!existing.open) existing.showModal(); return; }
+  const opener = document.getElementById("quickTools");
+  const dialog = el("dialog", "chat-tools-dialog");
+  dialog.id = "chatToolsDialog";
+  dialog.setAttribute("aria-labelledby", "chatToolsTitle");
+  const head = el("div", "chat-tools-head");
+  const copy = el("div");
+  const title = el("h2", "", "可用工具"); title.id = "chatToolsTitle";
+  copy.appendChild(title);
+  copy.appendChild(el("p", "", "模型会根据问题选择合适的工具"));
+  const close = el("button", "chat-tools-close", "×");
+  close.type = "button"; close.setAttribute("aria-label", "关闭工具列表");
+  close.addEventListener("click", () => dialog.close());
+  head.appendChild(copy); head.appendChild(close);
+  const list = el("div", "chat-tools-list");
+  list.setAttribute("aria-live", "polite");
+  dialog.appendChild(head); dialog.appendChild(list);
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right
+        || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+  dialog.addEventListener("close", () => { dialog.remove(); opener?.focus(); });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  async function load() {
+    list.replaceChildren(el("p", "chat-tools-notice", "正在读取工具…"));
+    try {
+      const data = await api.listTools();
+      list.replaceChildren();
+      if (!(data.tools || []).length) list.appendChild(el("p", "chat-tools-notice", "暂无可用工具"));
+      for (const tool of data.tools || []) {
+        const item = el("article", "chat-tools-item");
+        item.appendChild(el("span", "chip", tool.name));
+        // 参数留给模型使用，用户这里只查看工具用途。
+        const description = String(tool.description || "").replace(/(?:参数|parameters)\s*[:：][\s\S]*$/i, "").trim();
+        item.appendChild(el("p", "", description));
+        list.appendChild(item);
       }
+    } catch {
+      list.replaceChildren(el("p", "chat-tools-notice", "工具列表读取失败，请重试。"));
+      const retry = el("button", "btn-retry", "重试"); retry.type = "button";
+      retry.addEventListener("click", load); list.appendChild(retry);
     }
-  } catch (err) {
-    card.appendChild(el("div", "tooltext", `获取工具列表失败: ${err.message}`));
   }
-  agentBox.appendChild(card);
+  await load();
 }
 
 export function initChat() {
@@ -625,8 +653,6 @@ export function initChat() {
   input.addEventListener("compositionstart", () => { composing = true; });
   input.addEventListener("compositionend", () => { composing = false; });
   input.addEventListener("keydown", (e) => handleChatInputKeydown(e, send, composing));
-  document.getElementById("quickTiming").addEventListener(
-    "click", () => sendMessage("大盘现在适合入场吗？"));
   document.getElementById("quickTools").addEventListener("click", showToolsPanel);
 }
 
