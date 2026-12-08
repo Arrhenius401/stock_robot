@@ -7,7 +7,7 @@ import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { closeWorkspaceModal, openWorkspaceModal, syncWorkspaceModal } from "./workspace-modal.js?v=20261127-task19-final";
 import { initIndexView } from "./indexview.js?v=20261207-margin-units";
 import { initReportLibrary } from "./report-library.js?v=20261208-library-tools";
-import { initSessions, initSessionStartup } from "./sessions.js?v=20261208-chat-state";
+import { initSessions, initSessionStartup } from "./sessions.js?v=20261208-sidebar";
 import { initSubscriptions } from "./subscriptions.js?v=20261127-task19-final";
 import { initSettings } from "./settings.js?v=h2-web-login";
 import { initLogs } from "./logs.js?v=20261127-task19-final";
@@ -114,8 +114,10 @@ function initWorkspaceShell() {
 
   function sidebarWidthFromStorage() {
     try {
-      const width = Number(window.sessionStorage?.getItem(SIDEBAR_WIDTH_KEY));
-      return Number.isFinite(width) ? width : null;
+      const saved = window.sessionStorage?.getItem(SIDEBAR_WIDTH_KEY);
+      if (!saved?.trim()) return null;
+      const width = Number(saved);
+      return Number.isFinite(width) && width >= SIDEBAR_MIN_WIDTH && width <= SIDEBAR_MAX_WIDTH ? width : null;
     } catch (_error) {
       return null;
     }

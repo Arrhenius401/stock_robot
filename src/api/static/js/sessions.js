@@ -10,6 +10,11 @@ import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { el } from "./components.js?v=20261127-task19-final";
 
 const listEl = () => document.getElementById("sessionList");
+function updateTitleFades() {
+  listEl()?.querySelectorAll(".sess-main .t").forEach((title) => {
+    title.classList.toggle("overflows", title.scrollWidth > title.clientWidth);
+  });
+}
 let initialized = false;
 let selectionSequence = 0;
 let listRequestSequence = 0;
@@ -204,6 +209,7 @@ export function renderSessionList(sessions, updateCache = true) {
     return;
   }
   for (const session of visibleSessions) box.appendChild(sessionItem(session));
+  window.requestAnimationFrame?.(updateTitleFades);
 }
 
 export async function refreshSessionList() {
@@ -306,10 +312,25 @@ export function initSessions() {
     renderMessageHistory([], []);
   });
   const collapseBtn = document.getElementById("collapseBtn");
+  let listScrollTop = 0;
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(updateTitleFades).observe(listEl());
   collapseBtn.addEventListener("click", () => {
     const sidebar = document.getElementById("sidebar");
+    if (!sidebar.classList.contains("collapsed")) {
+      listScrollTop = listEl().scrollTop;
+      listEl().querySelectorAll(".sess-menu").forEach((menu) => { menu.hidden = true; });
+      listEl().querySelectorAll(".sess-menu-toggle").forEach((button) => button.setAttribute("aria-expanded", "false"));
+    }
     sidebar.classList.toggle("collapsed");
-    collapseBtn.textContent = sidebar.classList.contains("collapsed") ? "»" : "«";
+    const collapsed = sidebar.classList.contains("collapsed");
+    collapseBtn.textContent = collapsed ? "›" : "‹";
+    collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    collapseBtn.title = collapsed ? "展开侧边栏" : "收起侧边栏";
+    collapseBtn.setAttribute("aria-label", collapseBtn.title);
+    if (!collapsed) {
+      listEl().scrollTop = listScrollTop;
+      window.requestAnimationFrame?.(updateTitleFades);
+    }
   });
   bus.addEventListener("chat-done", refreshSessionList);
   bus.addEventListener("session-title", renderCachedSessions);

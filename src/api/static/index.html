@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Stock Robot — AI 股票分析助手</title>
 <link rel="icon" type="image/png" href="/logo.png?v=2">
-<link rel="stylesheet" href="/css/app.css?v=20261208-library-tools">
+<link rel="stylesheet" href="/css/app.css?v=20261208-sidebar">
 </head>
 <body>
 <header class="topbar">
@@ -27,7 +27,6 @@
     </div>
     <div class="sidebar-top">
       <button class="new-session" id="newSessionBtn" type="button"><span class="plus">＋</span><span class="txt"> 新建会话</span></button>
-      <button class="collapse-btn" id="collapseBtn" type="button" title="折叠/展开侧边栏" aria-label="折叠或展开侧边栏">«</button>
     </div>
     <div class="session-list" id="sessionList" aria-label="历史会话"></div>
     <nav class="nav" aria-label="主要导航">
@@ -59,6 +58,8 @@
   </aside>
   <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical"
        aria-label="调整侧边栏宽度"></div>
+  <button class="collapse-btn sidebar-edge-toggle" id="collapseBtn" type="button" title="收起侧边栏"
+          aria-label="收起侧边栏" aria-controls="sidebar" aria-expanded="true">‹</button>
   <main class="main" id="workspaceMain" tabindex="-1">
     <div class="view active" id="view-chat">
       <div class="chat-scroll" id="chatScroll"></div>
@@ -156,6 +157,6 @@
     <div id="reportDrawerContent"></div>
   </aside>
 </div>
-    <script type="module" src="/js/app.js?v=20261208-library-tools"></script>
+    <script type="module" src="/js/app.js?v=20261208-sidebar"></script>
 </body>
 </html>
