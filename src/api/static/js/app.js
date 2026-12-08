@@ -9,8 +9,9 @@ import { initIndexView } from "./indexview.js?v=20261207-margin-units";
 import { initReportLibrary } from "./report-library.js?v=20261207-margin-units";
 import { initSessions, initSessionStartup } from "./sessions.js?v=20261207-margin-units";
 import { initSubscriptions } from "./subscriptions.js?v=20261127-task19-final";
-import { initSettings } from "./settings.js?v=20261127-task19-final";
+import { initSettings } from "./settings.js?v=h2-web-login";
 import { initLogs } from "./logs.js?v=20261127-task19-final";
+import { initWebAccount } from "./web-account.js?v=h2-web-login";
 
 const SIDEBAR_WIDTH_KEY = "stockRobot.sidebarWidth";
 const SIDEBAR_MIN_WIDTH = 210;
@@ -241,10 +242,11 @@ function init() {
   initSubscriptions();
   initLogs();
   initSettings();
+  initWebAccount().catch((error) => console.error("无法读取登录状态:", error));
   window.addEventListener("hashchange", syncViewFromHash);
   initSessionStartup()
     .catch((error) => console.error("会话初始化失败:", error))
-    .finally(() => import("./allocation-view.js?v=20261207-stock-task")
+    .finally(() => import("./allocation-view.js?v=h2-web-login")
       .then(({ initRadar: initializeRadar }) => initializeRadar())
       .catch((error) => {
         console.error("配置雷达初始化失败:", error);

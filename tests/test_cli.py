@@ -364,15 +364,20 @@ def test_run_builds_server_and_reports_ready_url(mocker):
 
 def test_run_web_server_adds_runtime_log_handlers(mocker, tmp_path):
     """Uvicorn 日志已经覆盖运行状态，命令层不再输出 spinner。"""
-    mock_run = mocker.patch("uvicorn.run")
+    configure_logs = mocker.patch("logging.config.dictConfig")
+    mock_config = mocker.patch("uvicorn.Config")
+    mock_server = mocker.patch("uvicorn.Server")
     status = mocker.patch("stock_robot.cli.console.status")
 
     from stock_robot.cli import _run_web_server
     log_path = tmp_path / "runtime.log"
-    _run_web_server(object(), "127.0.0.1", 8000, log_path)
+    _run_web_server(object(), "127.0.0.1", 0, log_path)
 
     status.assert_not_called()
-    log_config = mock_run.call_args.kwargs["log_config"]
+    mock_server.return_value.run.assert_called_once()
+    assert mock_config.call_args.kwargs["proxy_headers"] is False
+    assert mock_config.call_args.kwargs["log_config"] is None
+    log_config = configure_logs.call_args.args[0]
     assert log_config["handlers"]["runtime_access"]["filename"] == str(log_path)
     assert "runtime_default" in log_config["loggers"]["uvicorn"]["handlers"]
     assert "runtime_access" in log_config["loggers"]["uvicorn.access"]["handlers"]

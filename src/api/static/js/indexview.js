@@ -1,6 +1,6 @@
 // 指数分析视图：多指数对比表 + 逐指数纵向研报
 import { store, switchView } from "./state.js?v=20261127-task19-final";
-import { api } from "./api.js?v=20261127-task19-final";
+import { api } from "./api.js?v=h2-web-login";
 import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
 import { appendReadableMetric, riskText, formatMetricValue, renderIndexReport } from "./report-renderer.js?v=20261207-margin-units";
 import { el, kv, tagChip, priceBar, errorCard, skeleton,

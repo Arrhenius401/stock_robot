@@ -1,6 +1,6 @@
 // 个股报告视图：渲染 /api/v1/analyze 完整 JSON（纵向研报流）
 import { store, switchView, bus } from "./state.js?v=20261127-task19-final";
-import { api } from "./api.js?v=20261127-task19-final";
+import { api } from "./api.js?v=h2-web-login";
 import { el, errorCard, skeleton,
          showEntryError, clearEntryError } from "./components.js?v=20261127-task19-final";
 import { STOCK_NEWS_DISPLAY_LIMIT, renderStockReport } from "./report-renderer.js?v=20261207-margin-units";

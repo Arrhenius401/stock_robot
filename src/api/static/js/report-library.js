@@ -1,4 +1,4 @@
-import { api } from "./api.js?v=20261127-task19-final";
+import { api } from "./api.js?v=h2-web-login";
 import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
 import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
 import { bus } from "./state.js?v=20261127-task19-final";

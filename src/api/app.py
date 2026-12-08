@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
@@ -34,6 +33,7 @@ from api.report_library import (
 from api.runtime import RuntimeManager, RuntimeSnapshot
 from api.session_titles import SessionTitleRefiner, derive_session_title
 from api.sessions import is_draft_session_id
+from api.web_access import WebSession
 from gold.service import GoldService, is_gold_request
 from push.backends.base import get_backend
 from push.models import Subscription
@@ -374,8 +374,6 @@ def create_app(
                   description="AI 驱动的股票分析研报助手 HTTP API",
                   lifespan=_maintenance_lifespan(maintenance, runtime))
 
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
-                       allow_headers=["*"])
     app.include_router(create_configuration_router(runtime=runtime))
     app.include_router(create_maintenance_router(maintenance))
     # 正式服务启动前的历史日志不属于本次运行；测试和直接导入 app 时保留默认读取行为。
@@ -632,6 +630,7 @@ def create_app(
 
     @app.post("/api/v1/chat/stream")
     async def chat_stream(request: Request):
+        access: WebSession | None = getattr(request.state, "web_session", None)
         body = await request.json()
         message = str(body.get("message", "")).strip()
         if not message:
@@ -814,13 +813,25 @@ def create_app(
                     await finish_title()
                 except Exception as e:  # noqa: BLE001 — SSE 流内兜底，错误以事件返回
                     logger.error("Agent 流式对话失败: %s", e)
-                    await queue.put({"type": "error", "message": str(e)})
+                    await queue.put({"type": "error", "message": "处理请求时出错，请稍后重试"})
                 await queue.put({"type": "done"})
 
             task = asyncio.create_task(run_agent())
             try:
+                next_check = time.monotonic() + 5
                 while True:
-                    event = await queue.get()
+                    if access is None:
+                        event = await queue.get()
+                    else:
+                        if time.monotonic() >= next_check:
+                            if not await access.is_valid():
+                                yield 'data: {"type":"session_expired"}\n\n'
+                                return
+                            next_check = time.monotonic() + 5
+                        try:
+                            event = await asyncio.wait_for(queue.get(), timeout=next_check - time.monotonic())
+                        except TimeoutError:
+                            continue
                     yield f"data: {json.dumps(event, ensure_ascii=False, default=str)}\n\n"
                     if event["type"] == "done":
                         break

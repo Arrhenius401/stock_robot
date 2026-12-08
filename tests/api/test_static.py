@@ -187,9 +187,11 @@ function byClass(node, className) {
 def _module_url(path: str) -> str:
     url = Path(path).resolve().as_uri()
     # 与聊天模块的正式导入保持同一 URL，避免产生两份抽屉状态单例。
-    if path.endswith(".js"):
+    if Path(path).name in {"api.js", "app.js", "settings.js", "allocation-view.js", "radar-stock-view.js"}:
+        url += "?v=h2-web-login"
+    elif path.endswith(".js"):
         url += "?v=20261207-margin-units" if Path(path).name in {
-            "app.js", "app-main.js", "chat.js", "indexview.js", "report-drawer.js",
+            "app-main.js", "chat.js", "indexview.js", "report-drawer.js",
             "report-library.js", "report-renderer.js", "report.js", "sessions.js",
         } else "?v=20261127-task19-final"
     return url

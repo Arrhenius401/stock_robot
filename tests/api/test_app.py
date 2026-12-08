@@ -1,6 +1,7 @@
 """FastAPI HTTP API 端点测试（真实接线：Planner/Executor/SessionManager）"""
 import asyncio
 import json
+import sqlite3
 import threading
 import uuid
 from datetime import date
@@ -753,6 +754,57 @@ class TestStockReportExtraction:
 
 
 class TestStreamEndpoint:
+    @pytest.mark.parametrize("invalidate", ["logout", "expire"])
+    async def test_remote_stream_closes_when_session_becomes_invalid(self, tmp_path, monkeypatch, invalidate):
+        from contextlib import closing
+        from ipaddress import ip_address
+
+        from api.auth_store import USERNAME, AuthStore
+        from api.web_access import ProxyAccess, WebAccess
+
+        started, stopped = asyncio.Event(), asyncio.Event()
+
+        async def slow_reply(self, *_args, **_kwargs):
+            try:
+                yield {"text": "正在回答", "thinking": ""}
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        monkeypatch.setattr("api.app.ChatResponder.stream_reply_content", slow_reply)
+        auth = AuthStore(tmp_path)
+        password = "example-stream-password"
+        auth.reset_password(password)
+        sessions = SessionManager(SessionStore(tmp_path / "web-stream.db"))
+        app = create_app(core=make_chat_core(), sessions=sessions, push=False)
+        authority = "example.test:18443"
+        origin = f"https://{authority}"
+        protected = WebAccess(app, 18080, ProxyAccess(authority, auth, ip_address("127.0.0.1"), 18443))
+        async with AsyncClient(transport=ASGITransport(app=protected, client=("127.0.0.1", 65320)),
+                               base_url=origin, headers={"Origin": origin, "X-Forwarded-Proto": "https",
+                                                          "X-Forwarded-For": "192.0.2.5"}) as client:
+            login = await client.post("/api/v1/auth/login", json={"username": USERNAME, "password": password})
+            assert login.is_success
+            stream = asyncio.create_task(client.post("/api/v1/chat/stream", json={"message": "你好"}))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=3)
+                if invalidate == "logout":
+                    assert (await client.post("/api/v1/auth/logout")).status_code == 204
+                else:
+                    with closing(sqlite3.connect(auth.path)) as db, db:
+                        db.execute("UPDATE web_session SET expires_at = 0")
+                response = await asyncio.wait_for(stream, timeout=15)
+                assert response.status_code == 200
+                assert [event["type"] for event in parse_sse_events(response.text)][-2:] == [
+                    "text_delta", "session_expired",
+                ]
+                assert stopped.is_set()
+            finally:
+                if not stream.done():
+                    stream.cancel()
+                    await asyncio.gather(stream, return_exceptions=True)
+
     @pytest.mark.asyncio
     async def test_stream_delivers_ordered_plan_and_tool_results(self, client):
         draft_id = "draft-browser-1"

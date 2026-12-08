@@ -1,4 +1,5 @@
 import { renderStockScreening } from './radar-stock-screening.js?v=20261127-task19-final';
+import { safeFetch } from './api.js?v=h2-web-login';
 // 股票研究管理：资料、评估与正式成员保持分离。
 const API = '/api/v1/radar/stocks';
 const sessions = new Map();
@@ -17,7 +18,7 @@ function button(text, action, cls = '') { const el = node('button', 'subs-btn ' 
 function fold(title, child) { return append(node('details', 'stock-fold'), node('summary', '', title), child); }
 function raw(value) { return node('pre', 'stock-raw', JSON.stringify(value, null, 2)); }
 async function defaultRequest(url, options) {
-  const response = await fetch(url, options);
+  const response = await safeFetch(url, options);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail || data.message || response.status)); error.status = response.status; throw error; }
   return data;
