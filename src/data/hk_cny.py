@@ -214,12 +214,17 @@ def cny_context(ctx: AnalysisContext) -> AnalysisContext:
 
     def convert_peer(row: dict[str, Any], fallback: date | None = None) -> None:
         value = row.get("market_cap")
-        if value is None:
-            return
-        fx = market_rate(row.get("currency") or "HKD", _day(row.get("as_of")) or fallback,
-                         dict(row), f"同行市值 {row.get('symbol', '')}")
-        row["market_cap"] = value * fx.rate if fx.rate is not None else None
-        row["display_currency"] = "CNY" if fx.rate is not None else "汇率未核实，未统一 CNY"
+        source_currency = row.get("currency") or "HKD"
+        if value is not None:
+            fx = market_rate(source_currency, _day(row.get("market_cap_as_of") or row.get("as_of")) or fallback,
+                             dict(row), f"同行市值 {row.get('symbol', '')}")
+            row["market_cap"] = value * fx.rate if fx.rate is not None else None
+            row["display_currency"] = "CNY" if fx.rate is not None else "汇率未核实，未统一 CNY"
+        price = row.get("price")
+        if price is not None:
+            day = _day(row.get("price_as_of"))
+            fx = market_rate(source_currency, day, dict(row), f"同行股价 {row.get('symbol', '')}") if day else None
+            row["price"] = price * fx.rate if fx is not None and fx.rate is not None else None
 
     industry = clone.enriched_industry
     if industry is not None:

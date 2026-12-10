@@ -29,15 +29,19 @@ class ReportContent:
         if value is not None and str(value).strip():
             self.document["sections"][-1]["blocks"].append({"type": "text", "text": display_text(value)})
 
-    def table(self, columns: list[str], rows: list[list[Any]]) -> None:
+    def table(self, columns: list[str], rows: list[list[Any]], *,
+              source_links: list[list[dict[str, Any]]] | None = None) -> None:
         if not rows:
             return
         if any(len(row) != len(columns) for row in rows):
             raise ValueError("报告表格列数不一致")
-        self.document["sections"][-1]["blocks"].append({
+        block = {
             "type": "table", "columns": columns,
             "rows": [["暂无数据" if value is None else display_text(value) for value in row] for row in rows],
-        })
+        }
+        if source_links is not None:
+            block["source_links"] = source_links
+        self.document["sections"][-1]["blocks"].append(block)
 
     def markdown(self) -> ReportText:
         return ReportText(render_content(self.document), self.document)
@@ -55,10 +59,21 @@ def _plain(value: Any) -> str:
     return re.sub(r"([\\`*_\[\]{}#!|])", lambda match: f"&#{ord(match[0])};", text)
 
 
-def render_content(document: dict[str, Any]) -> str:
+def _source_cell(links: list[dict[str, Any]]) -> str:
+    from report.formatter import _news_url
+
+    sources = []
+    for link in links:
+        label = _plain(display_text(link["label"])).replace("\n", " ").replace("\r", " ")
+        url = _news_url(link.get("url"))
+        sources.append(f"[{label}](<{url}>)" if url else label)
+    return "、".join(dict.fromkeys(sources))
+
+
+def render_content(document: dict[str, Any], *, include_title: bool = True) -> str:
     """只渲染已组装内容，不从 Markdown 反向提取字段。"""
     validate_content(document)
-    lines = ["# " + _plain(document["title"]), ""]
+    lines = ["# " + _plain(document["title"]), ""] if include_title else []
     for section in document["sections"]:
         if section["level"]:
             lines += ["#" * section["level"] + " " + _plain(section["title"]), ""]
@@ -68,7 +83,11 @@ def render_content(document: dict[str, Any]) -> str:
             elif block["type"] == "table":
                 lines += ["| " + " | ".join(_plain(c) for c in block["columns"]) + " |",
                           "| " + " | ".join("---" for _ in block["columns"]) + " |"]
-                lines += ["| " + " | ".join(_plain(c).replace("\n", " ") for c in row) + " |" for row in block["rows"]]
+                for index, row in enumerate(block["rows"]):
+                    cells = [_plain(c).replace("\n", " ").replace("\r", " ") for c in row]
+                    if "source_links" in block:
+                        cells[-1] = _source_cell(block["source_links"][index])
+                    lines.append("| " + " | ".join(cells) + " |")
                 lines.append("")
             else:
                 raise ValueError("未知报告内容类型")
@@ -98,6 +117,14 @@ def validate_content(document: dict[str, Any]) -> None:
             if any(not isinstance(row, list) or len(row) != len(block["columns"])
                    or not all(isinstance(value, str) for value in row) for row in block["rows"]):
                 raise ValueError("报告表格行与列定义不一致")
+            if "source_links" in block:
+                links = block["source_links"]
+                if (not block["columns"] or not isinstance(links, list) or len(links) != len(block["rows"])
+                        or any(not isinstance(row, list) or any(
+                            not isinstance(link, dict) or not isinstance(link.get("label"), str)
+                            or link.get("url") is not None and not isinstance(link["url"], str)
+                            for link in row) for row in links)):
+                    raise ValueError("报告表格来源链接无效")
 
 
 def tool_report(document: dict[str, Any], *, report_id: str, kind: str, symbol: str) -> dict[str, Any]:

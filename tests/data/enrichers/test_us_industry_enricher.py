@@ -102,8 +102,8 @@ def test_all_valid_peers_relaxation_preserves_sources_and_closed_score(count, ex
     for peer in comparison["valuation"]["peers"]:
         assert peer["source"] == quotes[peer["symbol"]]["source"]
     markdown = format_peer_comparison_markdown(comparison)
-    assert "| 代码 |" in markdown
-    assert "东财美股 F10 主指标" in markdown and "东财美股行情" in markdown
+    assert "PB_SOURCE" not in markdown
+    assert "来源为混合来源" in markdown
     assert score_industry_comparison(comparison)[0] is None
     assert all(peer.net_margin is None for peer in enriched.top_peers)
     if count == 2:

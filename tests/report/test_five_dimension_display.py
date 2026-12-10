@@ -1,6 +1,5 @@
 """五维新口径在下载和共享网页保持一致，并保留旧报告语义。"""
 import json
-import re
 
 import pytest
 
@@ -23,31 +22,33 @@ def risk_metrics(risk=2):
                           {"title": "失败链接", "url": "javascript:alert(1)", "related": False, "severity": "major"}]}
 
 
-@pytest.mark.parametrize("market,risk", [("A 股", 0), ("港股", None)])
-def test_new_markdown_shows_positive_scores_and_original_sentiment_risk(market, risk):
+@pytest.mark.parametrize("market,risk,extra", [("A 股", 0, True), ("港股", None, True), ("美股", None, False)])
+def test_markdown_shows_news_facts_and_keeps_score_row(market, risk, extra):
     results = [AnalysisResult(dimension="industry", status="partial", summary="同行经营比较", score=7.2,
                     score_detail="完整年度与最新一期合成", metrics={"comparison": comparison_sample()}),
                AnalysisResult(dimension="sentiment", status="partial", summary="舆情依据", score=risk,
                     metrics=risk_metrics(risk))]
     markdown = ReportBuilder().build("00700.HK", "示例", results, {}, market=market,
-        scoring_method="five-dimension-v1", base_score=7.2, final_score=7.2,
+        scoring_method="five-dimension-v1", base_score=7.2, final_score=7.2, extra_analysis_enabled=extra,
         score_rows=[{"label": "行业对比", "score": 7.2, "weight": "20%", "detail": "完整年度与最新一期合成"},
-                    {"label": "舆情风险", "score": None if risk is None else 10-risk,
+                    {"label": "舆情风险", "score": None if risk is None else float(10-risk),
                      "weight": "5%", "direction": "risk", "raw_score": risk}])
-    for value in ["综合参与分", "越高风险越大", "来源甲", "2026", "https://example.com/news",
-                  "12.50%", "完整年度与最新一期合成"]:
+    for value in ["| 发布日期 | 标题 | 来源 |", "[来源甲](<https://example.com/news>)",
+                  "2026-10-24", "12.50%", "财务数据", "技术面数据", "估值数据", "行业对比数据", "五维度数据"]:
         assert value in markdown
     assert "行业对比不计分" not in markdown
     assert "港股不套用 A 股综合评分" not in markdown
     assert "<img src=x>" not in markdown
     assert "javascript:alert" not in markdown
-    assert "与目标无直接关联" in markdown
-    assert "不作AI筛选或情绪评分" not in markdown
-    if risk is None:
-        assert "模型标注超时" in markdown
+    for assessment in ["越高风险越大", "评估窗口", "与目标无直接关联", "模型标注超时"]:
+        assert assessment not in markdown
+    if extra:
+        assert "### 5. 舆情数据" in markdown
+        assert "完整年度与最新一期合成" in markdown
+        expected_score = "未计分" if risk is None else "10.0"
+        assert f"| 舆情风险 | {expected_score} |" in markdown
     else:
-        assert re.search(r"\| 舆情风险分[⁰¹²³⁴⁵⁶⁷⁸⁹]+ \| " + re.escape(f"{risk:.1f}/10") + r" \|", markdown)
-        assert f"| 综合参与分 | {10-risk:.1f}/10 |" in markdown
+        assert "### 相关新闻" in markdown
 
 
 def test_new_web_score_cards_and_legacy_semantics(tmp_path):
@@ -56,7 +57,7 @@ def test_new_web_score_cards_and_legacy_semantics(tmp_path):
     script += "const comparison=" + json.dumps(comparison_sample(), ensure_ascii=False) + ";\n"
     script += "const metrics=" + json.dumps(risk_metrics(), ensure_ascii=False) + ";\n"
     script += r'''
-for (const market of ['a-shares','hk']) {
+for (const market of ['a-shares','hk','us']) {
  const report={market,scoring_method:'five-dimension-v1',score:{final:7.2,risk_deduction:8},
  score_rows:[{label:'行业对比',score:7.2,weight:'20%'},{label:'舆情风险',score:8,raw_score:2,weight:'5%',direction:'risk'},
  {label:'财务健康',score:null,weight:'30%',detail:'年度依据不足'}],
@@ -68,14 +69,16 @@ for (const market of ['a-shares','hk']) {
  const industry=descendants(article).find(n=>n.id==='report-industry');
  if(!industry.textContent.includes('7.2')||!score.textContent.includes('完整年度与最新一期合成')||industry.textContent.includes('不计分'))throw new Error('行业无新分数依据');
  const news=descendants(article).find(n=>n.id==='report-sentiment');
- for(const value of ['2.0','越高风险越大','综合参与分 8.0','来源甲','2026-09-26','已评估2条','与目标无直接关联'])if(!news.textContent.includes(value))throw new Error('舆情缺少 '+value);
+ const table=descendants(news).find(n=>n.tagName==='TABLE');
+ if(!table||!['发布日期','标题','来源','来源甲','2026-10-24'].every(value=>table.textContent.includes(value)))throw new Error('新闻表缺少字段');
+ if(['越高风险越大','综合参与分','评估窗口','已评估','与目标无直接关联'].some(value=>news.textContent.includes(value)))throw new Error('新闻表仍包含评估');
  const links=descendants(news).filter(n=>n.tagName==='A');
  if(links.length!==1||links[0].getAttribute('href')!=='https://example.com/news')throw new Error('安全来源链接未保留');
  if(descendants(news).some(n=>n.tagName==='IMG'))throw new Error('未转义标题');
  if(!score.textContent.includes('年度依据不足'))throw new Error('缺项原因丢失');
  const failed=structuredClone(report);failed.dimensions.sentiment={status:'partial',score:null,metrics:{...metrics,risk_score:null,participation_score:null,assessment_reason:'模型标注超时',evaluated_count:0}};
- const failedText=renderStockReport(failed).textContent;
- if(!failedText.includes('模型标注超时')||!failedText.includes('无法评估')||!failedText.includes('公司公告'))throw new Error('失败缺因或隐藏成功列表');
+ const failedNews=descendants(renderStockReport(failed)).find(n=>n.id==='report-sentiment').textContent;
+ if(failedNews.includes('模型标注超时')||failedNews.includes('无法评估')||!failedNews.includes('公司公告'))throw new Error('展示了评估失败或隐藏了新闻');
 }
 const legacy=renderStockReport({market:'a-shares',score:{final:6},dimensions:{sentiment:{status:'ok',score:8,metrics:{headline_count:2}},industry:{score:null,status:'partial',metrics:{industry:'银行'}}}});
 if(legacy.textContent.includes('综合参与分')||legacy.textContent.includes('越高风险越大'))throw new Error('旧正向舆情被重新解释');
@@ -115,9 +118,9 @@ for (const market of ['a-shares','hk']) for(const risk of [0,2,5,10,null]) {
  if(byClass(score,'score-row-missing').length!==(risk===null?5:4))throw new Error('缺失项未保留');
  const bars=byClass(score,'bar');
  if(bars.slice(0,4).some(bar=>bar.children[0].style.width!=='0%'))throw new Error('缺项图示异常');
- if(!card.textContent.includes('公告依据')||!card.textContent.includes('成功采集但不可评估')||!card.textContent.includes('来源乙'))throw new Error('源列表被标注子集隐藏');
- if(risk===null){if(!card.textContent.includes('无法评估')||card.textContent.includes('综合参与分 10.0'))throw new Error('失败冒充零风险');}
- else if(!card.textContent.includes(`综合参与分 ${(10-risk).toFixed(1)}`))throw new Error('反向值错误');
+ if(card.textContent.includes('公告依据')||!card.textContent.includes('成功采集但不可评估')||!card.textContent.includes('来源乙'))throw new Error('原始新闻或来源展示有误');
+ const lastScore=byClass(score,'bar').at(-1).children[0].style.width;
+ if(lastScore!==`${risk===null?0:(10-risk)*10}%`)throw new Error('舆情参与分图示错误');
 }
 '''
     _run_node(tmp_path, script)

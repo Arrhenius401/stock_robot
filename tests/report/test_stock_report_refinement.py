@@ -89,7 +89,7 @@ def test_peer_empty_notes_and_repeated_period_are_removed_without_losing_warning
     assert "存在部分同行接口失败" in text and block == original
     block["metrics"][0]["reason"] = "同口径样本有限"
     text = format_peer_comparison_markdown(comparison)
-    assert "| 说明 |" in text and "同口径样本有限" in text
+    assert "| 说明 |" not in text and "ROE²" in text and "² 同口径样本有限" in text
 
 
 def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
@@ -102,7 +102,7 @@ def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
     assert "≥7分为进攻" not in signal["basis"]
 
 
-def test_dimension_risks_localize_and_deduplicate_including_sentiment():
+def test_dimension_risks_localize_and_deduplicate_outside_news():
     results = [AnalysisResult(dimension="financial", status="ok", summary="财务事实", metrics={"roe": .1},
                               risk_flags=["high_debt", "high_debt", "资产负债率偏高"]),
                AnalysisResult(dimension="sentiment", status="partial", summary="新闻事实", metrics={
@@ -115,7 +115,7 @@ def test_dimension_risks_localize_and_deduplicate_including_sentiment():
     sentiment = text.split("### 5. 舆情数据", 1)[1].split("## 三、综合评分", 1)[0]
     commentary = text.split("## 四、综合研判", 1)[1].split("## 五、数据覆盖与时效", 1)[0]
     assert financial.count("资产负债率偏高") == 1
-    assert sentiment.count("存在重大负面舆情") == 1
+    assert "存在重大负面舆情" not in sentiment
     assert "high_debt" not in text and "major_negative_news" not in text
     assert "风险标签清单" not in commentary and "重大负面舆情" not in commentary
     assert results == original

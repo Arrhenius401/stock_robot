@@ -81,7 +81,7 @@ def test_markdown_shows_weighted_five_dimension_coverage_and_missing_reasons():
     assert "1/4" not in text
     assert any("行业" in line and "数据不可用" in line for line in text.splitlines() if line.startswith("|"))
     assert any("舆情" in line and "数据不可用" in line for line in text.splitlines() if line.startswith("|"))
-    assert "新闻暂时获取失败" in text
+    assert "本次暂无可展示新闻" in text
 
 
 def test_markdown_hides_hk_peer_list_and_keeps_pool_counts():

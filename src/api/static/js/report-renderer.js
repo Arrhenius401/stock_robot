@@ -12,6 +12,10 @@ const DIMENSIONS = [
   ["sentiment", "舆情风险"],
 ];
 
+const STOCK_DATA_TITLES = {
+  financial: "财务数据", technical: "技术面数据", valuation: "估值数据", industry: "行业对比数据",
+};
+
 // 数据层字段只在内部协议中使用；界面统一显示业务中文名称。
 const METRIC_LABELS = {
   basic_eps: "基本每股收益", common_equity: "普通股东权益",
@@ -408,7 +412,7 @@ function reportHeader(report) {
   left.appendChild(el("span", "stock-code", reportSymbol(report)));
 
   const overview = record(report.overview);
-  {
+  if (!overview.table_view) {
     const industryQuote = el("div", "report-industry-quote");
     industryQuote.appendChild(el("span", "chip ind", readable(overview.industry, "行业未记录")));
     const current = record(overview.current_price);
@@ -457,6 +461,13 @@ function summarySection(report, sectionIdPrefix) {
     card.appendChild(badge);
   }
   const overview = record(report.overview);
+  const overviewView = record(overview.table_view);
+  if (Array.isArray(overviewView.rows)) {
+    card.appendChild(comparisonTable(["项目", "内容"], overviewView.rows, "report-metrics", "标的基础概况"));
+    if (overviewView.note) card.appendChild(el("p", "dim-sum report-table-note", overviewView.note));
+    if (report.generated_at) card.appendChild(el("p", "report-generation-info", `生成时间：${reportTime(report.generated_at)}`));
+    return card;
+  }
   const facts = el("div", "kv report-summary-facts");
   if (overview.year_high !== null && overview.year_high !== undefined
       && overview.year_low !== null && overview.year_low !== undefined) {
@@ -502,6 +513,16 @@ function scoreSection(report, sectionIdPrefix) {
     return card;
   }
   const score = record(report.score);
+  const view = record(report.score_view);
+  if (Array.isArray(view.rows)) {
+    card.appendChild(el("div", "score-num", score.final == null ? "暂无评分" : `${scoreText(score.final)}/10`));
+    const columns = ["维度", "得分", view.note ? "配置权重¹" : "配置权重", "主要依据"];
+    card.appendChild(comparisonTable(columns, view.rows.map(row => [row.label, row.score, row.weight, row.basis]),
+      "report-metrics report-score-table", "综合评分明细"));
+    if (view.note) card.appendChild(el("p", "dim-sum report-table-note", view.note));
+    if (score.risk_deduction) card.appendChild(el("p", "dim-sum", `风险扣分：-${scoreText(score.risk_deduction)}`));
+    return card;
+  }
   const big = el("div", "score-big");
   const number = el("div", "score-num", scoreText(score.final, "暂无评分"));
   if (score.final !== null && score.final !== undefined && score.final !== "") {
@@ -628,9 +649,9 @@ function comparisonBlock(block, operating = false) {
   return result;
 }
 
-function industryComparisonSection(dimension, sectionIdPrefix, newScoring = false) {
+function industryComparisonSection(dimension, titleText, sectionIdPrefix, newScoring = false) {
   const comparison = record(record(dimension.metrics).comparison);
-  const card = section("report-industry", "行业对比", "panel peer-comparison", sectionIdPrefix);
+  const card = section("report-industry", titleText, "panel peer-comparison", sectionIdPrefix);
   const header = el("div", "dim-head report-dimension-heading");
   const title = card.children[0];
   title.remove();
@@ -760,7 +781,7 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
     return card;
   }
   if (name === "industry" && Object.keys(record(record(record(data).metrics).comparison)).length) {
-    const comparison = industryComparisonSection(record(data), sectionIdPrefix, newScoring && !objective);
+    const comparison = industryComparisonSection(record(data), label, sectionIdPrefix, newScoring && !objective);
     if (objective) comparison.querySelectorAll(".dim-score").forEach(node => node.remove());
     return comparison;
   }
@@ -828,27 +849,6 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
   return card;
 }
 
-function hkNewsSection(data, sectionIdPrefix) {
-  const card = section("report-sentiment", "相关新闻检索", "panel", sectionIdPrefix);
-  const dimension = record(data);
-  const metrics = record(dimension.metrics);
-  const items = Array.isArray(metrics.news_items) ? metrics.news_items.slice(0, STOCK_NEWS_DISPLAY_LIMIT) : [];
-  if (!items.length) {
-    card.appendChild(el("p", "report-empty", dimension.summary || "新闻暂时获取失败"));
-    return card;
-  }
-  const rows = items.map(item => {
-    const stamp = String(item.published_at || "").replace("T", " ").slice(0, 16);
-    const media = [...new Set((Array.isArray(item.links) ? item.links : [])
-      .map(link => String(link.media || "来源未标注")))].join("、") || "来源未标注";
-    return `${item.title || ""}（${stamp} · ${media}）`;
-  });
-  const grid = el("div", "mtr");
-  appendListMetric(grid, "headlines", rows);
-  card.appendChild(grid);
-  return card;
-}
-
 function safeNewsUrl(value) {
   try {
     const url = new URL(String(value || ""));
@@ -858,82 +858,47 @@ function safeNewsUrl(value) {
   }
 }
 
-function newsFactsSection(data, sectionIdPrefix) {
-  const card = section("report-sentiment", "相关新闻", "panel", sectionIdPrefix);
-  const dimension = record(data), metrics = record(dimension.metrics);
-  const list = el("ul", "report-metric-list sentiment-source-list");
-  const items = Array.isArray(metrics.news_items) && metrics.news_items.length ? metrics.news_items
-    : (metrics.headlines || []).map(title => ({title}));
-  for (const item of items.slice(0, STOCK_NEWS_DISPLAY_LIMIT)) {
-    const row = el("li");
-    row.appendChild(el("span", "", `${readable(item.title, "未记录标题")}（${readable(item.publish_date || item.published_at, "日期未记录")}）`));
-    const links = Array.isArray(item.links) && item.links.length ? item.links : [{url: item.url, media: item.media || item.source}];
-    for (const link of links) {
-      const url = safeNewsUrl(link.url), label = readable(link.media, "来源未标注");
-      if (url) {
-        const source = el("a", "sentiment-source-link", label);
-        source.setAttribute("href", url); source.setAttribute("target", "_blank"); source.setAttribute("rel", "noopener noreferrer");
-        row.appendChild(source);
-      } else row.appendChild(el("span", "peer-caption", ` · ${label}`));
-    }
-    list.appendChild(row);
+function newsFactsSection(data, title, sectionIdPrefix) {
+  const card = section("report-sentiment", title, "panel", sectionIdPrefix);
+  const dimension = record(data), view = record(dimension.table_view), metrics = record(dimension.metrics);
+  let rows = view.news_rows;
+  if (!Array.isArray(rows)) {
+    // 旧快照没有新闻表字段，直接用保存的新闻事实重新排版。
+    const items = [metrics.news_items, metrics.all_items, metrics.headlines]
+      .find(items => Array.isArray(items) && items.length) || [];
+    rows = items.map(item => {
+      const news = typeof item === "string" ? {title: item} : record(item);
+      const links = Array.isArray(news.links) && news.links.length ? news.links : [news];
+      return {date: String(news.publish_date || news.published_at || "日期未记录").slice(0, 10),
+        title: news.title, sources: links.map(record).map(link => ({label: link.media || link.source, url: link.url}))};
+    }).filter(row => row.title).slice(0, STOCK_NEWS_DISPLAY_LIMIT);
   }
-  if (list.children.length) card.appendChild(list);
-  else card.appendChild(el("p", "dim-sum", dimension.summary || "本次暂无可展示新闻"));
-  return card;
-}
-
-function sentimentRiskSection(data, sectionIdPrefix) {
-  const card = section("report-sentiment", "舆情风险", "panel sentiment-risk", sectionIdPrefix);
-  const dimension = record(data), metrics = record(dimension.metrics);
-  const risk = scoreText(metrics.risk_score, "无法评估");
-  const heading = el("div", "dim-head report-dimension-heading");
-  const title = card.children[0];
-  title.remove();
-  heading.appendChild(title);
-  heading.appendChild(el("span", "sentiment-risk-value", `${risk}${risk === "无法评估" ? "" : " /10"} · 越高风险越大`));
-  card.appendChild(heading);
-  appendRiskFlags(card, dimension);
-  card.appendChild(el("p", "peer-caption", `评估窗口：${readable(metrics.window_start, "未记录")} 至 ${readable(metrics.window_end, "未记录")} · 已评估${metrics.evaluated_count ?? 0}条`));
-  if (metrics.assessment_reason || dimension.summary) card.appendChild(el("p", "dim-sum", metrics.assessment_reason || dimension.summary));
-  const participation = scoreText(metrics.participation_score, "");
-  if (participation) card.appendChild(el("p", "report-score-detail", `综合参与分 ${participation} /10 · 权重5%`));
-  const assessed = Array.isArray(metrics.all_items) ? metrics.all_items.map(record) : [];
-  const news = Array.isArray(metrics.news_items) ? metrics.news_items.map(record) : [];
-  const identity = item => JSON.stringify([item.title || "", String(item.publish_date || item.published_at || "").slice(0, 10)]);
-  const byId = new Map(assessed.filter(item => item.item_id).map(item => [item.item_id, item]));
-  const byDateTitle = new Map(assessed.map(item => [identity(item), item]));
-  const identities = new Set(news.map(identity));
-  const items = news.length ? [...news.map(item => ({...(byId.get(item.item_id) || byDateTitle.get(identity(item))), ...item})),
-    ...assessed.filter(item => !identities.has(identity(item)))] : assessed;
-  const list = el("ul", "report-metric-list sentiment-source-list");
-  for (const item of items.slice(0, STOCK_NEWS_DISPLAY_LIMIT)) {
-    const row = el("li");
-    const state = item.related === false ? "与目标无直接关联" : item.assessable === false ? "不可评估"
-      : item.related === true && item.assessable === true ? "有效相关样本" : "标注状态未记录";
-    row.appendChild(el("span", "", `${readable(item.title, "未记录标题")}（${readable(item.publish_date || item.published_at, "日期未记录")}）`));
-    const links = Array.isArray(item.links) && item.links.length ? item.links : [{url: item.url, media: item.media || item.source}];
-    for (const link of links) {
-      const url = safeNewsUrl(link.url);
-      const label = readable(link.media, "来源未标注");
+  if (!rows.length) {
+    card.appendChild(el("p", "dim-sum", view.empty_message || "本次暂无可展示新闻。"));
+    return card;
+  }
+  const table = comparisonTable(view.columns || ["发布日期", "标题", "来源"],
+    rows.map(row => [row.date, row.title, ""]), "report-metrics", "相关新闻");
+  const body = table.children[2];
+  rows.forEach((row, index) => {
+    const sourceCell = body.children[index].children[2];
+    const seen = new Set();
+    for (const link of row.sources) {
+      const url = safeNewsUrl(link.url), label = link.label || "来源未标注";
+      const key = JSON.stringify([label, url]);
+      if (seen.has(key)) continue;
+      if (seen.size) sourceCell.appendChild(el("span", "", "、"));
+      seen.add(key);
+      const source = el(url ? "a" : "span", "sentiment-source-link", label);
       if (url) {
-        const source = el("a", "sentiment-source-link", label);
         source.setAttribute("href", url);
         source.setAttribute("target", "_blank");
         source.setAttribute("rel", "noopener noreferrer");
-        row.appendChild(source);
-      } else row.appendChild(el("span", "peer-caption", ` · ${label}`));
+      }
+      sourceCell.appendChild(source);
     }
-    row.appendChild(el("span", "peer-caption", ` · ${state}`));
-    if (item.evidence) row.appendChild(el("div", "peer-caption", `依据：${item.evidence}`));
-    list.appendChild(row);
-  }
-  if (list.children.length) {
-    const details = el("details", "sentiment-sources");
-    details.appendChild(el("summary", "", "查看采集样本与来源"));
-    details.appendChild(list);
-    card.appendChild(details);
-  }
+  });
+  card.appendChild(table);
   return card;
 }
 
@@ -1348,31 +1313,16 @@ export function renderStockReport(report, options = {}) {
   article.appendChild(summarySection(data, sectionIdPrefix));
   const dimensions = record(data.dimensions);
   const objective = data.analysis_mode === "objective";
-  const sentimentPolicy = data.market_profile?.sentiment_policy
-    ?? (data.market === "us" ? "not_collected" : "");
   const applicability = Array.isArray(data.data_quality?.dimensions) ? data.data_quality.dimensions : [];
-  for (const [name, label] of DIMENSIONS) {
+  for (const [name] of DIMENSIONS) {
     if (data.report_scope === "facts_only" && name === "technical") continue;
-    if (objective && name === "sentiment") {
-      article.appendChild(newsFactsSection(dimensions[name], sectionIdPrefix));
-      continue;
-    }
-    if (!objective && sentimentPolicy === "not_collected" && name === "sentiment") {
-      const news = newsFactsSection(dimensions[name], sectionIdPrefix);
-      article.appendChild(news);
-      continue;
-    }
-    if (!objective && fiveDimension(data) && name === "sentiment") {
-      article.appendChild(sentimentRiskSection(dimensions[name], sectionIdPrefix));
-      continue;
-    }
-    if (legacyHk(data) && name === "sentiment") {
-      article.appendChild(hkNewsSection(dimensions[name], sectionIdPrefix));
+    if (name === "sentiment") {
+      const title = objective ? "相关新闻" : legacyHk(data) ? "相关新闻检索" : "舆情数据";
+      article.appendChild(newsFactsSection(dimensions[name], title, sectionIdPrefix));
       continue;
     }
     const applicable = applicability.find(item => item.key === name)?.applicable !== false;
-    const title = objective ? ({financial: "财务数据", technical: "技术指标", valuation: "估值数据", industry: "行业对比"}[name] || label) : label;
-    article.appendChild(dimensionSection(name, title, dimensions[name], sectionIdPrefix, legacyHk(data), applicable, fiveDimension(data), objective));
+    article.appendChild(dimensionSection(name, STOCK_DATA_TITLES[name], dimensions[name], sectionIdPrefix, legacyHk(data), applicable, fiveDimension(data), objective));
   }
   if (!objective && data.report_scope !== "facts_only") article.appendChild(scoreSection(data, sectionIdPrefix));
   const commentary = commentarySection(data, sectionIdPrefix, options);

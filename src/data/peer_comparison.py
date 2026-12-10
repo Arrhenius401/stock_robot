@@ -1,6 +1,7 @@
 """同步完成同行比较，不在报告生成后异步补齐内容。"""
 import time
 from datetime import datetime
+from typing import Any
 
 from data.cache import CacheManager
 from data.peer_comparison_fetch import (
@@ -66,7 +67,15 @@ class PeerComparisonService:
             elif row["as_of"] != target_date:
                 row["reason"] = "同行估值日期不同或未记录，不参与同日统计"
             peers.append(row)
+        display_target: dict[str, Any] = dict(target) if target.get("symbol") == ctx.symbol else {"symbol": ctx.symbol}
+        cap_target = (snapshot.get("market_cap_snapshot") or {}).get("target") or {}
+        if cap_target.get("symbol") == ctx.symbol:
+            display_target.update(market_cap=cap_target.get("market_cap"), market_cap_as_of=cap_target.get("as_of"),
+                                  price=cap_target.get("price"), price_as_of=cap_target.get("price_as_of"))
+        if target_reason:
+            display_target.update(pe_ttm=None, pb=None)
         valuation = {"as_of": target_date if not target_reason else "", "source": snapshot.get("source", ""),
+                     "target": display_target,
                      "cache_status": snapshot.get("cache_status", "unknown"), "peers": peers,
                      "metrics": [metric_summary(key, target.get(key), peers, ctx.symbol)
                                  for key in ("pe_ttm", "pb")]}

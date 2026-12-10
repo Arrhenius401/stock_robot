@@ -8,6 +8,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -113,13 +114,17 @@ def _positive(value: Any) -> float | None:
 
 def _single_quote(secid: str) -> dict[str, Any]:
     response = requests.get("https://push2.eastmoney.com/api/qt/stock/get", params={
-        "secid": secid, "fields": "f57,f58,f116,f164,f167,f127", "fltt": 2, **_QUOTE_CLIENT,
+        "secid": secid, "fields": "f57,f58,f116,f164,f167,f127,f43,f86", "fltt": 2, **_QUOTE_CLIENT,
     }, timeout=10, headers=_QUOTE_HEADERS)
     response.raise_for_status()
     data = _object(response.json()).get("data")
     if not isinstance(data, dict) or data.get("f57") != secid.split(".", 1)[1]:
         raise ValueError("同行单标的行情身份无效")
-    return {"symbol": data["f57"], "name": data.get("f58"), "as_of": datetime.now().astimezone().date().isoformat(),
+    now = datetime.now(ZoneInfo("America/New_York"))
+    stamp = _positive(data.get("f86"))
+    price_day = datetime.fromtimestamp(stamp, tz=now.tzinfo).date().isoformat() if stamp is not None and stamp <= now.timestamp() else None
+    return {"symbol": data["f57"], "name": data.get("f58"), "as_of": now.astimezone().date().isoformat(),
+            "price": _positive(data.get("f43")) if price_day else None, "price_as_of": price_day,
             "market_cap": _positive(data.get("f116")), "pe": _positive(data.get("f164")),
             "pb": _positive(data.get("f167")), "sector": data.get("f127") or "",
             "basis_verified": _basis_verified("stock/get", "f116,f164,f167"), "revenue": None, "revenue_verified": False, "source": QUOTE_SOURCE}

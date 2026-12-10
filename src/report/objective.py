@@ -6,7 +6,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from report.content import ReportContent, metric_table, news_content, quality_content
-from report.formatter import format_metric_value
+from report.formatter import format_metric_value, stock_news_content
+from report.peer_comparison import peer_content
 
 
 def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportContent:
@@ -14,32 +15,27 @@ def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportC
     content.text("生成时间：" + datetime.now(ZoneInfo("Asia/Shanghai")).isoformat())
     content.text(f"市场：{data['market']}；客观数据模式")
     content.section("标的基础概况")
-    price = data.get("current_price") or {}
-    rows = [["股票名称", name], ["股票代码", symbol], ["所属行业", data["industry"]],
-            ["当前价格", f"{format_metric_value('latest_close', price.get('value', data.get('latest_close')))}（{price.get('note', '')}）"]]
-    if price.get("source"):
-        rows.append(["行情来源", price["source"]])
+    overview = data["overview"]
+    content.table(["项目", "内容"], overview["rows"])
+    content.text(overview["note"])
     quality = data["data_quality"]
-    if quality.get("report_scope") != "facts_only":
-        rows += [["采集区间最高价", data.get("year_high")], ["采集区间最低价", data.get("year_low")],
-                 ["采集区间价格位置", data.get("price_position")],
-                 ["行情区间", f"{data.get('price_start') or '未记录'} 至 {data.get('price_end') or '未记录'}（{data.get('price_bars') or 0} 个交易日）"]]
-    rows.append(["展示币种", "美元" if data["profile"].key == "us" else "人民币"])
-    content.table(["项目", "内容"], rows)
-    for key, label in (("financial", "财务量化数据"), ("technical", "技术面量化数据"),
-                       ("valuation", "估值量化数据"), ("industry", "行业对比量化数据"), ("sentiment", "相关新闻")):
+    content.section("五维度数据")
+    for key, label in (("financial", "财务数据"), ("technical", "技术面数据"),
+                       ("valuation", "估值数据"), ("industry", "行业对比数据"), ("sentiment", "相关新闻")):
         if key == "technical" and quality.get("report_scope") == "facts_only":
             continue
-        content.section(label)
+        content.section(label, level=3)
         result = results.get(key)
+        if key == "sentiment":
+            stock_news_content(content, result.metrics if result else {}, result.summary if result else "")
+            continue
         if result is None:
             content.text("该维度数据不足，暂无可用指标。")
             continue
         metrics = result.metrics
-        if key == "sentiment":
-            news_content(content, metrics)
-        elif key == "industry" and metrics.get("comparison"):
-            peer_content(content, metrics["comparison"])
+        if key == "industry" and metrics.get("comparison"):
+            peer_content(content, metrics["comparison"], symbol=symbol, name=name,
+                         current_price=data.get("current_price"), stock_pb=data.get("stock_pb"))
         else:
             if result.status != "ok":
                 content.text(result.summary)
@@ -62,49 +58,6 @@ def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportC
         content.text(paragraph)
     return content
 
-
-def peer_content(content: ReportContent, comparison: dict) -> None:
-    from report.peer_comparison import COMPARISON_METHOD, comparison_value
-
-    rank = comparison.get("market_cap_rank") or {}
-    number, total = rank.get("rank"), rank.get("total")
-    rank_text = f"第 {number}／{total} 家" if type(number) is int and type(total) is int and 1 <= number <= total else "暂缺"
-    content.table(["项目", "内容"], [
-        ["同行范围", comparison.get("scope")], ["同行数量", f"{comparison.get('peer_count', 0)} 家，不含本公司"],
-        ["同行市值排名", rank_text], ["市值数据日期", rank.get("as_of") or "未记录"],
-        ["同日市值覆盖", rank.get("coverage") or "未记录"],
-        ["行业名单日期", comparison.get("classification_as_of") or "未记录"]])
-    periods = comparison.get("periods") or {}
-    blocks = [("估值对比", comparison.get("valuation") or {})]
-    blocks += [(f"经营表现 · {label}", periods.get(key) or {}) for key, label in (("annual", "完整年度"), ("latest", "最新一期"))
-               if key in periods or not str(comparison.get("scope", "")).startswith("东财美股")]
-    if (comparison.get("financial_special") or {}).get("metrics"):
-        blocks.append(("银行专项指标", comparison["financial_special"]))
-    for label, block in blocks:
-        content.section(label, level=3)
-        for key, prefix in (("label", "期间"), ("start", "开始"), ("end", "截止"),
-                            ("as_of", "估值日期"), ("basis", "口径"), ("source", "来源"), ("reason", "限制")):
-            if block.get(key):
-                content.text(f"{prefix}：{block[key]}")
-        rows = []
-        for metric in block.get("metrics") or []:
-            enough = (metric.get("sample_count") or 0) >= 5
-            unit = metric.get("unit", "")
-            rows.append([metric.get("label", metric.get("key", "指标")), comparison_value(metric.get("target"), unit),
-                         comparison_value(metric.get("median"), unit) if enough else "样本不足",
-                         comparison_value(metric.get("percentile"), "percent") if enough else "—",
-                         f"{metric.get('sample_count', 0)} 家", metric.get("reason", "")])
-        content.table(["指标", "目标公司", "同行中位数", "数值分位", "有效同行", "说明"], rows)
-        if not rows and not block.get("reason"):
-            content.text("暂无可比较指标")
-        if block.get("show_source_rows"):
-            content.table(["代码", "来源", "PB期间（PB_SOURCE）"], [
-                [row.get("symbol"), row.get("source"), row.get("pb_source") or "期间未核实"]
-                for row in [block.get("target") or {}, *(block.get("peers") or [])] if row])
-        for note in [*block.get("notes", []), *block.get("errors", [])]:
-            content.text(note)
-    for note in dict.fromkeys([*COMPARISON_METHOD, *comparison.get("notes", []), *comparison.get("errors", [])]):
-        content.text(note)
 
 
 def index_content(report: Any) -> ReportContent:

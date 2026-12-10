@@ -150,6 +150,7 @@ def parse_tencent_hk_quotes(text: str) -> dict[str, dict[str, Any]]:
             continue
         symbol = f"{code}.HK"
         output[symbol] = {"symbol": symbol, "name": fields[1], "as_of": day.isoformat(),
+                          "price": finite_number(fields[3]), "price_as_of": day.isoformat(),
                           "market_cap": cap * 1e8, "source": "腾讯港股快照"}
     return output
 

@@ -97,7 +97,10 @@ def build_industry_data(symbol: str, rows: list[dict[str, Any]],
             reason = "同行估值日期无效、缺失或在未来，不参与同日统计"
         elif as_of != target_date:
             reason = "同行估值日期与目标不同，不参与同日统计"
-        comparison_peers.append({**peer_valuations[peer_symbol].model_dump(), "as_of": as_of, "reason": reason})
+        quote = market_quotes.get(peer_symbol, {})
+        comparison_peers.append({**peer_valuations[peer_symbol].model_dump(), "as_of": as_of, "reason": reason,
+                                 "market_cap_as_of": quote.get("as_of"), "price": quote.get("price"),
+                                 "price_as_of": quote.get("price_as_of")})
     errors = [] if target_date else ["目标估值缺失或日期无效，未生成估值比较"]
     invalid_dates = sum(not valuation_date(r.get("REPORT_DATE")) for r in peer_rows.values())
     if invalid_dates:
@@ -346,6 +349,7 @@ def fetch_market_quotes(symbols: list[str], *, timeout: float = 10) -> dict[str,
                 day = datetime.fromtimestamp(stamp, tz=UTC).astimezone(timezone(timedelta(hours=8))).date()
                 if day <= datetime.now(timezone(timedelta(hours=8))).date():
                     return symbol, {"symbol": symbol, "market_cap": cap, "as_of": day.isoformat(),
+                                    "price": finite_number(row.get("f43")), "price_as_of": day.isoformat(),
                                     "source": "东方财富港股快照"}
         except (requests.RequestException, ValueError, TypeError, OverflowError, OSError) as exc:
             logger.warning("东财港股市值回退失败 %s：%s", symbol, exc)

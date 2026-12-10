@@ -56,6 +56,7 @@ def test_real_quote_parser_rejects_wrong_exchange_and_preserves_trade_date():
     rows = fetch.parse_tencent_quotes(text, {"600519": "SH", "000858": "SZ", "000568": "SH"})
     assert len(rows) == 2
     assert rows[0]["as_of"] == "2026-10-23"
+    assert rows[0]["price"] == 1335.0 and rows[0]["price_as_of"] == "2026-10-23"
     assert rows[0]["pb"] == 6.64
     assert rows[0]["pe_ttm"] == 20.49
     assert rows[0]["pe_ttm"] not in (18.74, 20.27)

@@ -289,7 +289,7 @@ if (flags.length !== 1 || !flags[0].textContent.includes(expected)) {
 """
         _run_node(tmp_path, script.replace("__RENDERER__", json.dumps(_module_url("src/api/static/js/report-renderer.js"))))
 
-    def test_hk_news_reuses_plain_list_and_hides_links(self, tmp_path):
+    def test_hk_news_table_preserves_source_links(self, tmp_path):
         script = _DOM_STUB + r"""
 const {renderStockReport} = await import(__RENDERER__);
 const article = renderStockReport({symbol: "00700.HK",market:"hk",dimensions:{sentiment:{status:"ok",metrics:{
@@ -300,9 +300,11 @@ const article = renderStockReport({symbol: "00700.HK",market:"hk",dimensions:{se
   ]}]}}}});
 const news = descendants(article).find(node => node.id === "report-sentiment");
 if (!news) throw new Error("新闻区缺失");
-if (!byClass(news,"report-metric-list").length) throw new Error("应复用原新闻项目列表样式");
-if (!news.textContent.includes("公司回购股份（2026-10-23 18:21 · 媒体甲、媒体乙）")) throw new Error("标题、时间、媒体应紧凑展示");
-if (descendants(news).some(node => node.tagName.toLowerCase() === "a")) throw new Error("新闻区不应展示链接");
+const table = descendants(news).find(node => node.tagName === "TABLE");
+const cells = descendants(table).filter(node => node.tagName === "TD");
+if (cells.map(node => node.textContent).join("|") !== "2026-10-23|公司回购股份|媒体甲、媒体乙") throw new Error("新闻表列值错误");
+const links = descendants(news).filter(node => node.tagName === "A");
+if (links.map(node => node.getAttribute("href")).join("|") !== "https://example.com/a|https://example.com/b") throw new Error("新闻表丢失安全来源链接");
 if (news.textContent.includes("https://") || news.textContent.includes("· 原文")) throw new Error("链接文字泄露");
 for (const diagnostic of ["原采集时间", "部分关键词", "候选上限"]) {
   if (news.textContent.includes(diagnostic)) throw new Error(`采集诊断不应出现在新闻正文：${diagnostic}`);
@@ -621,19 +623,18 @@ if (article.textContent.includes("1.2000000000000002")
     || !article.textContent.includes("1.2")) {
   throw new Error("评分必须保留一位小数");
 }
-if ((article.textContent.match(/财务健康/g) || []).length !== 1) {
+if ((article.textContent.match(/财务数据/g) || []).length !== 1) {
   throw new Error("维度标题不得重复展示");
 }
-const headlines = byClass(article, "report-metric-list").find((list) =>
-  list.textContent.includes("业绩增长超预期"));
-if (!headlines || headlines.children.length !== 2
+const headlines = descendants(article).find(node => node.tagName === "TABLE" && node.textContent.includes("业绩增长超预期"));
+if (!headlines || descendants(headlines).filter(node => node.tagName === "TR").length !== 3
     || !headlines.textContent.includes("业绩增长超预期")
     || !headlines.textContent.includes("机构上调目标价")) {
   throw new Error("舆情标题必须逐条纵向展示");
 }
 const riskFlags = byClass(article, "flag").map((node) => node.textContent);
-if (riskFlags.length !== 3 || new Set(riskFlags).size !== 3
-    || !["净资产收益率偏低", "均线呈空头排列", "舆情波动"].every(
+if (riskFlags.length !== 2 || new Set(riskFlags).size !== 2
+    || !["净资产收益率偏低", "均线呈空头排列"].every(
       (text) => riskFlags.some((value) => value.includes(text)))) {
   throw new Error("风险应在对应维度跨维度去重展示");
 }

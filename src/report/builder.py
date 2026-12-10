@@ -11,7 +11,6 @@ from data.schemas import AnalysisResult
 from report.formatter import (
     STOCK_NEWS_DISPLAY_LIMIT,
     _news_text,
-    format_hk_news_markdown,
     format_metric_value,
     format_metrics,
     metric_display_name,
@@ -19,7 +18,7 @@ from report.formatter import (
 from report.market_profile import MarketProfile, profile_for, profile_for_label
 from report.market_profile import build_disclaimer as profile_disclaimer
 from report.peer_comparison import format_peer_comparison_markdown
-from report.presentation import compact_quality, compact_score_detail
+from report.presentation import compact_quality, stock_overview_view, stock_score_view
 
 
 def build_disclaimer(*, hk: bool = False, us: bool = False) -> list[str]:
@@ -162,6 +161,14 @@ def _md_table(data, headers=None):
     return "\n".join(lines)
 
 
+def _report_table(columns: list[str], rows: list[list[str]]) -> str:
+    from report.content import ReportContent, render_content
+
+    content = ReportContent("")
+    content.table(columns, rows)
+    return render_content(content.document, include_title=False).rstrip()
+
+
 class ReportBuilder:
     def __init__(self):
         template_dir = Path(__file__).parent / "templates"
@@ -171,20 +178,18 @@ class ReportBuilder:
             lstrip_blocks=True,
         )
         self._env.filters["md_table"] = _md_table
+        self._env.filters["overview_table"] = lambda rows: _report_table(["项目", "内容"], rows)
+        self._env.filters["score_table"] = lambda rows, note: _report_table(
+            ["维度", "得分", "配置权重" + ("¹" if note else ""), "主要依据"],
+            [[row[key] for key in ("label", "score", "weight", "basis")] for row in rows],
+        )
         self._env.filters["plain_text"] = _news_text
         self._env.filters["table_note"] = lambda text: _news_text(text).replace("&#45;", "-")
-        self._env.filters["compact_score_detail"] = compact_score_detail
         self._env.filters["quality_table"] = _quality_table
-        self._env.filters["hk_news_markdown"] = format_hk_news_markdown
-        from report.table_notes import compact_sentiment
-
-        self._env.filters["sentiment_risk_markdown"] = compact_sentiment
         from report.formatter import format_news_facts_markdown
 
         self._env.globals["stock_news_display_limit"] = STOCK_NEWS_DISPLAY_LIMIT
         self._env.filters["news_facts_markdown"] = format_news_facts_markdown
-        self._env.filters["peer_comparison_markdown"] = (
-            lambda comparison, method=None: format_peer_comparison_markdown(comparison, method, compact=True))
         self._env.filters["metric_value"] = lambda value, key: format_metric_value(key, value)
         self._env.filters["metric_name"] = metric_display_name
         # 模型仍按原提示词输出编号段落，报告内统一降为第四节的子标题。
@@ -218,20 +223,28 @@ class ReportBuilder:
                 metrics["report_period"] = metrics.pop("latest_quarter")
             results_map["financial"] = financial.model_copy(update={"metrics": metrics})
         if data_quality and "summary_rows" not in data_quality:
-            data_quality = {**data_quality, **compact_quality(data_quality)}
+            data_quality = {**data_quality, **compact_quality(data_quality, stock=True)}
         from report.table_notes import stock_table_view
 
         tables = {dim: stock_table_view(dim, result.metrics, valuation_display if dim == "valuation" else None,
                                        currency_conversion=currency_conversion)
                   for dim, result in results_map.items()}
+        overview = stock_overview_view(
+            symbol, name, profile.key, industry=industry, latest_close=latest_close, current_price=current_price,
+            year_high=year_high, year_low=year_low, price_position=price_position,
+            price_start=price_start, price_end=price_end, price_bars=price_bars,
+            facts_only=(data_quality or {}).get("report_scope") == "facts_only",
+        )
+        industry_result = results_map.get("industry")
+        comparison = industry_result.metrics.get("comparison") if industry_result else None
+        valuation = results_map.get("valuation")
+        stock_pb = valuation.metrics.get("pb") if valuation else None
         if not extra_analysis_enabled:
             from report.objective import stock_content
 
             return stock_content(
-                symbol, name, results_map, industry=industry, market=market,
-                current_price=current_price, latest_close=latest_close,
-                year_high=year_high, year_low=year_low, price_position=price_position,
-                price_start=price_start, price_end=price_end, price_bars=price_bars,
+                symbol, name, results_map, market=market, overview=overview,
+                current_price=current_price, stock_pb=stock_pb,
                 tables=tables, data_quality=data_quality or {}, profile=profile,
             ).markdown()
         template = self._env.get_template("report_v2.jinja2")
@@ -245,14 +258,13 @@ class ReportBuilder:
             generated_at=datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S UTC+8"),
             no_llm=no_llm,
             industry=industry,
-            latest_close=latest_close,
-            current_price=current_price,
-            year_high=year_high,
-            year_low=year_low,
-            price_position=price_position,
+            overview=overview,
+            peer_markdown=format_peer_comparison_markdown(
+                comparison, symbol=symbol, name=name, current_price=current_price, stock_pb=stock_pb,
+            ) if comparison else "",
+            score_view=stock_score_view(score_rows or [], profile.key, final_score, scoring_method=scoring_method),
             results_map=results_map,
             table_views=tables,
-            score_rows=score_rows or [],
             commentary=commentary,
             base_score=base_score,
             risk_deduction=risk_deduction,

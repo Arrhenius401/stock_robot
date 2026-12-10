@@ -16,8 +16,77 @@ def assessment_fields(*, complete: bool, available: bool, scored: bool = True) -
 
 
 def compact_score_detail(detail: str) -> str:
-    """保留子项事实和得分，只去掉反复出现的归一化尾句。"""
-    return re.sub(r"；有效子项 [\d.]+/[\d.]+ 分，按原相对权重折算为 [\d.]+/10", "", detail)
+    """保留实际计分依据及缺项影响，详细计算证据留在原始结果。"""
+    detail = re.sub(
+        r"（(?:[^（）]|（[^（）]*）)*）",
+        lambda match: "" if re.search(r"\d{4}-\d{2}-\d{2}|直接披露|分母日期", match[0]) else match[0],
+        detail,
+    )
+    parts = []
+    for clause in detail.split("；"):
+        clause = clause.strip()
+        if clause.startswith(("评分模板", "投资风格", "通用规则回退", "未做美股历史回测校准",
+                              "真实 HSICS 分类不变", "营收同比/ROE/净利率原权重",
+                              "有效子项", "权重由其余", "按原相对权重")) or "重新归一" in clause:
+            continue
+        clause = re.sub(r"[，,]\s*得\s*[\d.]+\s*/\s*[\d.]+\s*分", "", clause)
+        clause = re.sub(r"最近(\d+)期同类型同口径波动\s*([\d.]+)pp", r"近\1期波动 \2 个百分点", clause)
+        clause = re.sub(r"(经营现金流/净利润\s*[\d.]+)(?=\s*$)", r"\1 倍", clause)
+        if clause:
+            parts.append(clause.rstrip("。"))
+    return "。".join(parts) + ("。" if parts else "")
+
+
+def stock_score_view(rows: list[dict], market: str, final_score: float | None, *,
+                     scoring_method: str | None = None) -> dict[str, Any]:
+    """Markdown 与网页使用相同的评分列和权重说明。"""
+    from report.scoring import A_SHARE_WEIGHTS, DIM_LABELS, DIM_WEIGHTS, SCORING_METHOD
+
+    three_dimensions = market == "a-shares" and scoring_method != SCORING_METHOD
+    configured = A_SHARE_WEIGHTS if three_dimensions else DIM_WEIGHTS
+    by_label = {row["label"]: row for row in rows}
+    display = []
+    unused = []
+    for key, label in DIM_LABELS.items():
+        row = by_label.get(label, {})
+        weight = configured.get(key)
+        score = row.get("score")
+        scored = score not in (None, "", "N/A", "暂无数据")
+        if weight is None:
+            display.append({"label": label, "score": "仅展示", "weight": "—", "basis": "该维度不计入综合评分。"})
+            continue
+        if not scored:
+            unused.append(label)
+        detail = compact_score_detail(row.get("detail") or "")
+        if market == "us" and key == "sentiment" and not scored:
+            detail = "本期仅展示新闻及公告。"
+        weight_text = f"{weight / sum(configured.values()):.1%}" if three_dimensions else f"{weight:.0%}"
+        display.append({
+            "label": label, "score": score if scored else "未计分", "weight": row.get("weight") or weight_text,
+            "basis": detail or ("依据未记录。" if scored else "本期暂无可用计分数据。"),
+        })
+    note = ""
+    if unused and final_score is not None:
+        note = f"¹ 本期{'、'.join(unused)}未参与评分，其余维度按配置权重的相对比例折算为总分。"
+    return {"rows": display, "note": note}
+
+
+def stock_overview_view(symbol: str, name: str, market: str, **data: Any) -> dict[str, Any]:
+    from report.formatter import format_metric_value
+
+    quote = data.get("current_price") or {}
+    price = quote.get("value") if quote else data.get("latest_close")
+    note = str(quote.get("note") or "").removesuffix("；美元").removesuffix("；人民币").strip("。")
+    rows = [["股票名称", name], ["股票代码", symbol], ["所属行业", data.get("industry")],
+            ["当前价格" + ("¹" if note else ""), format_metric_value("latest_close", price)]]
+    if not data.get("facts_only"):
+        rows += [["采集区间最高价", format_metric_value("year_high", data.get("year_high"))],
+                 ["采集区间最低价", format_metric_value("year_low", data.get("year_low"))],
+                 ["采集区间价格位置", data.get("price_position")],
+                 ["行情区间", (f"{data.get('price_start') or '未记录'} 至 {data.get('price_end') or '未记录'}"
+                             f"（{data.get('price_bars') if data.get('price_bars') is not None else '未记录'} 个交易日）")]]
+    rows.append(["展示币种", "美元" if market == "us" else "人民币"])
+    return {"rows": rows, "note": "¹ " + note + "。" if note else ""}
 
 
 def signal_presentation(score: float, config: SignalConfig, *, cap_at_watch: bool = False) -> dict[str, str]:
@@ -43,7 +112,7 @@ def _unique_clauses(value: str, seen: set[str]) -> str:
     return "；".join(kept)
 
 
-def compact_quality(quality: dict[str, Any]) -> dict[str, Any]:
+def compact_quality(quality: dict[str, Any], *, stock: bool = False) -> dict[str, Any]:
     """汇总每维元数据，异常、降级和历史参考仍逐项直出。"""
     dimensions = [item for item in (quality.get("dimensions") or []) if isinstance(item, dict)]
     if not dimensions:
@@ -55,6 +124,8 @@ def compact_quality(quality: dict[str, Any]) -> dict[str, Any]:
     important = {"缺失原因", "分析限制", "采集限制", "评估说明", "依赖说明",
                  "最新报告字段来源", "估值字段来源", "现金流期间", "最近完整年度现金流期间", "分位窗口",
                  "最近完整年度资本开支（非 TTM）", "最近完整年度自由现金流（非 TTM）"}
+    if stock:
+        important = {"缺失原因", "分析限制", "采集限制", "评估说明"}
     for dimension in dimensions:
         title = str(dimension.get("title") or dimension.get("key") or "未记录")
         fields = [item for item in (dimension.get("fields") or []) if isinstance(item, dict)]
@@ -73,7 +144,15 @@ def compact_quality(quality: dict[str, Any]) -> dict[str, Any]:
         for item in fields:
             label, value = str(item.get("label") or ""), str(item.get("value") or "")
             relevant = label in important or item.get("reference_only") is True
-            relevant = relevant or (label == "财务包说明" and value not in {"完整来源包", ""})
+            if label == "财务包说明" and value not in {"完整来源包", ""}:
+                if not stock:
+                    relevant = True
+                elif "采用备用来源" in value:
+                    relevant = True
+                    value = "财务数据采用备用来源"
+            if stock and value.startswith(("完整年度仅供参考，行业评分仍采用", "美股舆情仅展示新闻事实")):
+                has_reason = True
+                continue
             if label == "缓存状态" and "过期缓存" in value:
                 relevant = True
                 detail = value.replace("过期缓存", "").strip(" ·；")

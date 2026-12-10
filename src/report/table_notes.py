@@ -46,7 +46,8 @@ def stock_table_view(dimension: str, metrics: dict[str, Any],
     """Markdown 与结构化报告共用同一份展示副本，原始指标保持不变。"""
     if dimension == "valuation" and display:
         values = {**display["metrics"], "valuation_notes": metrics.get("valuation_notes", [])}
-        return prepare_table(dimension, values, details=display.get("details", []), cutoff=display.get("cutoff", ""))
+        return prepare_table(dimension, values, details=display.get("details", []), cutoff=display.get("cutoff", ""),
+                             currency_in_overview=True)
     if dimension == "financial" and currency_conversion:
         period = str(metrics.get("report_period") or metrics.get("latest_quarter") or "")[:10]
         for evidence in currency_conversion.get("financial", []):
@@ -59,7 +60,7 @@ def stock_table_view(dimension: str, metrics: dict[str, Any],
                 difference = f"；原接口曾标为{original_currency}" if original_currency and original_currency != currency else ""
                 metrics = {**metrics, "_verified_currency_note": f"金额按已有核验记录采用{currency}{difference}"}
                 break
-    return prepare_table(dimension, metrics)
+    return prepare_table(dimension, metrics, currency_in_overview=True)
 
 
 def readable_note(text: str) -> str:
@@ -185,7 +186,7 @@ def compact_valuation_notes(details: list[str]) -> list[str]:
 
 
 def prepare_table(dimension: str, metrics: dict[str, Any], *,
-                  details: list[str] | None = None, cutoff: str = "") -> dict[str, Any]:
+                  details: list[str] | None = None, cutoff: str = "", currency_in_overview: bool = False) -> dict[str, Any]:
     """统一数值表与短注；格式化后再加角标，避免比例单位丢失。"""
     shown = {}
     notes = []
@@ -196,6 +197,8 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
         if key in {"peer_names", "peer_display_note", "tag"}:
             continue
         if key in {"valuation_applicability", "historical_valuation_applicability"}:
+            continue
+        if currency_in_overview and key == "display_currency" and value in {"CNY", "USD", "人民币", "美元"}:
             continue
         # 新增元数据必须显式声明展示名称，不能自动泄漏内部英文键。
         if key not in METRIC_DISPLAY_NAMES:
@@ -246,7 +249,7 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
             limitation = str(metrics.get("cash_flow_limitation") or "")
             if limitation:
                 notes.append(limitation)
-        if metrics.get("yoy_basis"):
+        if metrics.get("yoy_basis") and not currency_in_overview:
             text = str(metrics["yoy_basis"])
             methods = [method for method in ("源披露", "精确金额复算") if method in text]
             notes.append("同比" + ("沿用来源披露值" if methods == ["源披露"] else "由可比金额计算" if methods == ["精确金额复算"]
@@ -263,7 +266,7 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
                 notes.append("金额币种未核实，不能仅凭财报目录判断。")
             elif currency and ("利润表" in amount or "不代表其他报表" in amount):
                 notes.append(f"利润表金额为{currency[1]}；不能据此判断其他报表币种。")
-            else:
+            elif not currency_in_overview:
                 notes.append(f"金额币种：{currency[1]}。" if currency else "金额沿用源币种。")
         reason = str(metrics.get("amount_currency_reason") or "")
         if reason:

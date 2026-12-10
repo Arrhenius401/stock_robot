@@ -108,9 +108,9 @@ def test_hk_quality_reference_and_payload_markdown():
     assert payload["dimensions"]["sentiment"]["metrics"]["news_items"] == result.metrics["news_items"]
     markdown = ReportBuilder().build(ctx.symbol, "腾讯", [result], {}, market="港股", no_llm=True,
         data_quality=quality)
-    assert "https://example.com/0" not in markdown
-    assert "测试媒体" in markdown
-    assert NOW.strftime("%Y-%m-%d %H:%M") in html.unescape(markdown)
+    assert "| 发布日期 | 标题 | 来源 |" in markdown
+    assert "[测试媒体](<https://example.com/0>)" in markdown
+    assert f"| {NOW.date().isoformat()} | 新闻 0 |" in html.unescape(markdown)
     assert "按标题公司简称过滤" not in markdown
     assert "原采集时间" not in markdown
 

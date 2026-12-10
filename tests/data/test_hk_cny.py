@@ -1,4 +1,5 @@
 """折算副本、同币种派生与多输出共用事实。汇率均为显式离线测试值。"""
+import html
 from datetime import date
 from typing import Any
 
@@ -93,7 +94,8 @@ def test_markdown_json_web_contract_and_push_share_fact(fx):
     assert payload["dimensions"]["financial"]["metrics"]["basic_eps"] == 2
     assert payload["currency_conversion"]["financial"][0]["source"]["report_currency"] == "CNY"
     assert "8.80" in markdown and "8.8" in push
-    assert "| 当前价格 | 8.80（交易中；2025-12-31 14:16 UTC+8；人民币） |" in markdown
+    assert "| 当前价格¹ | 8.80 |" in markdown
+    assert "¹ 交易中；2025-12-31 14:16 UTC+8" in html.unescape(markdown)
     assert "展示 CNY" in push and "源币种 HKD" in push and "2025-12-31" in push
     note = payload["overview"]["current_price"]["note"]
     assert note == "交易中；2025-12-31 14:16 UTC+8；人民币"
@@ -151,11 +153,15 @@ def test_peer_market_cap_keeps_source_and_actual_fx_date(fx):
     ctx = context("00700.HK", "CNY")
     ctx.enriched_industry = EnrichedIndustry(top_peers=[PeerComparison(symbol="09988.HK", market_cap=200)],
         comparison={"valuation": {"as_of": "2025-12-31", "peers": [
-            {"symbol": "09988.HK", "market_cap": 200, "as_of": "2025-12-31"}]}})
+            {"symbol": "09988.HK", "market_cap": 200, "as_of": "2025-12-31",
+             "price": 10, "price_as_of": "2025-12-30"}]}})
     converted: Any = cny_context(ctx)
     assert converted.enriched_industry.top_peers[0].market_cap == 160
     row = converted.enriched_industry.comparison["valuation"]["peers"][0]
     assert row["market_cap"] == 160 and row["display_currency"] == "CNY"
+    assert row["price"] == 8
+    price_evidence = next(item for item in converted.currency_conversion["market"] if item["label"] == "同行股价 09988.HK")
+    assert price_evidence["source_values"]["price"] == 10 and price_evidence["dates"] == ["2025-12-30"]
     evidence = next(item for item in converted.currency_conversion["market"] if item["label"] == "同行市值 09988.HK")
     assert evidence["source_values"]["market_cap"] == 200 and evidence["dates"] == ["2025-12-31"]
 

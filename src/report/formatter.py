@@ -9,13 +9,16 @@ import re
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Group
 from rich.markdown import Markdown
 from rich.table import Table
 
 from utils.numbers import is_finite_number
+
+if TYPE_CHECKING:
+    from report.content import ReportContent
 
 logger = logging.getLogger(__name__)
 
@@ -75,21 +78,53 @@ def sentiment_display_items(metrics: dict[str, Any]) -> list[dict[str, Any]]:
     return combined
 
 
-def format_news_facts_markdown(metrics: dict[str, Any]) -> str:
-    """客观新闻只披露标题、日期及原文来源，不输出情绪或评分。"""
-    lines: list[str] = []
-    for item in (metrics.get("news_items") or [])[:STOCK_NEWS_DISPLAY_LIMIT]:
-        sources = []
+STOCK_NEWS_COLUMNS = ["发布日期", "标题", "来源"]
+
+
+def stock_news_rows(metrics: dict[str, Any]) -> list[dict[str, Any]]:
+    """共用新闻事实，优先保留原始新闻及公告的顺序与来源。"""
+    items = metrics.get("news_items") or metrics.get("all_items") or metrics.get("headlines") or []
+    rows = []
+    for item in items:
+        if isinstance(item, str):
+            item = {"title": item}
+        if not isinstance(item, dict) or not str(item.get("title") or "").strip():
+            continue
+        stamp = item.get("publish_date") or item.get("published_at")
         links = item.get("links") or [{"url": item.get("url"), "media": item.get("media") or item.get("source")}]
-        for link in links:
-            label = _news_text(link.get("media") or "来源未标注")
-            url = _news_url(link.get("url"))
-            sources.append(f"[{label}](<{url}>)" if url else label)
-        stamp = item.get("publish_date") or item.get("published_at") or "日期未记录"
-        lines.append(f"- {_news_text(item.get('title', ''))}（{_news_text(stamp)} · {'、'.join(sources)}）")
-    if not metrics.get("news_items"):
-        lines.extend(f"- {_news_text(title)}（日期与来源未记录）" for title in (metrics.get("headlines") or [])[:STOCK_NEWS_DISPLAY_LIMIT])
-    return "\n".join(lines) or "本次暂无可展示新闻。"
+        sources = [{"label": str(link.get("media") or "来源未标注"), "url": _news_url(link.get("url"))}
+                   for link in links if isinstance(link, dict)]
+        rows.append({"date": str(stamp)[:10] if stamp else "日期未记录", "title": item["title"],
+                     "sources": sources or [{"label": "来源未标注", "url": None}]})
+    return rows[:STOCK_NEWS_DISPLAY_LIMIT]
+
+
+def stock_news_empty_message(summary: str = "") -> str:
+    if summary.startswith("新闻暂时获取失败"):
+        return "新闻暂时获取失败。"
+    if summary.startswith("本次检索未获得近30天有效记录"):
+        return "本次检索未获得近30天有效记录。"
+    return "本次暂无可展示新闻。"
+
+
+def stock_news_content(content: "ReportContent", metrics: dict[str, Any], summary: str = "") -> None:
+    rows = stock_news_rows(metrics)
+    if not rows:
+        content.text(stock_news_empty_message(summary))
+        return
+    content.table(STOCK_NEWS_COLUMNS, [
+        [row["date"], row["title"], "、".join(dict.fromkeys(link["label"] for link in row["sources"]))]
+        for row in rows
+    ], source_links=[row["sources"] for row in rows])
+
+
+def format_news_facts_markdown(metrics: dict[str, Any], summary: str = "") -> str:
+    """三市场个股新闻表仅展示日期、标题和来源。"""
+    from report.content import ReportContent, render_content
+
+    content = ReportContent("")
+    stock_news_content(content, metrics, summary)
+    return render_content(content.document, include_title=False).rstrip()
 
 
 def format_sentiment_risk_markdown(metrics: dict[str, Any]) -> str:
