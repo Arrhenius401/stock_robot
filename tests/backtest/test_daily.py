@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from backtest.daily import DailyBar, ShareExchange, TradingCosts, simulate_single_stock
-from backtest.daily_dataset import load_training
+from backtest.daily_dataset import load_model_samples, load_training
 from backtest.daily_research import Parameters, score_values, signal_values
 from data.schemas import AnalysisResult
 from report.scoring import compute_score_summary
@@ -73,23 +73,40 @@ def test_invalid_inputs_do_not_silently_produce_equity():
         simulate_single_stock("000001", [bar(2)], TradingCosts(slippage=1))
 
 
-def test_training_purges_equal_boundary_and_holdout_independently(tmp_path):
+@pytest.mark.parametrize("legacy", [True, False])
+def test_training_uses_run_boundary_for_available_labels(tmp_path, legacy):
     path = tmp_path / "training.sqlite"
     with sqlite3.connect(path) as db:
         db.executescript("""
             CREATE TABLE daily_model_eligibility(code TEXT,day TEXT,split TEXT,model_status TEXT,
-              end_20 TEXT,end_40 TEXT,end_60 TEXT);
-            CREATE TABLE daily_point_in_time_eligibility(code TEXT,day TEXT,split TEXT,point_in_time_status TEXT);
+              end_20 TEXT,end_40 TEXT,end_60 TEXT,return_20 REAL,return_40 REAL,return_60 REAL,
+              can_open_position INTEGER,signal_close REAL,next_open REAL,missing_scores INTEGER,
+              final REAL,signal TEXT,dividend_yield REAL);
+            CREATE TABLE interface_financial_days(code TEXT,day TEXT,snapshot_id TEXT);
+            CREATE TABLE financial_snapshot_timing(snapshot_id TEXT,has_unknown_update INTEGER,latest_update TEXT);
         """)
-        db.executemany("INSERT INTO daily_model_eligibility VALUES(?,?,?,?,?,?,?)", [
+        db.executemany("""INSERT INTO daily_model_eligibility
+            VALUES(?,?,?,?,?,?,?,0.1,0.2,0.3,1,10,10,0,5,'watch',0)""", [
             ("000001", "2023-09-01", "development", "eligible", "2023-10-01", "2023-11-01", "2023-12-31"),
-            ("000002", "2023-09-01", "development", "eligible", "2023-10-01", "2023-11-01", "2024-01-01"),
-            ("000003", "2023-09-01", "holdout", "eligible", "2023-10-01", "2023-11-01", "2023-12-31"),
-            ("000004", "2023-09-01", "development", "missing_label", None, None, None),
+            ("000002", "2023-09-01", "development", "overlaps_holdout", "2023-10-01", "2023-11-01", "2024-01-01"),
+            ("000003", "2024-01-01", "holdout", "eligible", "2024-01-31", "2024-03-01", "2024-04-01"),
+            ("000004", "2023-09-01", "development", "missing_label", "2023-10-01", None, None),
+            ("000005", "2023-09-01", "development", "overlaps_holdout", "2023-10-01", "2023-11-01", "2024-01-01"),
         ])
+        db.execute("UPDATE daily_model_eligibility SET missing_scores=1 WHERE code='000005'")
+        if not legacy:
+            db.execute("ALTER TABLE daily_model_eligibility DROP COLUMN split")
+            db.execute("UPDATE daily_model_eligibility SET model_status='eligible' WHERE code='000002'")
     data, purged = load_training(path, boundary="2024-01-01")
     assert list(data["code"]) == ["000001"]
     assert purged == 1
+    data, purged = load_training(path, boundary="2024-05-01")
+    assert list(data["code"]) == ["000001", "000002", "000003"]
+    assert purged == 0
+    data = load_model_samples(path, start="2024-01-01", stop="2024-02-01")
+    assert list(data["code"]) == ["000003"]
+    data, _ = load_training(path, boundary="2024-01-01", horizons=(20,))
+    assert list(data["code"]) == ["000001", "000002", "000004"]
 
 
 def test_research_weighting_matches_report_rounding_and_keeps_signal_gate():
