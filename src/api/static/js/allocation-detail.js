@@ -1,5 +1,5 @@
 // 配置模块完整视图：保留为后续兼容层恢复回测与单标的历史表现。
-import { api } from "./api.js?v=h2-web-login";
+import { api } from "./api.js?v=20261210-embed";
 import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
 import { switchView } from "./state.js?v=20261127-task19-final";
 

@@ -187,7 +187,9 @@ function byClass(node, className) {
 def _module_url(path: str) -> str:
     url = Path(path).resolve().as_uri()
     # 与聊天模块的正式导入保持同一 URL，避免产生两份抽屉状态单例。
-    if Path(path).name in {"api.js", "app.js", "settings.js", "allocation-view.js", "radar-stock-view.js"}:
+    if Path(path).name in {"api.js", "app.js", "settings.js", "chat.js", "report-library.js"}:
+        url += "?v=20261210-embed"
+    elif Path(path).name in {"allocation-view.js", "radar-stock-view.js"}:
         url += "?v=h2-web-login"
     elif path.endswith(".js"):
         url += "?v=20261207-margin-units" if Path(path).name in {
@@ -204,6 +206,41 @@ def _run_node(tmp_path: Path, script: str) -> None:
         ["node", str(script_path)], capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+
+
+def test_embedded_transport_preserves_errors_stream_cancel_and_native_fallback(tmp_path):
+    api_url = _module_url("src/api/static/js/api.js")
+    script = _DOM_STUB + f'''\nconst url = {json.dumps(api_url)};\n''' + r'''
+const calls = [];
+const controller = new AbortController();
+globalThis.StockRobotTransport = {
+  async fetch(path, options) {
+    calls.push([path, options]);
+    return new Response(JSON.stringify({detail: "配置已变化"}), {status:409});
+  },
+  async consumeSSE(path, body, handlers, signal) {
+    if (signal !== controller.signal) throw new Error("取消信号未传递");
+    handlers.text_delta({content: body.message});
+    handlers.done({type:"done"});
+  },
+  async download(path) { calls.push([path]); },
+};
+const {api} = await import(url + "&case=embedded");
+try { await api.updateConfig({}, "revision"); throw new Error("错误被吞掉"); }
+catch (error) { if (error.status !== 409) throw error; }
+if (calls[0][1].method !== "PUT") throw new Error("方法未保留");
+const events = [];
+await api.chatStream("正文", null, {text_delta:e=>events.push(e.content),done:()=>events.push("done")}, controller.signal);
+if (events.join() !== "正文,done") throw new Error("流事件未传递");
+await api.downloadReport("a b");
+if (calls.at(-1)[0] !== "/api/v1/reports/a%20b/download") throw new Error("下载路径错误");
+if (await api.webSession() !== null) throw new Error("嵌入模式不应访问独立登录");
+delete globalThis.StockRobotTransport;
+globalThis.fetch = async () => new Response('{"tools":[]}', {status:200});
+const native = await import(url + "&case=native");
+if ((await native.api.listTools()).tools.length) throw new Error("原HTTP通道不可用");
+'''
+    _run_node(tmp_path, script)
 
 
 @pytest.fixture

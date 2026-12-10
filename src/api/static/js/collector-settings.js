@@ -1,5 +1,5 @@
 // 自动采集卡片：计划与系统启动分开，持久任务状态由接口轮询。
-import { api } from "./api.js?v=h2-web-login";
+import { api } from "./api.js?v=20261210-embed";
 import { el } from "./components.js?v=20261127-task19-final";
 import { store } from "./state.js?v=20261127-task19-final";
 

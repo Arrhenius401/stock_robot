@@ -1,15 +1,15 @@
 // 应用主入口：导航接线、工作台覆盖层与各视图初始化。
 import { bus, store, switchView } from "./state.js?v=20261127-task19-final";
-import { initChat } from "./chat.js?v=20261208-library-tools";
+import { initChat } from "./chat.js?v=20261210-embed";
 import { initReportView, openReport } from "./report.js?v=20261207-margin-units";
 import { initReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { closeWorkspaceModal, openWorkspaceModal, syncWorkspaceModal } from "./workspace-modal.js?v=20261127-task19-final";
 import { initIndexView } from "./indexview.js?v=20261207-margin-units";
-import { initReportLibrary } from "./report-library.js?v=20261208-library-tools";
+import { initReportLibrary } from "./report-library.js?v=20261210-embed";
 import { initSessions, initSessionStartup } from "./sessions.js?v=20261208-sidebar";
 import { initSubscriptions } from "./subscriptions.js?v=20261127-task19-final";
-import { initSettings } from "./settings.js?v=h2-web-login";
+import { initSettings } from "./settings.js?v=20261210-embed";
 import { initLogs } from "./logs.js?v=20261127-task19-final";
 import { initWebAccount } from "./web-account.js?v=h2-web-login";
 

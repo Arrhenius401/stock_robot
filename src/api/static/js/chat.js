@@ -4,7 +4,7 @@ import {
   markSessionListMutation, reviveSession, invalidateSessionRuns, sessionRunEpoch,
   markSessionDetailStale,
 } from "./state.js?v=20261127-task19-final";
-import { api } from "./api.js?v=h2-web-login";
+import { api } from "./api.js?v=20261210-embed";
 import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
 import { el } from "./components.js?v=20261127-task19-final";
 import { openReportDrawer, closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
@@ -218,6 +218,7 @@ function runIsValid(run) {
 
 function removeRun(run) {
   run.cancelled = true;
+  run.abortController?.abort();
   run.done = true;
   run.mount?.remove();
   if (run.sessionId) {
@@ -373,6 +374,7 @@ export async function sendMessage(text) {
       interruptedMessage: "",
       done: false,
       cancelled: false,
+      abortController: new AbortController(),
       epoch: null,
       committed: false,
       mount: null,
@@ -562,7 +564,7 @@ export async function sendMessage(text) {
       let closed = false;
       const onDone = handlers.done;
       handlers.done = () => { closed = true; onDone(); };
-      await api.chatStream(msg, streamSid, handlers);
+      await api.chatStream(msg, streamSid, handlers, run.abortController.signal);
       if (!closed && !run.done) throw new Error("连接中断");
     } catch {
       if (run.cancelled) return;

@@ -4,8 +4,8 @@ import {
   invalidateSessionDetail, markSessionListMutation, reviveSession,
   sessionDetailGeneration,
 } from "./state.js?v=20261127-task19-final";
-import { api } from "./api.js?v=h2-web-login";
-import { renderMessageHistory, clearChatScroll, cancelSessionRuns } from "./chat.js?v=20261208-library-tools";
+import { api } from "./api.js?v=20261210-embed";
+import { renderMessageHistory, clearChatScroll, cancelSessionRuns } from "./chat.js?v=20261210-embed";
 import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
 import { el } from "./components.js?v=20261127-task19-final";
 

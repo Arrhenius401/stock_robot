@@ -1,6 +1,6 @@
 // 配置管理视图：仅呈现受控配置 API 暴露的字段，密钥按需读取。
-import { api } from "./api.js?v=h2-web-login";
-import { mountCollectorSettings } from "./collector-settings.js?v=20261127-task19-final";
+import { api } from "./api.js?v=20261210-embed";
+import { mountCollectorSettings } from "./collector-settings.js?v=20261210-embed";
 import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
 import { bus, store } from "./state.js?v=20261127-task19-final";
 import { createAccountSection } from "./web-account.js?v=h2-web-login";
@@ -315,7 +315,7 @@ function addSecretField(container, field, secret, remoteWeb) {
     refreshDirtyBar();
   });
   control.appendChild(input);
-  if (!remoteWeb) control.appendChild(toggle);
+  if (!remoteWeb && !globalThis.StockRobotTransport) control.appendChild(toggle);
   else control.classList.remove("settings-secret-control");
   row.appendChild(control);
   container.appendChild(row);
@@ -334,6 +334,7 @@ function addSection(container, section, config, remoteWeb) {
       heading.style.gridColumn = "1 / -1";
       grid.appendChild(heading);
     }
+    if (globalThis.StockRobotTransport && field.path.startsWith("api.")) continue;
     const value = getValue(config, field.path);
     if (field.type === "secret") addSecretField(grid, field, value || {}, remoteWeb);
     else if (field.type === "select") addSelectField(grid, field, value);
@@ -511,7 +512,7 @@ export function renderSettings(payload) {
   edit.innerHTML = EDIT_ICON;
   edit.appendChild(el("span", "settings-action-label", "编辑配置文件"));
   edit.addEventListener("click", openFileEditor);
-  if (!payload.remote_web) actions.appendChild(edit);
+  if (!payload.remote_web && !globalThis.StockRobotTransport) actions.appendChild(edit);
   actions.appendChild(save);
   box.appendChild(dirtyBar);
   const message = el("div", "settings-message");
@@ -603,7 +604,7 @@ export function renderSettings(payload) {
     selectTab(activeTabs[index]);
     panels.push(panel); body.appendChild(panel);
   });
-  if (payload.remote_web) {
+  if (payload.remote_web && !globalThis.StockRobotTransport) {
     const button = el("button", "settings-module-button", "登录与安全");
     button.type = "button";
     button.addEventListener("click", () => selectModule(MODULES.length));

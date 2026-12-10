@@ -1,4 +1,4 @@
-import { api } from "./api.js?v=h2-web-login";
+import { api } from "./api.js?v=20261210-embed";
 import { el } from "./components.js?v=20261127-task19-final";
 
 export function createAccountSection() {

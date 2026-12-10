@@ -1,5 +1,5 @@
 // 本机运行日志页：仅展示服务端已写入的日志，不提供写入或删除能力。
-import { api } from "./api.js?v=h2-web-login";
+import { api } from "./api.js?v=20261210-embed";
 import { bus, store } from "./state.js?v=20261127-task19-final";
 
 const REFRESH_INTERVAL_MS = 5_000;

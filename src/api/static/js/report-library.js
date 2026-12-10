@@ -1,4 +1,4 @@
-import { api } from "./api.js?v=h2-web-login";
+import { api } from "./api.js?v=20261210-embed";
 import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
 import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
 import { bus } from "./state.js?v=20261127-task19-final";
@@ -381,6 +381,11 @@ function renderDetail() {
   actions.appendChild(renderBadge(report));
   const download = el("a", "btn-sm", "下载 Markdown");
   download.href = api.downloadReportUrl(report.id);
+  if (globalThis.StockRobotTransport) download.addEventListener("click", async (event) => {
+    event.preventDefault();
+    try { await api.downloadReport(report.id); }
+    catch (error) { download.textContent = `下载失败：${error.message}`; }
+  });
   download.target = "_blank";
   download.rel = "noopener";
   actions.appendChild(download);
