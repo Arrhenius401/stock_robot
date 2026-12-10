@@ -3,16 +3,19 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from io import StringIO
 from typing import Any
 
 import akshare as ak
 import requests
-from pandas import isna
+from pandas import isna, read_html
 
 from data.hk_eastmoney import finite_number
 
 logger = logging.getLogger(__name__)
 A_SOURCE = "东方财富分红送配"
+SINA_DIVIDEND_SOURCE = "新浪分红明细"
+SINA_CLOSE_SOURCE = "新浪不复权收盘"
 HK_SOURCE = "东方财富港股F10"
 US_SOURCE = "腾讯美股快照"
 
@@ -65,7 +68,61 @@ def a_share_dividend_records(symbol: str) -> list[dict[str, Any]]:
     return frame.to_dict("records")
 
 
-def a_share_dividend_yield(symbol: str, *, as_of: date, close: float | None) -> DividendYield:
+def _previous_year(day: date) -> date:
+    try:
+        return day.replace(year=day.year - 1)
+    except ValueError:
+        return day.replace(year=day.year - 1, day=28)
+
+
+def _sina_dividends(symbol: str, as_of: date) -> list[dict[str, Any]]:
+    if not re.fullmatch(r"\d{6}", symbol):
+        raise ValueError("无效 A 股代码")
+    response = requests.get(
+        f"https://vip.stock.finance.sina.com.cn/corp/go.php/vISSUE_ShareBonus/stockid/{symbol}.phtml",
+        timeout=(4, 8), headers={"Referer": "https://finance.sina.com.cn/", "User-Agent": "Mozilla/5.0"},
+    )
+    response.raise_for_status()
+    if not response.url.endswith(f"/stockid/{symbol}.phtml"):
+        raise ValueError("新浪分红证券标识不匹配")
+    html = response.content.decode("gb18030")
+    frames = read_html(StringIO(html), attrs={"id": "sharebonus_1"})
+    if len(frames) != 1:
+        raise ValueError("新浪分红缺少唯一明细表")
+    start = _previous_year(as_of)
+    history_starts_before_window = False
+    amounts: dict[date, float] = {}
+    for row in frames[0].to_dict("records"):
+        announced = _date(row[("分红", "公告日期", "公告日期")])
+        if announced is None:
+            raise ValueError("新浪分红公告日期无效")
+        if announced > as_of:
+            continue
+        history_starts_before_window |= announced <= start
+        status = str(row[("分红", "进度", "进度")]).strip()
+        if status not in {"实施", "实施分配"}:
+            if status not in {"预案", "股东大会通过", "董事会通过", "不分配", "取消"} and announced > start:
+                raise ValueError("新浪分红实施状态未核实")
+            continue
+        ex_date = _date(row[("分红", "除权除息日", "除权除息日")])
+        cash = finite_number(row[("分红", "分红方案(每10股)", "派息(税前)(元)")])
+        if ex_date is None and cash != 0:
+            raise ValueError("新浪已实施分红缺少除息日")
+        if ex_date is None or not start < ex_date <= as_of:
+            continue
+        if cash is None or cash < 0:
+            raise ValueError("新浪已实施现金分红金额无效")
+        if amounts.setdefault(ex_date, cash) != cash:
+            raise ValueError("新浪同一除息日的金额冲突")
+    if not history_starts_before_window or not any(amounts.values()):
+        raise ValueError("新浪明细未能核实近十二个月实施记录")
+    return [{"方案进度": "实施分配", "现金分红-现金分红比例": cash, "除权除息日": day}
+            for day, cash in amounts.items()]
+
+
+def a_share_dividend_yield(
+    symbol: str, *, as_of: date, close: float | None, close_source: str = SINA_CLOSE_SOURCE,
+) -> DividendYield:
     """用除息日过滤已实施方案，东财现金分红比例为每十股金额。"""
     if close is None or close <= 0:
         return DividendYield(None, None, A_SOURCE, "", "缺少不复权收盘价")
@@ -73,18 +130,27 @@ def a_share_dividend_yield(symbol: str, *, as_of: date, close: float | None) -> 
         rows = a_share_dividend_records(symbol)
     except Exception as error:  # noqa: BLE001 — 第三方分红接口边界
         logger.warning("A 股股息率获取失败 %s: %s", symbol, type(error).__name__)
-        return DividendYield(None, None, A_SOURCE, "", "东财分红送配暂不可用")
-    return a_share_dividend_yield_from_records(rows, as_of=as_of, close=close)
+        primary = DividendYield(None, None, A_SOURCE, "", "东财分红送配暂不可用")
+    else:
+        primary = a_share_dividend_yield_from_records(rows, as_of=as_of, close=close, close_source=close_source)
+        if primary.value is not None:
+            return primary
+    try:
+        backup = _sina_dividends(symbol, as_of)
+    except Exception as error:  # noqa: BLE001 — 第三方分红页面和字段解析边界
+        logger.warning("新浪分红明细不可用 %s: %s", symbol, type(error).__name__)
+        return DividendYield(None, None, primary.source, "", f"{primary.reason}，新浪实施记录未核实")
+    return a_share_dividend_yield_from_records(
+        backup, as_of=as_of, close=close, dividend_source=SINA_DIVIDEND_SOURCE, close_source=close_source,
+    )
 
 
 def a_share_dividend_yield_from_records(
     rows: list[dict[str, Any]], *, as_of: date, close: float,
+    dividend_source: str = A_SOURCE, close_source: str = SINA_CLOSE_SOURCE,
 ) -> DividendYield:
     """以同一计算口径处理正式报告和缓存的历史分红明细。"""
-    try:
-        start = as_of.replace(year=as_of.year - 1)
-    except ValueError:
-        start = as_of.replace(year=as_of.year - 1, day=28)
+    start = _previous_year(as_of)
     total = 0.0
     for row in rows:
         if str(row.get("方案进度") or "").strip() != "实施分配":
@@ -95,10 +161,10 @@ def a_share_dividend_yield_from_records(
             cash = 0.0
         day = _date(row.get("除权除息日"))
         if (day is None and cash != 0) or (day is not None and start < day <= as_of and cash is None):
-            return DividendYield(None, None, A_SOURCE, "", "已实施方案的现金金额或除息日不完整")
+            return DividendYield(None, None, dividend_source, "", "已实施方案的现金金额或除息日不完整")
         if day is not None and start < day <= as_of and cash is not None:
             total += cash / 10
-    return DividendYield(total / close * 100, as_of, A_SOURCE + "／新浪不复权收盘", A_TTM_BASIS)
+    return DividendYield(total / close * 100, as_of, dividend_source + "／" + close_source, A_TTM_BASIS)
 
 
 def hk_dividend_yield(code: str) -> DividendYield:

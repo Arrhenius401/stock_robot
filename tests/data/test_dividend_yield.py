@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from data.dividend_yield import (
+    A_TTM_BASIS,
     a_share_dividend_yield,
     hk_dividend_yield,
     us_dividend_yield,
@@ -24,6 +25,7 @@ def test_a_share_sums_cash_per_share_before_cutoff(mocker):
 
 @pytest.mark.parametrize(("description", "expected"), [("10转3.00", 0.0), ("10送1派2", None)])
 def test_a_share_empty_response_and_no_cash_are_zero(mocker, description, expected):
+    mocker.patch("data.dividend_yield._sina_dividends", side_effect=ValueError)
     fetch = mocker.patch("data.dividend_yield.ak.stock_fhps_detail_em", return_value=pd.DataFrame())
     day = date(2026, 6, 1)
     assert a_share_dividend_yield("688981", as_of=day, close=25).value == 0
@@ -44,6 +46,47 @@ def test_a_share_distinguishes_eastmoney_no_data_from_failure(mocker, code, mess
     response.json.return_value = {"code": code, "message": message, "result": None}
     mocker.patch("data.dividend_yield.requests.get", return_value=response)
     assert a_share_dividend_yield("688981", as_of=date(2026, 6, 1), close=25).value == expected
+
+
+@pytest.mark.parametrize("implemented", [True, False])
+def test_a_share_sina_fallback_counts_only_proven_cash_dividends(mocker, implemented):
+    from analysis.valuation_rules import a_share_scoring_yield
+    from data.akshare import AkShareAdapter
+    from data.schemas import AnalysisContext, PriceData, ValuationData
+
+    day = date(2026, 10, 21)
+    mocker.patch("data.akshare._ak_daily", side_effect=TimeoutError)
+    mocker.patch("data.akshare._ak_hist", return_value=pd.DataFrame([
+        {"日期": "2026-10-22", "收盘": 9}, {"日期": "2026-10-21", "收盘": 7.0},
+    ]))
+    mocker.patch("data.dividend_yield.a_share_dividend_records", side_effect=TimeoutError)
+    headers = pd.MultiIndex.from_tuples([
+        ("分红", "公告日期", "公告日期"), ("分红", "进度", "进度"),
+        ("分红", "除权除息日", "除权除息日"), ("分红", "分红方案(每10股)", "派息(税前)(元)"),
+    ])
+    frame = pd.DataFrame([
+        ("2025-06-20", "实施", "2025-07-03", 2),
+        ("2026-05-07", "实施" if implemented else "预案", "2026-05-13", 1.689),
+        ("2026-10-15", "实施" if implemented else "预案", "2026-10-21", 1.511),
+        ("2026-10-19", "预案", None, 2),
+    ], columns=headers)
+    response = mocker.Mock(content=frame.to_html(index=False, table_id="sharebonus_1").encode("gb18030"))
+    response.url = "https://vip.stock.finance.sina.com.cn/corp/go.php/vISSUE_ShareBonus/stockid/601398.phtml"
+    mocker.patch("data.dividend_yield.requests.get", return_value=response)
+    as_of, close, source = AkShareAdapter._a_dividend_close("601398", day, day)
+    result = a_share_dividend_yield("601398", as_of=as_of, close=close, close_source=source)
+    if implemented:
+        assert result.as_of == day and result.value == pytest.approx(0.32 / 7 * 100)
+        assert result.basis == A_TTM_BASIS and result.source == "新浪分红明细／东方财富不复权收盘"
+        context = AnalysisContext(
+            symbol="601398", name="工商银行",
+            valuation_data=ValuationData(symbol="601398", date=day, dividend_yield=result.value,
+                                        dividend_yield_as_of=result.as_of, dividend_yield_basis=result.basis),
+            price_data=[PriceData(symbol="601398", trade_date=day, open=7, high=7, low=7, close=7, volume=1)],
+        )
+        assert a_share_scoring_yield(context) == result.value
+    else:
+        assert result.value is None
 
 
 def test_hk_f10_uses_latest_valid_report_period(mocker):

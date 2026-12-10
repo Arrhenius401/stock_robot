@@ -1,8 +1,23 @@
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
 from data.us_stock import us_financials, us_valuation
+
+
+def test_us_valuation_uses_dated_nasdaq_market_cap_without_sina(mocker):
+    from data import us_nasdaq
+    from data.dividend_yield import DividendYield
+
+    mocker.patch("data.us_stock.us_quote", return_value={})
+    mocker.patch("data.us_stock._baidu_metric", return_value={})
+    mocker.patch("data.dividend_yield.us_dividend_yield", return_value=DividendYield(None, None, "", ""))
+    mocker.patch("data.us_nasdaq.market_cap", return_value=(
+        1000, datetime.fromisoformat("2026-11-23T11:37:00-05:00"),
+    ))
+    row = us_valuation("MSFT")[0]
+    assert row.market_cap == 1000 and row.market_cap_as_of == date(2026, 11, 23)
+    assert row.market_cap_source == us_nasdaq.SOURCE and row.market_cap_currency == "USD"
 
 
 @pytest.mark.parametrize("close_time,expected", [

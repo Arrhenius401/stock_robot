@@ -54,13 +54,24 @@ def collect_current_quote(market: str, symbol: str, *, daily_end: str | None = N
         elif market == "hk":
             quote = load_hk_quote(symbol, now=current, daily_end=daily_end)
         elif market == "us":
-            raw = us_quote(symbol)
-            # 主价格在闭市期间对应常规收盘，不能采用盘外时间或采集时间。
-            stamp = (datetime.fromisoformat(str(raw.get("quoted_at"))).replace(tzinfo=SHANGHAI).astimezone(US_TZ)
-                     if session == "open" else _us_close_time(str(raw.get("close_time") or ""), current))
-            quote = {"status": "ok", "symbol": symbol, "price": raw.get("price"),
-                     "quoted_at": stamp.isoformat(), "source": "新浪美股快照（延迟约15分钟）",
-                     "change_pct": raw.get("change_pct")}
+            try:
+                raw = us_quote(symbol)
+                # 闭市报价必须对应常规收盘。
+                stamp = (datetime.fromisoformat(str(raw.get("quoted_at"))).replace(tzinfo=SHANGHAI).astimezone(US_TZ)
+                         if session == "open" else _us_close_time(str(raw.get("close_time") or ""), current))
+                if (not is_positive_finite(raw.get("price")) or stamp > current + timedelta(minutes=2)
+                        or stamp < current - timedelta(days=14)
+                        or (daily_end and stamp.date().isoformat() < daily_end)
+                        or (session == "open" and stamp.date() != current.date())):
+                    raise ValueError("新浪美股报价或行情时点无效")
+                quote = {"status": "ok", "symbol": symbol, "price": raw.get("price"),
+                         "quoted_at": stamp.isoformat(), "source": "新浪美股快照（延迟约15分钟）",
+                         "change_pct": raw.get("change_pct")}
+            except Exception as error:  # noqa: BLE001 — 隔离主源请求和解析失败
+                from data.us_nasdaq import current_quote
+
+                logger.warning("新浪美股报价不可用 %s: %s", symbol, type(error).__name__)
+                quote = current_quote(symbol, now=current, session=session)
         else:
             raise ValueError("不支持的股票市场")
         if quote.get("status") != "ok":

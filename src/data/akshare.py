@@ -1040,19 +1040,11 @@ class AkShareAdapter(DataSource):
                        if day is not None]
         from data.dividend_yield import a_share_dividend_yield
 
-        today = datetime.now().astimezone().date()
-        close = None
-        close_day = today
-        try:
-            raw = _ak_daily(symbol, (today - timedelta(days=10)).strftime("%Y%m%d"), today.strftime("%Y%m%d"), "")
-            if raw is not None and not raw.empty:
-                row = raw.sort_values("date").iloc[-1]
-                if is_positive_finite(row["close"]):
-                    close = float(row["close"])
-                    close_day = date.fromisoformat(str(row["date"])[:10])
-        except Exception:  # 第三方日线接口失败时，仅跳过股息率
-            logger.warning("A 股股息率缺少不复权日线 %s", symbol)
-        dividend = a_share_dividend_yield(symbol, as_of=close_day, close=close)
+        closed_at = datetime.now(timezone(timedelta(hours=8)))
+        cutoff = closed_at.date() - timedelta(days=closed_at.hour < 15)
+        expected = latest.trade_date if latest is not None and latest.trade_date <= cutoff else None
+        close_day, close, close_source = self._a_dividend_close(symbol, cutoff, expected)
+        dividend = a_share_dividend_yield(symbol, as_of=close_day, close=close, close_source=close_source)
         if dividend.value is None:
             notes.append(f"股息率：{dividend.reason}")
         listing_date = None
@@ -1099,6 +1091,41 @@ class AkShareAdapter(DataSource):
             "百度实测估值" if baidu_curves else "",
         ])))
         return [item]
+
+    @staticmethod
+    def _a_dividend_close(symbol: str, cutoff: date, expected: date | None) -> tuple[date, float | None, str]:
+        start = (cutoff - timedelta(days=10)).strftime("%Y%m%d")
+        end = cutoff.strftime("%Y%m%d")
+        best: tuple[date, float | None, str] = (cutoff, None, "")
+        for source, fetch in (
+            ("新浪不复权收盘", lambda: _ak_daily(symbol, start, end, "")),
+            ("东方财富不复权收盘", lambda: _ak_hist(
+                symbol=symbol, period="daily", start_date=start, end_date=end, adjust="",
+            )),
+        ):
+            try:
+                raw = fetch()
+                if raw is None or raw.empty:
+                    continue
+                usable = raw.rename(columns={"日期": "date", "收盘": "close"}).to_dict("records")
+                closes = {}
+                for row in usable:
+                    try:
+                        day = _parse_date(row["date"])
+                    except (ValueError, TypeError):
+                        continue
+                    value = finite_number(row["close"])
+                    if day <= cutoff and value is not None and value > 0:
+                        closes[day] = value
+                if closes:
+                    newest = max(closes)
+                    if best[1] is None or newest > best[0]:
+                        best = (newest, closes[newest], source)
+                    if expected is None or newest >= expected:
+                        return best
+            except Exception as error:  # 隔离不复权日线来源，请求失败只影响股息率
+                logger.warning("A 股股息率缺少%s %s: %s", source, symbol, type(error).__name__)
+        return best
 
     def _fetch_hk_price(self, symbol: str, **kwargs) -> list[PriceData]:
         code = symbol.removesuffix(".HK")

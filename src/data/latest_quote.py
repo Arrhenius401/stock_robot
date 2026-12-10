@@ -124,6 +124,24 @@ def quote_is_today(quote: dict, zone: ZoneInfo = SHANGHAI) -> bool:
     return parsed.astimezone(zone).date() == datetime.now(zone).date()
 
 
+def _sina_hk_quote(code: str) -> dict[str, Any]:
+    response = collection_get(
+        f"https://hq.sinajs.cn/list=rt_hk{code}", timeout=(3, 5),
+        headers={"Referer": "https://finance.sina.com.cn/", "User-Agent": "Mozilla/5.0"},
+    )
+    response.raise_for_status()
+    body = response.content.decode("gb18030")
+    matched = re.fullmatch(rf'\s*var hq_str_rt_hk{code}="([^"]+)";\s*', body)
+    if matched is None:
+        raise ValueError("新浪港股报价代码不匹配或未返回数据")
+    fields = matched[1].split(",")
+    if len(fields) < 19:
+        raise ValueError("新浪港股报价字段不足")
+    stamp = datetime.fromisoformat(fields[17].replace("/", "-") + "T" + fields[18]).replace(tzinfo=HONG_KONG)
+    quote = _quote(code + ".HK", "新浪港股快照", fields[6], fields[3], stamp)
+    return {"name": fields[1], "price": quote["price"], "change_pct": quote["change_pct"], "quoted_at": stamp}
+
+
 def load_hk_quote(symbol: str, *, now: datetime | None = None, daily_end: str | None = None) -> dict[str, Any]:
     """港股快照：允许最近交易日报价，由共用入口判断市场状态。"""
     from data.hk_alternatives import tencent_snapshot
@@ -133,29 +151,30 @@ def load_hk_quote(symbol: str, *, now: datetime | None = None, daily_end: str | 
         return {"status": "unavailable", "symbol": symbol,
                 "attempts": [{"source": "港股报价身份校验", "status": "failed",
                               "reason": "港股代码必须为五位数字"}]}
-    try:
-        snapshot = tencent_snapshot(code)
-        price = snapshot.get("price")
-        quoted = snapshot.get("quoted_at")
-        if (not is_positive_finite(price) or not isinstance(quoted, datetime)
-                or quoted.tzinfo is None):
-            raise ValueError("腾讯港股报价缺少有效价格或时点")
-        current = now or datetime.now(HONG_KONG)
-        current = current.replace(tzinfo=HONG_KONG) if current.tzinfo is None else current.astimezone(HONG_KONG)
-        if (quoted > current + timedelta(minutes=2) or quoted < current - timedelta(days=14)
-                or (daily_end and quoted.astimezone(HONG_KONG).date().isoformat() < daily_end)):
-            raise ValueError("港股行情时点过旧、早于日线或位于未来")
-        change_value = snapshot.get("change_pct")
-        change = float(cast(float, change_value)) if is_finite_number(change_value) else None
-        return {"status": "ok", "symbol": symbol, "name": snapshot.get("name", ""),
-                "price": float(cast(float, price)), "quoted_at": quoted.astimezone(HONG_KONG).isoformat(),
-                "source": "腾讯港股快照（延迟）", "change_pct": change,
-                "note": f"行情时间：{quoted.astimezone(HONG_KONG):%Y-%m-%d %H:%M:%S}"}
-    except Exception as exc:  # noqa: BLE001 — 第三方快照边界，失败回退收盘价
-        logger.warning("港股最新报价失败 %s: %s", symbol, type(exc).__name__)
-        return {"status": "unavailable", "symbol": symbol,
-                "attempts": [{"source": "腾讯港股快照", "status": "failed",
-                              "reason": str(exc)[:160]}]}
+    current = now or datetime.now(HONG_KONG)
+    current = current.replace(tzinfo=HONG_KONG) if current.tzinfo is None else current.astimezone(HONG_KONG)
+    attempts = []
+    for source, fetch in (("腾讯港股快照（延迟）", tencent_snapshot), ("新浪港股快照（时效以源时间为准）", _sina_hk_quote)):
+        try:
+            snapshot = fetch(code)
+            price = snapshot.get("price")
+            quoted = snapshot.get("quoted_at")
+            if not is_positive_finite(price) or not isinstance(quoted, datetime) or quoted.tzinfo is None:
+                raise ValueError("港股报价缺少有效价格或时点")
+            quoted = quoted.astimezone(HONG_KONG)
+            if (quoted > current + timedelta(minutes=2) or quoted < current - timedelta(days=14)
+                    or (daily_end and quoted.date().isoformat() < daily_end)):
+                raise ValueError("港股行情时点过旧、早于日线或位于未来")
+            change_value = snapshot.get("change_pct")
+            change = float(cast(float, change_value)) if is_finite_number(change_value) else None
+            return {"status": "ok", "symbol": symbol, "name": snapshot.get("name", ""),
+                    "price": float(cast(float, price)), "quoted_at": quoted.isoformat(),
+                    "source": source, "change_pct": change, "attempts": attempts,
+                    "note": f"行情时间：{quoted:%Y-%m-%d %H:%M:%S}"}
+        except Exception as error:  # noqa: BLE001 — 隔离两家第三方报价的请求和解析失败
+            logger.warning("%s获取失败 %s: %s", source, symbol, type(error).__name__)
+            attempts.append({"source": source, "status": "failed", "reason": type(error).__name__})
+    return {"status": "unavailable", "symbol": symbol, "attempts": attempts}
 
 
 def price_presentation(quote: dict, latest_close: float | None, daily_end: str | None) -> dict:
