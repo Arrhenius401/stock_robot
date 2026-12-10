@@ -315,7 +315,7 @@ function addSecretField(container, field, secret, remoteWeb) {
     refreshDirtyBar();
   });
   control.appendChild(input);
-  if (!remoteWeb && !globalThis.StockRobotTransport) control.appendChild(toggle);
+  if (!remoteWeb) control.appendChild(toggle);
   else control.classList.remove("settings-secret-control");
   row.appendChild(control);
   container.appendChild(row);
@@ -334,7 +334,6 @@ function addSection(container, section, config, remoteWeb) {
       heading.style.gridColumn = "1 / -1";
       grid.appendChild(heading);
     }
-    if (globalThis.StockRobotTransport && field.path.startsWith("api.")) continue;
     const value = getValue(config, field.path);
     if (field.type === "secret") addSecretField(grid, field, value || {}, remoteWeb);
     else if (field.type === "select") addSelectField(grid, field, value);
@@ -512,7 +511,7 @@ export function renderSettings(payload) {
   edit.innerHTML = EDIT_ICON;
   edit.appendChild(el("span", "settings-action-label", "编辑配置文件"));
   edit.addEventListener("click", openFileEditor);
-  if (!payload.remote_web && !globalThis.StockRobotTransport) actions.appendChild(edit);
+  if (!payload.remote_web) actions.appendChild(edit);
   actions.appendChild(save);
   box.appendChild(dirtyBar);
   const message = el("div", "settings-message");
@@ -604,7 +603,7 @@ export function renderSettings(payload) {
     selectTab(activeTabs[index]);
     panels.push(panel); body.appendChild(panel);
   });
-  if (payload.remote_web && !globalThis.StockRobotTransport) {
+  if (payload.remote_web) {
     const button = el("button", "settings-module-button", "登录与安全");
     button.type = "button";
     button.addEventListener("click", () => selectModule(MODULES.length));
