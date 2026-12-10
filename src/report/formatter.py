@@ -470,6 +470,11 @@ def _archive_value(value: Any) -> Any:
 def validate_stock_payload(payload: dict[str, Any], symbol: str) -> dict[str, Any]:
     """标的和渲染所需容器必须真实匹配，不能拼接其他股票的存档。"""
     payload = _archive_value(payload)
+    if "objective_report" in payload:
+        from report.content import validate_content
+        if not isinstance(payload["objective_report"], dict):
+            raise ValueError("客观报告快照结构无效")
+        validate_content(payload["objective_report"])
     actual = payload.get("symbol") or payload.get("code")
     if actual != symbol:
         raise ValueError("快照标的与报告不匹配")
@@ -553,6 +558,10 @@ class ReportFormatter:
     def save(report: str, symbol: str, output_dir: Path | None = None,
              category: Literal["stock", "index", "gold"] = "stock",
              stock_payload: dict[str, Any] | None = None) -> Path:
+        from report.content import ReportText
+
+        if stock_payload is not None and isinstance(report, ReportText):
+            stock_payload["objective_report"] = report.document
         if output_dir is None:
             output_dir = Path.cwd() / "reports"
         output_dir = Path(output_dir)
@@ -567,7 +576,7 @@ class ReportFormatter:
         if not report_dir.resolve().is_relative_to(output_dir.resolve()):
             raise ValueError("报告路径超出保存目录")
         report_dir.mkdir(parents=True, exist_ok=True)
-        suffix = f"_{uuid.uuid4().hex}" if category == "gold" else ""
+        suffix = f"_{uuid.uuid4().hex}" if category == "gold" or hasattr(report, "document") else ""
         filename = f"{symbol}_{generated_at.strftime('%Y%m%d_%H%M%S')}{suffix}.md"
         filepath = report_dir / filename
         if category == "stock" and stock_payload is not None:

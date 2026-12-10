@@ -54,3 +54,13 @@ def objective_results(results: list[AnalysisResult]) -> list[AnalysisResult]:
                                                "score": None, "score_detail": "",
                                                "risk_flags": [], "industry_note": ""}))
     return output
+
+
+def objective_pipeline(pipeline: Any) -> Any:
+    """为单次请求复制无状态管道外壳，共享采集运行时，不修改全局模式。"""
+    from copy import copy
+
+    scoped = copy(pipeline)
+    scoped._extra_analysis_enabled = False
+    scoped._llm_enabled = False
+    return scoped

@@ -264,6 +264,10 @@ def render_index_report_markdown(report: IndexReport) -> str:
     valuation = report.section_valuation
     if "table_notes" not in (valuation.get("display") or {}):
         valuation["display"] = index_valuation_table(valuation.get("display") or {}, valuation.get("metrics", {}).get("valuation_notes", []))
+    if report.analysis_mode == "objective":
+        from report.objective import index_content
+
+        return index_content(report).markdown()
     template_dir = Path(__file__).parent.parent / "report" / "templates"
     env = Environment(
         loader=FileSystemLoader(str(template_dir)),

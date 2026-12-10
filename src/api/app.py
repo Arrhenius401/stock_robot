@@ -358,7 +358,7 @@ def create_app(
             return snapshot.core
         return core
 
-    async def _run_gold(snapshot, *, refresh_cache: bool = False) -> dict:
+    async def _run_gold(snapshot, *, refresh_cache: bool = False, objective: bool = False) -> dict:
         from utils.config import Config
 
         current_core = _snapshot_core(snapshot)
@@ -366,6 +366,8 @@ def create_app(
             config=snapshot.config if snapshot is not None else Config(),
             llm=getattr(current_core, "llm", None), output_dir=Path.cwd() / "reports",
         )
+        if objective:
+            return await asyncio.to_thread(service.run, refresh_cache=refresh_cache, objective=True)
         return await asyncio.to_thread(service.run, refresh_cache=refresh_cache)
 
     async def _gold_chat(snapshot, manager, sid, memory) -> tuple[dict, list[dict], int | None]:
@@ -460,6 +462,18 @@ def create_app(
         except ReportLibraryError as error:
             _raise_report_error(error)
         return JSONResponse(detail.to_dict())
+
+    @app.get("/api/v1/reports/{report_id}/objective")
+    async def objective_report_detail(report_id: str):
+        try:
+            detail = get_report_detail(_reports_root(), report_id)
+        except ReportLibraryError as error:
+            _raise_report_error(error)
+        kind = detail.report.type
+        payload = {"stock": detail.stock_payload, "index": detail.index_payload, "gold": detail.gold_payload}.get(kind)
+        if not payload or payload.get("analysis_mode") != "objective":
+            raise HTTPException(status_code=422, detail="原报告没有有效的客观内容快照")
+        return JSONResponse(_content_response({**payload, "report_id": report_id}, kind, detail.report.symbol))
 
     @app.get("/api/v1/reports/{report_id}/download")
     async def report_download(report_id: str):
@@ -752,6 +766,21 @@ def create_app(
             logger.warning("指数目录更新失败 %s：%s", source, error)
             return JSONResponse({"source": source, "state": "failed", "error": "目录更新失败"}, status_code=502)
 
+    def _content_response(payload: dict, kind: str, symbol: str, path: Path | None = None) -> dict:
+        import base64
+
+        from report.content import tool_report
+
+        document = payload.get("objective_report")
+        if not isinstance(document, dict):
+            raise HTTPException(status_code=422, detail="本次报告没有可用的客观内容快照")
+        if path is not None:
+            relative = path.resolve().relative_to(_reports_root().resolve()).as_posix()
+            report_id = base64.urlsafe_b64encode(relative.encode()).decode().rstrip("=")
+        else:
+            report_id = payload["report_id"]
+        return tool_report(document, report_id=report_id, kind=kind, symbol=symbol)
+
     @app.post("/api/v1/analyze")
     async def analyze(request: Request):
         body = await request.json()
@@ -762,10 +791,12 @@ def create_app(
                                  "price": {"bars": 0, "start": None, "end": None,
                                            "cache_status": "unknown", "sources": []},
                                  "retryable": False}, status_code=422)
+        objective = body.get("report_format") == "objective_json"
         snapshot = _runtime_snapshot()
         if is_gold_request(symbol):
             try:
-                return JSONResponse(await _run_gold(snapshot, refresh_cache=body.get("refresh_cache") is True))
+                payload = await _run_gold(snapshot, refresh_cache=body.get("refresh_cache") is True, objective=objective)
+                return JSONResponse(_content_response(payload, "gold", "GOLD") if objective else payload)
             except Exception as exc:  # noqa: BLE001, RUF100 — 分析入口服务隔离
                 logger.exception("黄金报告生成失败")
                 raise HTTPException(status_code=500, detail="黄金报告生成失败，请重试") from exc
@@ -790,14 +821,18 @@ def create_app(
         market = symbol_market(symbol)
         name = await asyncio.to_thread(resolve_name, symbol) or symbol
 
+        pipeline = agent_core.pipeline
+        if objective:
+            from analysis.mode import objective_pipeline
+            pipeline = objective_pipeline(pipeline)
         try:
             # 两市场显式刷新都跳过数据缓存，同行专用快照同步刷新。
             if body.get("refresh_cache") is True:
                 results, commentary, ctx = await asyncio.to_thread(
-                    agent_core.pipeline.run, symbol, name, market=market, refresh_cache=True)
+                    pipeline.run, symbol, name, market=market, refresh_cache=True)
             else:
                 results, commentary, ctx = await asyncio.to_thread(
-                    agent_core.pipeline.run, symbol, name, market=market)
+                    pipeline.run, symbol, name, market=market)
             if market in {"a-shares", "hk", "us"}:
                 from report.quality import has_usable_facts
 
@@ -839,6 +874,8 @@ def create_app(
                 payload["commentary_retry_id"] = commentary_store.remember(CommentaryContext(
                     symbol, name, results, commentary, ctx, signal_cfg, output_path=saved_path,
                 ))
+            if objective:
+                return JSONResponse(_json_safe(_content_response(payload, "stock", symbol, saved_path)))
             return JSONResponse(_json_safe(payload))
         except HTTPException:
             raise
@@ -850,7 +887,9 @@ def create_app(
     async def gold(request: Request):
         body = await request.json()
         try:
-            return JSONResponse(await _run_gold(_runtime_snapshot(), refresh_cache=body.get("refresh_cache") is True))
+            objective = body.get("report_format") == "objective_json"
+            payload = await _run_gold(_runtime_snapshot(), refresh_cache=body.get("refresh_cache") is True, objective=objective)
+            return JSONResponse(_content_response(payload, "gold", "GOLD") if objective else payload)
         except Exception as exc:  # noqa: BLE001, RUF100 — 黄金服务边界，提供可重试错误
             logger.exception("黄金报告生成失败")
             raise HTTPException(status_code=500, detail="黄金报告生成失败，请重试") from exc
@@ -1056,12 +1095,24 @@ def create_app(
         if not targets:
             raise HTTPException(status_code=422, detail="；".join(errors))
 
+        objective = body.get("report_format") == "objective_json"
+        pipeline = agent_core.index_pipeline
+        if objective:
+            from analysis.mode import objective_pipeline
+            if len(targets) != 1:
+                raise HTTPException(status_code=422, detail="客观工具报告每次只接受一个指数")
+            pipeline = objective_pipeline(pipeline)
         try:
-            result = await asyncio.to_thread(agent_core.index_pipeline.run, targets, refresh_cache=True) if body.get("refresh_cache") is True else await asyncio.to_thread(agent_core.index_pipeline.run, targets)
+            result = await asyncio.to_thread(pipeline.run, targets, refresh_cache=True) if body.get("refresh_cache") is True else await asyncio.to_thread(pipeline.run, targets)
             for report in result.reports:
                 if report.code in requested:
                     report.requested_instrument = requested[report.code]
-                _save_web_index_report(report)
+                saved_path = _save_web_index_report(report)
+                if objective:
+                    from report.objective import index_content
+                    # 与归档使用同一份内容，响应不包含内部分析对象。
+                    return JSONResponse(_json_safe(_content_response(
+                        {"objective_report": index_content(report).document}, "index", report.code, saved_path)))
             compare = None
             if result.compare is not None:
                 compare = {"headers": result.compare.headers, "valuation_cutoff": getattr(result.compare, "valuation_cutoff", ""),

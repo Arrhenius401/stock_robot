@@ -8,8 +8,6 @@ import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from report.table_notes import number_table_notes
-
 _STATUS = {"ok": "正常", "stale": "旧缓存/过期", "unavailable": "不可用"}
 _STATE_LABELS = {"ok": "有效", "stale": "旧缓存/过期", "unavailable": "不可用", "partial": "部分可用"}
 _RISK_LABELS = {
@@ -61,32 +59,6 @@ def _number(value: Any, *, decimals: int = 2) -> str:
 def _pct(value: Any) -> str:
     number = _finite(value)
     return f"{number:+.2f}%" if number is not None else _MISSING
-
-
-def _table(
-    headers: list[str],
-    rows: list[list[Any]],
-    groups: dict[tuple[str, ...], list[str]] | None = None,
-    *,
-    bold_price: bool = False,
-) -> list[str]:
-    """与个股共用表注编号，所有单元格在渲染前转义。"""
-    labels = list(dict.fromkeys([*headers, *(str(row[0]) for row in rows)]))
-    view = number_table_notes(dict.fromkeys(labels), groups or {})
-    shown = dict(zip(labels, view["metrics"], strict=True))
-    lines = [
-        "| " + " | ".join(_cell(shown[label]) for label in headers) + " |",
-        "| " + " | ".join("---" for _ in headers) + " |",
-    ]
-    for label, *values in rows:
-        cells = [_cell(shown[str(label)]), *(_cell(value) for value in values)]
-        if bold_price and cells[1] != _MISSING:
-            cells[1] = f"**{cells[1]}**"
-        lines.append("| " + " | ".join(cells) + " |")
-    lines.append("")
-    for note in view["notes"]:
-        lines.extend([_cell(note), ""])
-    return lines
 
 
 def _generated_at(value: Any) -> str:
@@ -211,9 +183,7 @@ def _current_change(obs: dict[str, Any], window: str) -> int | float | None:
     return _finite(_mapping(obs.get(window)).get("change"))
 
 
-def _macro_lines(observations: list[dict[str, Any]], by_key: dict[str, dict[str, Any]]) -> list[str]:
-    if not observations:
-        return ["宏观与需求数据缺失。", ""]
+def _macro_summary(by_key: dict[str, dict[str, Any]]) -> str:
     overview = []
     macro_changes = [
         _current_change(by_key.get(key, {}), window)
@@ -232,6 +202,11 @@ def _macro_lines(observations: list[dict[str, Any]], by_key: dict[str, dict[str,
     if all((change := _current_change(reserves, window)) is not None and change > 0 for window in ("main", "marginal")):
         overview.append("中国官方黄金储备在两个窗口均增加。")
 
+    return " ".join(overview)
+
+
+def macro_table(observations: list[dict[str, Any]]) -> tuple[list[str], list[list[Any]], dict]:
+    """黄金两种交付共用的宏观事实表，过期值与当前变化遵循同一口径。"""
     rows = []
     groups: dict[tuple[str, ...], list[str]] = {
         ("较长窗口变化", "较短窗口变化"): ["表中的「日」指各指标自己的观察日。"]
@@ -264,15 +239,10 @@ def _macro_lines(observations: list[dict[str, Any]], by_key: dict[str, dict[str,
             if _current_change(obs, window) is not None else _MISSING
             for window in ("main", "marginal")
         ]
-        rows.append([name, value, *changes])
+        rows.append([name, value, *changes, obs.get("as_of") or "未记录"])
         if isinstance(key, str) and key in sample_notes:
             groups[(name,)] = [sample_notes[key]]
-    if not rows:
-        return ["本期没有可展示的宏观与需求观察值。", ""]
-    return [
-        *([" ".join(overview), ""] if overview else []),
-        *_table(["指标", "最新值", "较长窗口变化", "较短窗口变化"], rows, groups),
-    ]
+    return ["指标", "最新值", "较长窗口变化", "较短窗口变化", "观察日期"], rows, groups
 
 
 def _next_lines(domestic: dict[str, Any], international: dict[str, Any], holdings: dict[str, Any], fast: str) -> list[str]:
@@ -296,70 +266,34 @@ def _next_lines(domestic: dict[str, Any], international: dict[str, Any], holding
     return [*(lines or ["等待新行情和宏观数据更新，再比较各指标的变化。"]), ""]
 
 
-def _coverage_lines(sources: list[dict[str, Any]]) -> list[str]:
-    if not sources:
-        return ["来源记录缺失，无法核实数据覆盖与时效。", ""]
-    rows = []
-    groups = {}
-    for source in sorted(sources, key=lambda item: item.get("status") == "ok" and
-                         _mapping(item.get("collection_record")).get("result_state") != "partial"):
-        record = _mapping(source.get("collection_record"))
-        name = str(source.get("name") or source.get("key") or "来源未命名")
-        status = _coverage_status(source.get("status"), record.get("result_state"))
-        rows.append([name, source.get("source"), source.get("as_of"), status])
-        if source.get("key") == "global_reserves" and source.get("status") == "unavailable":
-            groups[(name,)] = ["全球已披露官方黄金持仓本期缺失，暂无法判断全球官方持仓变化。"]
-    return _table(["数据", "来源", "最近观察日期", "状态"], rows, groups)
-
-
 def render_gold_markdown(payload: dict[str, Any]) -> str:
-    """按行情、证据和后续观察顺序生成黄金简报。"""
-    data = _mapping(payload)
-    markets = _mapping(data.get("markets"))
-    domestic = _mapping(markets.get("domestic"))
-    international = _mapping(markets.get("international"))
-    pairs = [("国内 Au99.99", domestic), ("国际 XAU（CFD）", international)]
-    rules = _mapping(data.get("rules_snapshot"))
-    fast = _cell(rules.get("ma_fast", 20))
-    slow = _cell(rules.get("ma_slow", 60))
-    slope_window = _cell(rules.get("ma_slope_window", 20))
-    observations = _records(data.get("observations"))
-    by_key = {str(obs.get("key")): obs for obs in observations}
-    lines = [
-        "# 黄金市场观察简报", "", f"生成时间 {_generated_at(data.get('generated_at'))}", "",
-        "## 一、行情与本期摘要", "",
-    ]
+    """共用客观内容；黄金简报另外保留既有规则摘要与后续观察。"""
+    from gold.objective import gold_content
 
-    quotes = []
-    for label, market in pairs:
-        price = _number(market.get("latest_close"))
-        quote = f"{price} {market.get('unit') or '单位未提供'}" if price != _MISSING else price
-        status = _coverage_status(market.get("status"), market.get("result_state"))
-        as_of = market.get("as_of") or _MISSING
-        date = as_of if status == "正常" else f"{as_of}（{status}）"
-        quotes.append([label, quote, _pct(market.get("daily_change_pct")), date])
-    lines += _table(
-        ["市场", "收盘价", "当日涨跌", "行情日期"], quotes,
-        {
-            ("行情日期",): ["两地按各自收盘时点记录，即使行情日期相同，报价时点也可能不同。"],
-            ("国际 XAU（CFD）",): ["国际 XAU 为 CFD 参考行情，不是官方基准或同步可成交报价。"],
-        },
-        bold_price=True,
-    )
-    lines += [_market_summary(pairs, fast), "", "## 二、区间表现与技术依据", ""]
-    windows = ("5", "20", "60")
-    headers = tuple(f"近 {window} 日" for window in windows)
-    lines += _table(
-        ["市场", *headers],
-        [[label, *[_pct(_market_return(market, window)) for window in windows]] for label, market in pairs],
-        {headers: ["区间涨跌幅按各市场自己的观察日计算。"]},
-    )
-    lines += _technical_lines(pairs, fast, slow, slope_window)
-    lines += ["## 三、宏观与需求", "", *_macro_lines(observations, by_key)]
-    lines += ["## 四、下一期看什么", "", *_next_lines(domestic, international, by_key.get("holdings", {}), fast)]
-    lines += ["## 五、数据覆盖与口径", "", *_coverage_lines(_records(data.get("sources")))]
-    lines += [
-        "技术指标用于描述历史价格与波动，择时效果尚未验证。",
-        f"规则版本 {_cell(data.get('rules_version'), '未提供')}。", "",
-    ]
-    return "\n".join(lines)
+    def rule_text(value: str) -> str:
+        # 旧摘要函数含展示转义；内容模型保存原文，统一出口负责转义。
+        return html.unescape(value).replace("**", "")
+
+    content = gold_content(payload)
+    content.document["title"] = "黄金市场观察简报"
+    sections = content.document["sections"]
+    markets = _mapping(payload.get("markets"))
+    domestic, international = _mapping(markets.get("domestic")), _mapping(markets.get("international"))
+    pairs = [("国内 Au99.99", domestic), ("国际 XAU（CFD）", international)]
+    rules = _mapping(payload.get("rules_snapshot"))
+    fast, slow, slope = (str(rules.get(key, default)) for key, default in (("ma_fast", 20), ("ma_slow", 60), ("ma_slope_window", 20)))
+    sections[1]["title"] = "一、行情与本期摘要"
+    sections[1]["blocks"].append({"type": "text", "text": rule_text(_market_summary(pairs, fast))})
+    sections[2]["title"] = "二、区间表现与技术依据"
+    sections[2]["blocks"].append({"type": "text", "text": rule_text("\n".join(_technical_lines(pairs, fast, slow, slope)))})
+    sections[3]["title"] = "三、宏观与需求"
+    observations = _records(payload.get("observations"))
+    by_key = {str(obs.get("key")): obs for obs in observations}
+    # 宏观摘要来自原规则，事实表只由 macro_table 组装一次。
+    macro = _macro_summary(by_key)
+    if macro:
+        sections[3]["blocks"].insert(0, {"type": "text", "text": rule_text(macro)})
+    sections[4]["title"] = "五、数据覆盖与口径"
+    sections.insert(4, {"level": 2, "title": "四、下一期看什么", "blocks": [
+        {"type": "text", "text": rule_text("\n".join(_next_lines(domestic, international, by_key.get("holdings", {}), fast)))}]})
+    return content.markdown()

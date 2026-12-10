@@ -171,7 +171,9 @@ def test_objective_news_markdown_retains_real_date_and_all_sources():
             {"media": "原始媒体", "url": "https://example.com/news"},
             {"media": "公告来源", "url": "https://example.com/notice"}]}]})
     text = build_report(ctx.symbol, ctx.name, stock_results() + [news], {}, ctx)
-    assert "2026&#45;10&#45;30" in text and "原始媒体" in text and "公告来源" in text
+    import html
+
+    assert "2026-10-30" in html.unescape(text) and "原始媒体" in text and "公告来源" in text
     assert "https://example.com/news" in text and "https://example.com/notice" in text
     assert "舆情原风险分" not in text and "标注状态" not in text
 

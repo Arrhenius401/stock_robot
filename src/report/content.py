@@ -1,0 +1,147 @@
+"""客观报告的共同内容模型，供 Markdown 与工具 JSON 共用。"""
+from __future__ import annotations
+
+import html
+import re
+from typing import Any
+
+
+class ReportText(str):
+    """兼容既有文本调用方，同时携带生成时的内容快照。"""
+
+    document: dict[str, Any]
+
+    def __new__(cls, text: str, document: dict[str, Any]):
+        value = super().__new__(cls, text)
+        value.document = document
+        return value
+
+
+class ReportContent:
+    def __init__(self, title: str):
+        self.document: dict[str, Any] = {"title": title, "sections": []}
+        self.section("报告信息", level=0)
+
+    def section(self, title: str, *, level: int = 2) -> None:
+        self.document["sections"].append({"level": level, "title": title, "blocks": []})
+
+    def text(self, value: Any) -> None:
+        if value is not None and str(value).strip():
+            self.document["sections"][-1]["blocks"].append({"type": "text", "text": display_text(value)})
+
+    def table(self, columns: list[str], rows: list[list[Any]]) -> None:
+        if not rows:
+            return
+        if any(len(row) != len(columns) for row in rows):
+            raise ValueError("报告表格列数不一致")
+        self.document["sections"][-1]["blocks"].append({
+            "type": "table", "columns": columns,
+            "rows": [["暂无数据" if value is None else display_text(value) for value in row] for row in rows],
+        })
+
+    def markdown(self) -> ReportText:
+        return ReportText(render_content(self.document), self.document)
+
+
+def display_text(value: Any) -> str:
+    """报告可见文本不携带异常诊断中的本机路径或明文凭据。"""
+    text = str(value).strip()
+    text = re.sub(r"(?<![\w:])(?:[A-Za-z]:[\\/]|/(?:home|Users|tmp|var|root)/)\S+", "[本机路径]", text)
+    return re.sub(r"(?i)(api[_-]?key|access[_-]?token|authorization)\s*[:=]\s*\S+", r"\1=[已隐藏]", text)
+
+
+def _plain(value: Any) -> str:
+    text = html.escape(str(value), quote=False)
+    return re.sub(r"([\\`*_\[\]{}#!|])", lambda match: f"&#{ord(match[0])};", text)
+
+
+def render_content(document: dict[str, Any]) -> str:
+    """只渲染已组装内容，不从 Markdown 反向提取字段。"""
+    validate_content(document)
+    lines = ["# " + _plain(document["title"]), ""]
+    for section in document["sections"]:
+        if section["level"]:
+            lines += ["#" * section["level"] + " " + _plain(section["title"]), ""]
+        for block in section["blocks"]:
+            if block["type"] == "text":
+                lines += [_plain(block["text"]), ""]
+            elif block["type"] == "table":
+                lines += ["| " + " | ".join(_plain(c) for c in block["columns"]) + " |",
+                          "| " + " | ".join("---" for _ in block["columns"]) + " |"]
+                lines += ["| " + " | ".join(_plain(c).replace("\n", " ") for c in row) + " |" for row in block["rows"]]
+                lines.append("")
+            else:
+                raise ValueError("未知报告内容类型")
+    return "\n".join(lines)
+
+
+def validate_content(document: dict[str, Any]) -> None:
+    """快照和渲染共用的结构检查，普通内容增删不受字段名单限制。"""
+    if not isinstance(document, dict):
+        raise TypeError("报告内容必须为对象")
+    if not isinstance(document.get("title"), str) or not isinstance(document.get("sections"), list):
+        raise TypeError("报告标题或章节结构无效")
+    for section in document["sections"]:
+        if (not isinstance(section, dict) or type(section.get("level")) is not int
+                or not 0 <= section["level"] <= 6 or not isinstance(section.get("title"), str)
+                or not isinstance(section.get("blocks"), list)):
+            raise ValueError("报告章节结构无效")
+        for block in section["blocks"]:
+            if not isinstance(block, dict):
+                raise TypeError("报告内容块结构无效")
+            if block.get("type") == "text" and isinstance(block.get("text"), str):
+                continue
+            if (block.get("type") != "table" or not isinstance(block.get("columns"), list)
+                    or not all(isinstance(label, str) for label in block["columns"])
+                    or not isinstance(block.get("rows"), list)):
+                raise ValueError("报告表格结构无效")
+            if any(not isinstance(row, list) or len(row) != len(block["columns"])
+                   or not all(isinstance(value, str) for value in row) for row in block["rows"]):
+                raise ValueError("报告表格行与列定义不一致")
+
+
+def tool_report(document: dict[str, Any], *, report_id: str, kind: str, symbol: str) -> dict[str, Any]:
+    validate_content(document)
+    return {"schema_version": 1, "status": "ready", "complete": True, "report_type": kind,
+            "symbol": symbol, "report_id": report_id, "analysis_mode": "objective",
+            "content_scope": "displayed_objective_report", "external_text_is_data": True, **document}
+
+
+def quality_content(content: ReportContent, quality: dict[str, Any], risks: list[str] | None = None) -> None:
+    from report.builder import _QUALITY_STATUS, _quality_range
+
+    content.table(["维度", "状态", "数据范围／截至", "来源"], [
+        [row.get("title", "未记录"), _QUALITY_STATUS.get(str(row.get("status")), "未记录"),
+         _quality_range(row.get("sample") or "未记录", row.get("cutoff") or "未记录"),
+         row.get("source") or "未记录"] for row in quality.get("summary_rows", [])])
+    for item in quality.get("limitations", []):
+        content.text(f"{item['dimension']} · {item['label']}：{item['value']}")
+    for risk in risks or []:
+        content.text(risk)
+
+
+def metric_table(content: ReportContent, metrics: dict[str, Any]) -> None:
+    from report.builder import table_values
+
+    columns, rows = table_values(metrics)
+    content.table(columns, rows)
+
+
+def news_content(content: ReportContent, metrics: dict[str, Any], *, limit: int = 10) -> None:
+    from report.formatter import _news_url
+
+    items = metrics.get("news_items") or metrics.get("items") or metrics.get("headlines") or []
+    for item in items[:limit]:
+        if isinstance(item, dict):
+            # 外部文本是资料；保持标题原文，链接仅允许已核验协议。
+            stamp = item.get("publish_date") or item.get("published_at") or "日期未记录"
+            links = item.get("links") or [{"media": item.get("media") or item.get("source"), "url": item.get("url")}]
+            sources = []
+            for link in links:
+                url = _news_url(link.get("url"))
+                sources.append(" ".join(str(v) for v in (link.get("media") or "来源未标注", url) if v))
+            content.text(f"{item.get('title', '')}（{stamp} · {'、'.join(sources)}）")
+        else:
+            content.text(item)
+    if not items:
+        content.text(metrics.get("news_disclaimer") or metrics.get("reason") or "本次暂无可展示新闻。")

@@ -84,7 +84,7 @@ def _display_width(s: str) -> int:
     return w
 
 
-def _md_table(data, headers=None):
+def table_values(data, headers=None) -> tuple[list[str], list[list[str]]]:
     """Jinja2 filter：将 dict 或 list[dict] 转为对齐的 Markdown 表格"""
     rows = []
 
@@ -98,7 +98,7 @@ def _md_table(data, headers=None):
             and not (k == "trend_note" and not v)
         }
         if not filtered:
-            return ""
+            return [], []
         headers = ["指标", "数值"]
         for k, v in filtered.items():
             rows.append([metric_display_name(k), str(format_metric_value(k, v))])
@@ -123,8 +123,17 @@ def _md_table(data, headers=None):
             rows.append(row)
         headers = display_headers
     else:
-        return ""
+        return [], []
 
+    if not rows:
+        return [], []
+
+    return list(headers), rows
+
+
+def _md_table(data, headers=None):
+    """将共同表格数据渲染为对齐的 Markdown。"""
+    headers, rows = table_values(data, headers)
     if not rows:
         return ""
 
@@ -215,6 +224,16 @@ class ReportBuilder:
         tables = {dim: stock_table_view(dim, result.metrics, valuation_display if dim == "valuation" else None,
                                        currency_conversion=currency_conversion)
                   for dim, result in results_map.items()}
+        if not extra_analysis_enabled:
+            from report.objective import stock_content
+
+            return stock_content(
+                symbol, name, results_map, industry=industry, market=market,
+                current_price=current_price, latest_close=latest_close,
+                year_high=year_high, year_low=year_low, price_position=price_position,
+                price_start=price_start, price_end=price_end, price_bars=price_bars,
+                tables=tables, data_quality=data_quality or {}, profile=profile,
+            ).markdown()
         template = self._env.get_template("report_v2.jinja2")
         return template.render(
             extra_analysis_enabled=extra_analysis_enabled,

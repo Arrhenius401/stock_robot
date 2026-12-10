@@ -629,6 +629,7 @@ class IndexAnalysisContext(BaseModel):
 
 class IndexReport(BaseModel):
     """指数分析报告"""
+    objective_report: dict[str, Any] | None = None
     code: str
     analysis_mode: Literal["objective", "extra"] = "extra"
     name: str
