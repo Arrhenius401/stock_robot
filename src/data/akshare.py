@@ -552,7 +552,16 @@ class AkShareAdapter(DataSource):
 
             diagnostic = DataCollectionRecord(source="新浪/东方财富美股行情", cache_status="live")
             self._collection_diagnostics.record = diagnostic
-            rows = us_history(symbol, diagnostics=diagnostic.sources)
+            start = kwargs.get("start_date")
+            end = kwargs.get("end_date")
+            minimum_end = kwargs.get("minimum_end_date")
+            rows = us_history(
+                symbol, start=_parse_date(start) if start is not None else None,
+                end=_parse_date(end) if end is not None else None,
+                minimum_points=int(kwargs.get("minimum_points", 60)),
+                minimum_end_date=_parse_date(minimum_end) if minimum_end is not None else None,
+                diagnostics=diagnostic.sources,
+            )
             failures = [f"{item['source']}：{item['error']}" for item in diagnostic.sources
                         if item["status"] == "failed"]
             if failures:
@@ -642,15 +651,22 @@ class AkShareAdapter(DataSource):
 
             with capture_cache_observations() as observations:
                 rows = us_financials(symbol, refresh_cache=bool(kwargs.get("refresh_cache", False)))
-            if observations:
-                collected_at = datetime.fromtimestamp(min(item["collected_at"] for item in observations), UTC)
-                for item in observations:
-                    item["collected_at"] = datetime.fromtimestamp(item["collected_at"], UTC).isoformat()
-                self._collection_diagnostics.record = DataCollectionRecord(
-                    source="东方财富美股F10", collected_at=collected_at,
-                    cache_status="cache" if any(item["cache_status"] == "cache" for item in observations) else "live",
-                    sources=observations,
-                )
+            successful = [item for item in observations if "collected_at" in item]
+            collected_at = (
+                datetime.fromtimestamp(min(item["collected_at"] for item in successful), UTC)
+                if successful else None
+            )
+            for item in successful:
+                item["collected_at"] = datetime.fromtimestamp(item["collected_at"], UTC).isoformat()
+            partial = rows[-1].financial_selection_status == "partial"
+            self._collection_diagnostics.record = make_record(
+                "东方财富美股F10", "partial" if partial else "complete",
+                collected_at=collected_at,
+                cache_status="cache" if any(item["cache_status"] == "cache" for item in successful) else "live",
+                error_kind="incomplete" if partial else "",
+                error_message=rows[-1].financial_selection_note if partial else "",
+            )
+            self._collection_diagnostics.record.sources = observations
             return rows
         from data.a_financial_policy import (
             DEPENDENCIES,
@@ -1464,12 +1480,18 @@ class AkShareAdapter(DataSource):
             comparison_failed = True
             notes.append("东财估值对比采集失败，PE(TTM)/PB/PS(TTM) 补位不可用")
 
+        snapshot_source = "东方财富港股估值快照"
+        comparison_source = "东方财富港股估值对比"
+        pe_source = snapshot_source if pe is not None else ""
+        pb_source = snapshot_source if pb is not None else ""
         filled: list[str] = []
         if pe is None and comparison.get("pe") is not None:
             pe, pe_as_of = comparison["pe"], comparison_date
+            pe_source = comparison_source
             filled.append("PE(TTM)")
         if pb is None and comparison.get("pb") is not None:
             pb, pb_as_of = comparison["pb"], comparison_date
+            pb_source = comparison_source
             filled.append("PB")
         if filled:
             notes.append(f"东财估值对比补位：{'、'.join(filled)}（截至 {comparison_date}）")
@@ -1496,40 +1518,26 @@ class AkShareAdapter(DataSource):
                     notes.append(f"{metric}历史：百度近一年曲线采集失败")
                     history_failed = True
         pe_curve, pb_curve = curves.get("市盈率(TTM)", {}), curves.get("市净率", {})
-        common = pe_curve.keys() & pb_curve.keys()
-        if common:
-            period = max(common)
-        elif pe_curve or pb_curve:
-            period = max(pe_curve.keys() | pb_curve.keys())
-            if pe_curve and pb_curve and pe is None and pb is None:
-                diagnostic = self.get_collection_error()
-                if diagnostic is not None:
-                    self._collection_diagnostics.record = diagnostic.model_copy(update={
-                        "error_message": diagnostic.error_message + "；百度 PE/PB 无共同日期，仅保留日期较新指标",
-                    })
-        elif pe_as_of is not None or pb_as_of is not None:
-            period = max(value for value in (pe_as_of, pb_as_of) if value is not None)
-        elif ps_date is not None:
-            period = ps_date
-        else:
+        curve_source = "百度港股估值曲线末值（非实时快照）"
+        fallback_fields = []
+        if pe is None and pe_curve:
+            pe_as_of = max(pe_curve)
+            pe, pe_source = pe_curve[pe_as_of], curve_source
+            fallback_fields.append(f"PE(TTM) 截至 {pe_as_of}")
+        if pb is None and pb_curve:
+            pb_as_of = max(pb_curve)
+            pb, pb_source = pb_curve[pb_as_of], curve_source
+            fallback_fields.append(f"PB 截至 {pb_as_of}")
+        if fallback_fields:
+            notes.append("东财估值缺项，使用百度曲线末值：" + "、".join(fallback_fields))
+
+        snapshot_dates = [value for value in (pe_as_of, pb_as_of) if value is not None]
+        item_date = max(snapshot_dates) if snapshot_dates else ps_date
+        if item_date is None:
             return []
 
-        curve_fallback = pe is None and pb is None and bool(pe_curve or pb_curve)
-        if curve_fallback:
-            item_date = period
-        else:
-            # item.date 只代表 PE/PB 快照时点；PS 日期单独展示，不能冒充 PE/PB 日期。
-            snapshot_dates = [value for value in (pe_as_of, pb_as_of)
-                              if value is not None]
-            if snapshot_dates:
-                item_date = max(snapshot_dates)
-            elif ps_date is not None:
-                item_date = ps_date
-            else:
-                item_date = period
-
         item = ValuationData(symbol=symbol, date=item_date, pe_ttm=pe, pb=pb,
-                             pe_as_of=pe_as_of, pb_as_of=pb_as_of,
+                             pe_as_of=pe_as_of, pb_as_of=pb_as_of, pe_source=pe_source, pb_source=pb_source,
                              market_cap=market_cap, market_cap_as_of=quote_date if market_cap else None,
                              total_shares=total_shares, total_shares_as_of=quote_date if total_shares else None,
                              total_shares_source="东方财富港股快照" if total_shares else "")
@@ -1554,23 +1562,14 @@ class AkShareAdapter(DataSource):
             else:
                 unit = item.market_cap_currency if field == "market_cap" else "股"
                 notes.append(f"{label}：{value:,.2f} {unit}；{getattr(item, field + '_source')}；截至 {getattr(item, field + '_as_of')}")
-        if curve_fallback:
-            # 两个东财入口都未取得 PE/PB 时，才允许百度曲线末值兜底。
-            item.pe_ttm = pe_curve.get(period)
-            item.pb = pb_curve.get(period)
-            item.pe_as_of = period if item.pe_ttm is not None else None
-            item.pb_as_of = period if item.pb is not None else None
-            item._data_source = "百度港股估值曲线末值（非实时快照）"
-            notes.append(f"东财 PE/PB 均未取得，使用百度曲线末值（截至 {period}）")
+        if fallback_fields:
+            item._data_source = "+".join(dict.fromkeys(filter(None, (pe_source, pb_source))))
         elif primary_failed and not comparison_failed:
-            item._data_source = (
-                "仅 PS" if pe is None and pb is None and ps is not None
-                else "东方财富港股估值对比"
-            )
+            item._data_source = "仅 PS" if pe is None and pb is None and ps is not None else comparison_source
         elif filled:
             item._data_source = "东方财富港股估值快照+估值对比"
         else:
-            item._data_source = "东方财富港股估值快照"
+            item._data_source = snapshot_source
         item.ps_ttm, item.ps_as_of = ps, ps_date
         item.ps_source = "东方财富港股估值对比" if ps is not None else ""
         from data.dividend_yield import hk_dividend_yield
@@ -1584,7 +1583,7 @@ class AkShareAdapter(DataSource):
             notes.append(f"股息率：{dividend.reason}")
         item.pe_history, item.pb_history = pe_curve, pb_curve
         item.history_source = "百度港股估值（近一年）" if curves else ""
-        if pe is not None and pb is not None and len(curves) == 2:
+        if not fallback_fields and pe is not None and pb is not None and len(curves) == 2:
             trading_days: set[date] = set()
             try:
                 start = today - timedelta(days=1827)
@@ -1624,7 +1623,7 @@ class AkShareAdapter(DataSource):
                 item.extended_pb_history = {}
         item.valuation_notes = notes
         item.cache_degraded = (
-            primary_failed or comparison_failed or history_failed or curve_fallback
+            primary_failed or comparison_failed or history_failed or bool(fallback_fields)
         )
         if primary_failed:
             item.failed_components.append("snapshot")

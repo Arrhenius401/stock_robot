@@ -527,6 +527,78 @@ def test_migrated_capability_is_rejected_by_legacy_branch(tmp_path, monkeypatch)
     assert source.calls == []
 
 
+def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mocker):
+    from data.akshare import AkShareAdapter
+    from tests.data.test_us_stock import _price_frame
+
+    primary = mocker.patch("akshare.stock_us_daily", return_value=_price_frame(date(2026, 8, 3), 70))
+    backup = mocker.patch("akshare.stock_us_hist")
+    registry = Registry()
+    registry.register_data_source(AkShareAdapter())
+    pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
+
+    original = pipeline.collect("MSFT", "微软", market="us", data_types=["price"])
+    backup.assert_not_called()
+    primary.return_value = _price_frame(date(2026, 8, 1), 70)
+    backup.side_effect = [
+        _price_frame(date(2026, 8, 2), 70),
+        _price_frame(date(2026, 8, 4), 70),
+    ]
+    refreshed = pipeline.collect("MSFT", "微软", market="us", data_types=["price"], refresh_cache=True)
+    assert original.price_data and refreshed.price_data
+    assert len(refreshed.price_data) == 70
+    assert refreshed.price_data[-1].trade_date > original.price_data[-1].trade_date
+    assert refreshed.collection_records["price"].result_state == "complete"
+    assert "东方财富" in refreshed.collection_records["price"].source
+    assert refreshed.collection_records["price"].sources[0]["status"] == "failed"
+
+    backup.side_effect = None
+    backup.return_value = _price_frame(date(2026, 8, 1), 70)
+    mocker.patch("core.pipeline.time.sleep")
+    degraded = pipeline.collect("MSFT", "微软", market="us", data_types=["price"], refresh_cache=True)
+    assert not degraded.price_data
+    assert degraded.collection_records["price"].result_state == "failed"
+
+
+def test_us_financial_refresh_preserves_complete_cache(tmp_path, mocker):
+    from data.akshare import AkShareAdapter
+    from tests.data.test_us_stock import _statement_frames
+
+    frames = _statement_frames()
+    frames["资产负债表"]["2026-09-25"] = frames["资产负债表"]["2026-06-26"].copy()
+    for statement in frames.values():
+        for row in statement.values():
+            row["_meta"] = {"currency": "USD"}
+
+    def fetch(_symbol, name):
+        if name == "现金流量表" and fail_cash:
+            raise TimeoutError("模拟超时")
+        return frames[name]
+
+    fail_cash = False
+    mocker.patch("data.us_stock._load_statement", side_effect=fetch)
+    registry = Registry()
+    registry.register_data_source(AkShareAdapter())
+    pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
+    args = ("MSFT", "微软")
+    initial = pipeline.collect(*args, market="us", data_types=["financial"])
+    assert initial.collection_records["financial"].result_state == "complete"
+
+    fail_cash = True
+    partial = pipeline.collect(*args, market="us", data_types=["financial"], refresh_cache=True)
+    assert partial.financial_data and partial.financial_data[-1].operating_cash_flow is None
+    assert partial.financial_data[-1].revenue == 140
+    record = partial.collection_records["financial"]
+    assert record.result_state == "partial"
+    assert "现金流量表请求超时" in record.error_message
+    assert any(item["report"] == "现金流量表" and item.get("status") == "failed" for item in record.sources)
+    reference = partial.reference_data["financial"]
+    assert reference.financial_data[-1].operating_cash_flow == 24
+    cached = pipeline.collect(*args, market="us", data_types=["financial"])
+    assert cached.financial_data and cached.financial_data[-1].operating_cash_flow == 24
+    assert cached.collection_records["financial"].cache_status == "cache"
+
+
 def test_us_statement_cache_preserves_origin_through_collection(tmp_path, mocker):
     from data.akshare import AkShareAdapter
     from tests.data.test_us_stock import _statement_frames

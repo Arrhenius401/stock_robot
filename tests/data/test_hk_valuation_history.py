@@ -192,6 +192,28 @@ def test_curve_fallback_uses_curve_date_and_marks_degraded(mocker):
     assert any("曲线末值" in note for note in row.valuation_notes)
 
 
+@pytest.mark.parametrize(("snapshot_pe", "snapshot_pb"), [(-12, None), (None, 1.4), (None, None)])
+def test_hk_valuation_fills_only_missing_fields_and_preserves_each_date(mocker, snapshot_pe, snapshot_pb):
+    mocker.patch("data.akshare.stock_snapshot", return_value={
+        "f57": "09888", "f86": 1792742888, "f164": snapshot_pe, "f167": snapshot_pb,
+    })
+    mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={
+        "REPORT_DATE": "2026-10-23", "PE_TTM": None, "PB_MQR": None, "PS_TTM": 1.44,
+    })
+    mocker.patch("data.akshare.baidu_metric", side_effect=lambda _code, metric: (
+        {date(2026, 10, 20): 15.4} if metric == "市盈率(TTM)" else {date(2026, 10, 21): 1.6}))
+    mocker.patch("data.hk_eastmoney.capital_fallback", return_value={})
+    mocker.patch("data.dividend_yield.hk_dividend_yield")
+    row = AkShareAdapter().fetch("09888.HK", market="hk", data_type="valuation")[0]
+    assert row.pe_ttm == (15.4 if snapshot_pe is None else snapshot_pe)
+    assert row.pb == (1.6 if snapshot_pb is None else snapshot_pb)
+    assert row.pe_as_of == date(2026, 10, 20 if snapshot_pe is None else 23)
+    assert row.pb_as_of == date(2026, 10, 21 if snapshot_pb is None else 23)
+    assert ("曲线末值" in row.pe_source) == (snapshot_pe is None)
+    assert ("曲线末值" in row.pb_source) == (snapshot_pb is None)
+    assert row.cache_degraded
+
+
 def test_ps_only_path_keeps_ps_date_and_source(mocker):
     mocker.patch("data.akshare.stock_snapshot", side_effect=TimeoutError)
     mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={

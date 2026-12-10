@@ -188,7 +188,7 @@ class PricePolicy(_Policy):
         if not previous_rows:
             return 60, None
         today = now.astimezone(HK_TZ).date()
-        start = today - timedelta(days=365 if self.market == "hk" else 250)
+        start = today - timedelta(days=365 if self.market in {"hk", "us"} else 250)
         periods = [row.trade_date for row in previous_rows if start <= row.trade_date <= today]
         if not periods:
             return 60, None
