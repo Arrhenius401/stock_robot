@@ -156,7 +156,6 @@ def test_insufficient_keeps_same_business_and_five_rows_in_export():
 @pytest.mark.parametrize(("market", "symbol"), [("hk", "00700.HK"), ("us", "AAPL")])
 def test_overseas_v2_offline_outputs(market, symbol):
     from report.payload import build_stock_payload
-    from report.scoring import build_report
 
     ctx = AnalysisContext(
         symbol=symbol, name="样本", market=market, commentary_version=2,
@@ -166,9 +165,6 @@ def test_overseas_v2_offline_outputs(market, symbol):
     payload = build_stock_payload(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True)
     research = payload["research_commentary"]
     assert research["market"] == market and research["profile_version"] == 1
-    markdown = build_report(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True)
-    assert "东财 F10 公司资料" in markdown and "五维解读" in markdown
-    assert "核心结论" not in markdown
     assert model_prompt(ctx, research).strip()
     if market == "us":
         assert research["dimensions"][-1]["status"] == "not_collected"

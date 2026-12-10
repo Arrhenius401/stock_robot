@@ -26,6 +26,21 @@ function inline(s) {
   ).join("");
 }
 
+export function splitTableNotes(value) {
+  const digits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+  const label = String(value ?? "");
+  const match = label.match(/(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+[ˋ⸴、])+[⁰¹²³⁴⁵⁶⁷⁸⁹]+$/);
+  if (!match) return null;
+  const notes = match[0].replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹ˋ⸴、]/g, char =>
+    digits.includes(char) ? String(digits.indexOf(char)) : "、");
+  return [label.slice(0, match.index), notes];
+}
+
+function inlineTableCell(value) {
+  const suffix = splitTableNotes(value);
+  return suffix ? inline(suffix[0]) + `<sup>${suffix[1]}</sup>` : inline(value);
+}
+
 function isUnorderedList(line) {
   return /^\s*[-*]\s+/.test(line);
 }
@@ -79,9 +94,9 @@ export function renderMarkdown(text) {
         rows.push(row[1].split("|").map((cell) => cell.trim()));
         i += 1;
       }
-      const head = `<tr>${headers.map((header) => `<th>${inline(header)}</th>`).join("")}</tr>`;
+      const head = `<tr>${headers.map((header) => `<th>${inlineTableCell(header)}</th>`).join("")}</tr>`;
       const body = rows
-        .map((row) => `<tr>${row.map((cell) => `<td>${inline(cell)}</td>`).join("")}</tr>`)
+        .map((row) => `<tr>${row.map((cell, index) => `<td>${index === 0 ? inlineTableCell(cell) : inline(cell)}</td>`).join("")}</tr>`)
         .join("");
       out.push(`<table><thead>${head}</thead><tbody>${body}</tbody></table>`);
       continue;
@@ -114,7 +129,9 @@ export function renderMarkdown(text) {
         quote.push(lines[i].replace(/^\s*&gt;\s?/, ""));
         i += 1;
       }
-      out.push(`<blockquote>${quote.map((item) => inline(item)).join("<br>")}</blockquote>`);
+      const className = quote[0].startsWith("生成依据：") ? ' class="report-signal-basis"'
+        : /^\*\*数据限制\*\*(?:　|\s*$)/.test(quote[0]) ? ' class="report-quality-note"' : "";
+      out.push(`<blockquote${className}>${quote.map((item) => inline(item)).join("<br>")}</blockquote>`);
       continue;
     }
 

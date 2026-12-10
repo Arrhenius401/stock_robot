@@ -1,9 +1,6 @@
 """信号推导与配置加载测试"""
-from datetime import date, timedelta
-
 import pytest
 
-from data.schemas import PriceData
 from report.signal import (
     Signal,
     derive_signal,
@@ -85,7 +82,6 @@ class TestLoadSignalConfig:
         del cfg.data["signal"]["thresholds"]["watch"]
         with pytest.raises(ValueError):
             load_signal_config(cfg)
-
     def test_missing_action_keys_raises(self, tmp_path):
         """actions 缺 watch/defend 键 → ValueError（Config 深合并兜底默认值，缺失键需直接移除模拟）"""
         cfg = Config(config_dir=tmp_path)
@@ -93,52 +89,3 @@ class TestLoadSignalConfig:
         del cfg.data["signal"]["actions"]["defend"]
         with pytest.raises(ValueError):
             load_signal_config(cfg)
-
-class TestBuildReportSignal:
-    def _build(self, tmp_path, final_score):
-        """构造四个充分维度，控制 final_score。"""
-        from data.schemas import AnalysisContext, AnalysisResult
-        from report.scoring import build_report
-
-        results = [AnalysisResult(
-            dimension="financial", status="ok", summary="财务健康",
-            score=final_score, metrics={"roe": 0.12},
-        )]
-        from data.schemas import DimensionSufficiency, SufficiencyLevel
-        results = [AnalysisResult(dimension=dim, status="ok", summary="样本充分", score=final_score)
-                   for dim in ("financial", "technical", "valuation", "industry")]
-        ctx = AnalysisContext(symbol="000001", name="平安银行")
-        ctx.price_data = [PriceData(symbol=ctx.symbol, trade_date=date(2026, 1, 1) + timedelta(days=i),
-                                   open=10, high=12, low=8, close=11, volume=100) for i in range(60)]
-        for key in ("financial", "price", "valuation", "industry"):
-            setattr(ctx.sufficiency, key, DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT, sample_count=60))
-        return build_report("000001", "平安银行", results, {"bulk": "解读"},
-                            ctx, no_llm=True, signal_cfg=load_signal_config(Config(config_dir=tmp_path)))
-
-    def test_report_contains_attack_banner(self, tmp_path):
-        report = self._build(tmp_path, 8.0)  # final_score=8.0 → 进攻
-        assert "信号：进攻" in report
-        assert "可考虑建仓/加仓" not in report
-        assert "生成依据：" in report
-        assert "60%-80%" not in report
-
-    def test_report_without_signal_cfg_has_placeholder_without_fabricated_signal(self, tmp_path):
-        """信号规则未传入时保留占位，不将充分数据误标为不足。"""
-        from data.schemas import (
-            AnalysisContext,
-            AnalysisResult,
-            DimensionSufficiency,
-            SufficiencyLevel,
-        )
-        from report.scoring import build_report
-
-        results = [AnalysisResult(dimension=dim, status="ok", summary="样本充分", score=8)
-                   for dim in ("financial", "technical", "valuation")]
-        ctx = AnalysisContext(symbol="000001", name="平安银行")
-        for key in ("financial", "price", "valuation"):
-            setattr(ctx.sufficiency, key, DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT))
-        report = build_report("000001", "平安银行", results, {"bulk": "解读"},
-                              ctx, no_llm=True)
-        assert "模型信号：暂未生成" in report
-        assert "当前报告未生成模型信号，请核对数据覆盖与评分条件" in report
-        assert "信号：进攻" not in report

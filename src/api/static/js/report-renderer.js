@@ -1,5 +1,5 @@
 // 结构化股票报告共享渲染器：不读取业务状态，也不发起网络请求。
-import { renderMarkdown } from "./markdown.js";
+import { renderMarkdown, splitTableNotes } from "./markdown.js";
 import { el, kv, priceBar, statusBadge } from "./components.js";
 
 export const STOCK_NEWS_DISPLAY_LIMIT = 10;
@@ -579,7 +579,9 @@ function comparisonTable(headers, rows, className, captionText) {
   table.appendChild(el("caption", "peer-sr-only", captionText));
   const head = el("thead"), header = el("tr");
   for (const label of headers) {
-    const cell = el("th", "", label);
+    const suffix = splitTableNotes(label);
+    const cell = el("th", "", suffix ? suffix[0] : label);
+    if (suffix) cell.appendChild(el("sup", "", suffix[1]));
     cell.setAttribute("scope", "col");
     header.appendChild(cell);
   }
@@ -589,7 +591,9 @@ function comparisonTable(headers, rows, className, captionText) {
   for (const cells of rows) {
     const row = el("tr");
     cells.forEach((value, index) => {
-      const cell = el("td", "", value);
+      const suffix = index === 0 ? splitTableNotes(value) : null;
+      const cell = el("td", "", suffix ? suffix[0] : value);
+      if (suffix) cell.appendChild(el("sup", "", suffix[1]));
       cell.setAttribute("data-label", headers[index]);
       row.appendChild(cell);
     });
@@ -686,16 +690,17 @@ function industryComparisonSection(dimension, titleText, sectionIdPrefix, newSco
   for (const note of [...(Array.isArray(comparison.errors) ? comparison.errors : []), ...(Array.isArray(comparison.notes) ? comparison.notes : [])]) {
     addNote(note);
   }
-  card.appendChild(el("h3", "peer-subtitle", "估值对比"));
+  card.appendChild(el("h4", "peer-subtitle", "(1) 估值对比"));
   const valuation = record(comparison.valuation);
   card.appendChild(comparisonBlock(valuation, false));
   const special = record(comparison.financial_special);
-  if (Array.isArray(special.metrics) && special.metrics.length) {
-    card.appendChild(el("h3", "peer-subtitle", "银行专项指标"));
+  const hasSpecial = Array.isArray(special.metrics) && special.metrics.length > 0;
+  if (hasSpecial) {
+    card.appendChild(el("h4", "peer-subtitle", "(2) 银行专项指标"));
     card.appendChild(comparisonBlock(special, true));
   }
   const heading = el("div", "peer-business-heading");
-  heading.appendChild(el("h3", "peer-subtitle", "经营表现"));
+  heading.appendChild(el("h4", "peer-subtitle", hasSpecial ? "(3) 经营表现" : "(2) 经营表现"));
   const tabs = el("div", "peer-period-tabs");
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "经营表现期间");
@@ -769,13 +774,6 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
       const rows = Object.entries(record(tableView.metrics)).map(([key, value]) => [key, readable(value)]);
       if (rows.length) card.appendChild(comparisonTable(["指标", "数值"], rows, "report-metrics", label));
       for (const note of tableView.notes || []) card.appendChild(el("p", "dim-sum report-table-note", String(note)));
-      const trends = record(dimension.metrics).operating_trends;
-      if (Array.isArray(trends) && trends.length) {
-        card.appendChild(el("h3", "", "经营趋势"));
-        const list = el("ul");
-        for (const trend of trends) list.appendChild(el("li", "", String(trend)));
-        card.appendChild(list);
-      }
     }
     appendRiskFlags(card, dimension);
     return card;
@@ -823,7 +821,7 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
       }
       if (metric === "peer_names" || metric === "roe_trend") continue;
       if (metric === "trend_note" && !naturalText(value)) continue;
-      if (name === "financial" && ["annual_roe", "scoring_basis", "amount_basis", "gross_margin_basis"].includes(metric)) continue;
+      if (name === "financial" && ["annual_roe", "scoring_basis", "amount_basis", "gross_margin_basis", "operating_trends"].includes(metric)) continue;
       if (name === "industry" && ["peers", "top_peers", "peer_display_note"].includes(metric)) continue;
       if (metric === "peers") {
         grid.appendChild(kv(metricLabel(metric), peerText(value, metrics.peer_names)));
@@ -932,28 +930,23 @@ function researchRows(labels, values) {
   return list;
 }
 
-function researchBody(research, state) {
+function researchBody(research, state, heading) {
   const box = el("div", "report-research");
   const add = (parent, ...children) => children.forEach(child => parent.appendChild(child));
   const profile = record(research.business_profile);
   const model = state === "ok" ? record(research.model) : {};
   const rawBusiness = naturalText(model.business) || naturalText(profile.main_business);
   const business = naturalText(research.business_text) || (rawBusiness.length > 160 ? "主营资料已取得，简要介绍暂不可用。" : rawBusiness) || "主营业务资料暂不可用。";
-  add(box, el("h3", "", "主营业务"), el("p", "", business));
-  const sourceLabel = naturalText(profile.source_label)
-    || (!research.market || research.market === "a-shares" ? "同花顺主营介绍" : "");
-  if (profile.source && sourceLabel) {
-    add(box, el("p", "dim-sum", `来源：${sourceLabel}；采集日期：${naturalText(profile.fetched_at) || "未记录"}。`));
-  }
+  add(box, heading("主营业务"), el("p", "", business));
   const conclusion = record(model.conclusion);
   if (conclusion.overall) {
-    add(box, el("h3", "", "核心结论"), researchRows(["整体判断", "主要支撑", "主要疑问"],
+    add(box, heading("核心结论"), researchRows(["整体判断", "主要支撑", "主要疑问"],
       [conclusion.overall, conclusion.support, conclusion.question]));
   }
   const dims = Array.isArray(research.dimensions) ? research.dimensions.map(record) : [];
-  add(box, el("h3", "", "五维解读"), researchRows(dims.map(row => row.label), dims.map(row => row.text)));
+  add(box, heading("五维解读"), researchRows(dims.map(row => row.label), dims.map(row => row.text)));
   if (conclusion.overall) {
-    add(box, el("h3", "", "风险提示"));
+    add(box, heading("风险提示"));
     const risks = Array.isArray(model.risks) ? model.risks.map(record) : [];
     if (risks.length) {
       const list = el("ul", "report-research-risks");
@@ -994,31 +987,35 @@ function commentarySection(report, sectionIdPrefix, options) {
   const rawBody = commentaryText(report) || safeLegacy;
   // 降级状态已在卡片顶部说明，去掉量化摘要正文重复的引导句。
   const body = state && state !== "ok" ? rawBody.replace(/^>\s*[^\n]*(?:\n+|$)/, "").trim() : rawBody;
+  let subsection = 0;
+  const heading = title => el("h3", "", `${++subsection}. ${title}`);
   if (record(report.research_commentary).version === 2) {
-    card.appendChild(researchBody(report.research_commentary, state));
+    card.appendChild(researchBody(report.research_commentary, state, heading));
   } else if (body && state !== "insufficient") {
-    const nested = body.replace(/^#{1,2}[ \t]+(?=\d+[.、．])/gm, "### ");
+    const nested = body.replace(/^`{3,}[^\n]*\n[\s\S]*?^`{3,}[ \t]*$|^#{1,4}[ \t]+(?:(?:\d+[.、．]|\(\d+\))[ \t]*)?([^\n]+)/gm,
+      (match, title) => title ? `### ${++subsection}. ${title}` : match);
     card.appendChild(markdownBlock(nested, "report-commentary-intro dim-sum md"));
   } else if (!state || state === "ok") {
     card.appendChild(el("div", "report-empty", "暂无 AI 解读"));
   }
   const signal = record(report.signal), quality = record(report.data_quality);
   const signalBlock = el("div", "report-signal");
-  signalBlock.appendChild(el("h3", "", "模型信号"));
+  signalBlock.appendChild(heading("模型信号"));
   if (report.market === "hk" && !report.analysis_mode) {
-    signalBlock.appendChild(el("p", "dim-sum", "本期港股不提供模型信号。"));
+    signalBlock.appendChild(el("p", "", "当前信号：不适用"));
+    signalBlock.appendChild(el("p", "report-signal-basis", "本期港股不提供模型信号。"));
   } else if (quality.signal_allowed !== false && naturalText(signal.label)) {
-    signalBlock.appendChild(el("p", "", `模型信号：${naturalText(signal.label)}`));
-    signalBlock.appendChild(el("p", "dim-sum", `生成依据：${naturalText(signal.basis) || "历史报告未记录生成规则"}`));
+    signalBlock.appendChild(el("p", "", `当前信号：${naturalText(signal.label)}`));
+    signalBlock.appendChild(el("p", "report-signal-basis", `生成依据：${naturalText(signal.basis) || "历史报告未记录生成规则"}`));
   } else {
-    signalBlock.appendChild(el("p", "", "模型信号：暂未生成"));
-    signalBlock.appendChild(el("p", "dim-sum", `原因：${naturalText(quality.signal_unavailable_reason) || "当前报告未生成模型信号，请核对数据覆盖。"}`));
+    signalBlock.appendChild(el("p", "", "当前信号：暂未生成"));
+    signalBlock.appendChild(el("p", "report-signal-basis", `原因：${naturalText(quality.signal_unavailable_reason) || "当前报告未生成模型信号，请核对数据覆盖。"}`));
   }
   card.appendChild(signalBlock);
   return card;
 }
 
-function qualitySection(report, sectionIdPrefix) {
+function qualitySection(report, sectionIdPrefix, individual = false) {
   const card = section("report-quality", "数据覆盖与时效", "panel", sectionIdPrefix);
   const quality = record(report.data_quality);
   const currentPrice = record(record(report.overview).current_price);
@@ -1074,11 +1071,23 @@ function qualitySection(report, sectionIdPrefix) {
     return out;
   });
   const limits = Array.isArray(quality.limitations) ? quality.limitations.map(record) : fallbackLimits;
-  const texts = limits.map(item => `${readable(item.dimension)}：${readable(item.label)}：${readable(item.value, "未记录")}`);
-  if (texts.length) {
+  const texts = [...new Set(limits.map(item => {
+    const dimension = readable(item.dimension), label = readable(item.label);
+    const value = readable(item.value, "未记录");
+    return individual ? `${dimension} · ${label}：${value.replace(/。+$/, "")}。` : `${dimension}：${label}：${value}`;
+  }))];
+  if (individual && texts.length) {
+    const note = el("p", "report-quality-note");
+    note.appendChild(el("strong", "", "数据限制"));
+    for (const text of texts) {
+      note.appendChild(el("br"));
+      note.appendChild(el("span", "", text));
+    }
+    card.appendChild(note);
+  } else if (texts.length) {
     card.appendChild(el("h3", "", "数据限制"));
     const list = el("ul", "report-pending-list");
-    for (const text of [...new Set(texts)]) list.appendChild(el("li", "", text));
+    for (const text of texts) list.appendChild(el("li", "", text));
     card.appendChild(list);
   }
   return card;
@@ -1308,21 +1317,28 @@ export function renderStockReport(report, options = {}) {
   if (data.report_version >= 2 && data.code && data.section_technical) return renderIndexReport(data, options);
   if (data.report_type === "gold") return renderGoldReport(data, options);
   const sectionIdPrefix = options.sectionIdPrefix || "";
-  const article = el("article", "stock-report");
+  const article = el("article", "stock-report stock-individual-report");
   if (options.className) article.classList.add(String(options.className));
   article.appendChild(summarySection(data, sectionIdPrefix));
   const dimensions = record(data.dimensions);
   const objective = data.analysis_mode === "objective";
   const applicability = Array.isArray(data.data_quality?.dimensions) ? data.data_quality.dimensions : [];
+  let dimensionNumber = 0;
   for (const [name] of DIMENSIONS) {
     if (data.report_scope === "facts_only" && name === "technical") continue;
+    dimensionNumber += 1;
     if (name === "sentiment") {
       const title = objective ? "相关新闻" : legacyHk(data) ? "相关新闻检索" : "舆情数据";
-      article.appendChild(newsFactsSection(dimensions[name], title, sectionIdPrefix));
+      const card = newsFactsSection(dimensions[name], `${dimensionNumber}. ${title}`, sectionIdPrefix);
+      card.classList.add("report-data-dimension");
+      article.appendChild(card);
       continue;
     }
     const applicable = applicability.find(item => item.key === name)?.applicable !== false;
-    article.appendChild(dimensionSection(name, STOCK_DATA_TITLES[name], dimensions[name], sectionIdPrefix, legacyHk(data), applicable, fiveDimension(data), objective));
+    const title = `${dimensionNumber}. ${STOCK_DATA_TITLES[name]}`;
+    const card = dimensionSection(name, title, dimensions[name], sectionIdPrefix, legacyHk(data), applicable, fiveDimension(data), objective);
+    card.classList.add("report-data-dimension");
+    article.appendChild(card);
   }
   if (!objective && data.report_scope !== "facts_only") article.appendChild(scoreSection(data, sectionIdPrefix));
   const commentary = commentarySection(data, sectionIdPrefix, options);
@@ -1346,7 +1362,7 @@ export function renderStockReport(report, options = {}) {
       commentary.appendChild(markdownBlock(localizeReportMarkdown(body), "md report-archive-body"));
     }
   }
-  article.appendChild(qualitySection(data, sectionIdPrefix));
+  article.appendChild(qualitySection(data, sectionIdPrefix, true));
   if (!archivedDisclaimer) {
     const paragraphs = Array.isArray(data.disclaimer) && data.disclaimer.length ? data.disclaimer
       : ["本报告不构成任何形式的投资建议。市场有风险，投资需谨慎。"];
@@ -1361,7 +1377,7 @@ export function renderStockReport(report, options = {}) {
 
 export function renderStockMarkdownReport(markdown, options = {}) {
   // 将报告库的历史 Markdown 放入与实时个股报告一致的章节卡片体系。
-  const article = el("article", "stock-report");
+  const article = el("article", "stock-report stock-individual-report");
   if (options.className) article.classList.add(String(options.className));
   const sectionIdPrefix = options.sectionIdPrefix || "";
   const source = String(markdown || "").trim();
@@ -1413,8 +1429,8 @@ export function renderStockMarkdownReport(markdown, options = {}) {
     }
     const signal = el("div", "report-signal");
     signal.appendChild(el("h3", "", "模型信号"));
-    signal.appendChild(el("p", "", `模型信号：${legacySignal[1].trim()}`));
-    signal.appendChild(el("p", "dim-sum", "生成依据：历史报告未记录生成规则"));
+    signal.appendChild(el("p", "", `当前信号：${legacySignal[1].trim()}`));
+    signal.appendChild(el("p", "report-signal-basis", "生成依据：历史报告未记录生成规则"));
     commentary.appendChild(signal);
   }
   for (const card of disclaimers) article.appendChild(card);

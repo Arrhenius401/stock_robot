@@ -159,13 +159,9 @@ def _safe(text: str) -> str:
 def render_research(research: dict, profile: MarketProfile | None = None) -> str:
     """固定顺序组装Markdown，模型文本不具有标题或HTML权限。"""
     profile = profile or profile_for(research.get("market", "a-shares"))
-    source, model = research["business_profile"], research.get("model")
+    model = research.get("model")
     business = business_text(research, profile)
     parts = ["### 主营业务", _safe(business)]
-    if source.get("source"):
-        label = source.get("source_label") or ("同花顺主营介绍" if profile.business_profile == "ths" else "")
-        if label:
-            parts.append(f"来源：{_safe(label)}；采集日期：{_safe(str(source.get('fetched_at') or '未记录'))}。")
     if model:
         parts.append("### 核心结论")
         for key, label in (("overall", "整体判断"), ("support", "主要支撑"), ("question", "主要疑问")):

@@ -20,11 +20,13 @@ def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportC
     content.text(overview["note"])
     quality = data["data_quality"]
     content.section("五维度数据")
+    number = 0
     for key, label in (("financial", "财务数据"), ("technical", "技术面数据"),
                        ("valuation", "估值数据"), ("industry", "行业对比数据"), ("sentiment", "相关新闻")):
         if key == "technical" and quality.get("report_scope") == "facts_only":
             continue
-        content.section(label, level=3)
+        number += 1
+        content.section(f"{number}. {label}", level=3)
         result = results.get(key)
         if key == "sentiment":
             stock_news_content(content, result.metrics if result else {}, result.summary if result else "")
@@ -43,14 +45,13 @@ def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportC
             metric_table(content, view.get("metrics") or {})
             for note in view.get("notes") or []:
                 content.text(note)
-            for trend in metrics.get("operating_trends") or []:
-                content.text(trend)
             for headline in (metrics.get("headlines") or [])[:10]:
                 content.text(headline)
     content.section("数据覆盖与时效")
-    quality_content(content, quality)
+    coverage_text = ""
     if quality.get("coverage") is not None:
-        content.text(f"数据覆盖：{quality['coverage']}%。{quality.get('coverage_basis', '不表示字段完整度。')}")
+        coverage_text = f"数据覆盖：{quality['coverage']}%。{quality.get('coverage_basis', '不表示字段完整度。')}"
+    quality_content(content, quality, coverage_text=coverage_text, inline_limitations=True)
     content.section("免责声明")
     from report.market_profile import build_disclaimer
 

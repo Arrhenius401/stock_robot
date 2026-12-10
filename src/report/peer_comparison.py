@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Any
 
 from report.content import ReportContent, render_content
-from report.table_notes import readable_note
+from report.table_notes import NOTE_SEPARATOR, readable_note
 from utils.numbers import is_finite_number, is_positive_finite
 
 _NOTE_DIGITS = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -83,15 +83,15 @@ def _company_row(row: dict[str, Any], label: str, fallback_price: Any = None) ->
 
 
 def _company_table(content: ReportContent, valuation: dict[str, Any], *,
-                   symbol: str, name: str, current_price: dict[str, Any]) -> None:
+                   symbol: str, name: str, current_price: dict[str, Any]) -> bool:
     target = valuation.get("target") or {}
     symbol = symbol or target.get("symbol") or ""
     peers = {row["symbol"]: row for row in valuation.get("peers") or []
              if row.get("symbol") and row["symbol"] != symbol and is_positive_finite(row.get("market_cap"))}
     selected = sorted(peers.values(), key=lambda row: (-row["market_cap"], row["symbol"]))[:5]
     if not selected and not target and not symbol:
-        return
-    content.section("主要同行", level=4)
+        return False
+    content.section("(1) 主要同行", level=4)
     matched_target = target if target.get("symbol") == symbol else {}
     notes = []
     marker = _footnote(notes, "按已取得市值的可比公司降序展示，最多 5 家。本公司单列。")
@@ -106,6 +106,7 @@ def _company_table(content: ReportContent, valuation: dict[str, Any], *,
     content.table(["公司" + marker, "市值（亿）", "股价" + price_marker, "PE(TTM)", "PB"], rows)
     for index, note in enumerate(notes, 1):
         content.text(f"{str(index).translate(_NOTE_DIGITS)} {note}。")
+    return True
 
 
 def _operating_period_label(block: dict[str, Any], default: str) -> str:
@@ -173,7 +174,7 @@ def _comparison_table(content: ReportContent, title: str, blocks: list[tuple[str
     markers = [_footnote(notes, text) for text in remarks if text]
     if not operating and block_note:
         markers.insert(0, block_note)
-    table_note = "、".join(dict.fromkeys(markers))
+    table_note = NOTE_SEPARATOR.join(dict.fromkeys(markers))
     columns = [*_METRIC_COLUMNS]
     if table_note:
         columns[0] += table_note
@@ -188,7 +189,8 @@ def peer_content(content: ReportContent, comparison: dict[str, Any], *, symbol: 
                  current_price: dict[str, Any] | None = None, stock_pb: float | None = None) -> None:
     """生成三市场共用的同行表和角标，保留报告期及缺失原因。"""
     valuation = comparison.get("valuation") or {}
-    _company_table(content, valuation, symbol=symbol, name=name, current_price=current_price or {})
+    show_companies = _company_table(content, valuation, symbol=symbol, name=name, current_price=current_price or {})
+    first = 2 if show_companies else 1
     classification = str(comparison.get("classification_as_of") or "")[:10]
     stale = ""
     if classification:
@@ -202,16 +204,16 @@ def peer_content(content: ReportContent, comparison: dict[str, Any], *, symbol: 
     basis_note = ("同行表和估值章节按各自数据源及日期列值"
                   if stock_pb is not None and pb is not None and is_finite_number(stock_pb)
                   and is_finite_number(pb) and abs(stock_pb - pb) >= 0.005 else "")
-    _comparison_table(content, "估值对比", [("", valuation)],
+    _comparison_table(content, f"({first}) 估值对比", [("", valuation)],
                       remarks=("中位数和分位按每项指标的全部有效同行计算", stale, basis_note))
     periods = comparison.get("periods") or {}
     blocks = [(label, periods[key]) for key, label in (("annual", "完整年度"), ("latest", "最新一期")) if periods.get(key)]
     issues = tuple(dict.fromkeys(str(error) for error in comparison.get("errors") or []
                                  if error and not any(error == block.get("reason") for _, block in blocks)))
-    _comparison_table(content, "经营表现", blocks or [("最新一期", {})], operating=True, remarks=issues)
+    _comparison_table(content, f"({first + 1}) 经营表现", blocks or [("最新一期", {})], operating=True, remarks=issues)
     special = comparison.get("financial_special") or {}
     if special.get("metrics"):
-        _comparison_table(content, "银行专项指标", [("报告期", special)], operating=True)
+        _comparison_table(content, f"({first + 2}) 银行专项指标", [("报告期", special)], operating=True)
 
 
 def format_peer_comparison_markdown(comparison: dict[str, Any], *, symbol: str = "", name: str = "",

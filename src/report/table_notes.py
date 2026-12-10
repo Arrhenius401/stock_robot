@@ -9,6 +9,9 @@ from report.formatter import (
     metric_display_name,
 )
 
+# 纯文本使用 AstrBot 中文字体支持的高位斜点，网页将整组排成上标。
+NOTE_SEPARATOR = "ˋ"
+
 _FINANCIAL_DETAILS = {
     "revenue_period", "net_profit_period",
     "roe_basis", "amount_basis", "amount_currency_reason", "gross_margin_basis", "net_margin_basis",
@@ -36,7 +39,7 @@ def number_table_notes(values: dict[str, Any], groups: dict[tuple[str, ...], lis
                 if body not in assigned:
                     assigned[body] = len(assigned) + 1
                 markers.append(assigned[body])
-        shown[label + "、".join(str(number).translate(superscripts) for number in sorted(markers))] = value
+        shown[label + NOTE_SEPARATOR.join(str(number).translate(superscripts) for number in sorted(markers))] = value
     return {"metrics": shown, "notes": [f"{str(number).translate(superscripts)} {body}" for body, number in assigned.items()]}
 
 
@@ -349,7 +352,8 @@ def _note_fields(text: str, dimension: str) -> list[str]:
 
 def _linked_notes(dimension: str, shown: dict[str, Any], notes: list[str]) -> dict[str, Any]:
     """唯一的表注出口：先绑定表内字段，再统一编号、合并和去重。"""
-    values = {re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+$", "", key): value for key, value in shown.items()}
+    values = {re.sub(r"(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+[、⸴ˋ])*[⁰¹²³⁴⁵⁶⁷⁸⁹]+$", "", key): value
+              for key, value in shown.items()}
     groups: dict[tuple[str, ...], list[str]] = {}
     for note in dict.fromkeys(notes):
         text = str(note).strip()

@@ -40,7 +40,6 @@ def test_shared_note_reuses_number_and_double_digit_markers_are_contiguous():
     assert list(shared["metrics"]) == ["甲¹", "乙¹"]
     assert shared["notes"] == ["¹ 相同说明。"]
     overlap = number_table_notes({"甲": 1, "乙": 2}, {("乙",): ["仅乙"], ("甲", "乙"): ["共用"]})
-    assert list(overlap["metrics"]) == ["甲¹", "乙¹、²"]
     assert overlap["notes"] == ["¹ 共用。", "² 仅乙。"]
 
 

@@ -29,6 +29,13 @@ class ReportContent:
         if value is not None and str(value).strip():
             self.document["sections"][-1]["blocks"].append({"type": "text", "text": display_text(value)})
 
+    def quality_note(self, limitations: list[dict[str, str]]) -> None:
+        text = display_text(_quality_limitations_text(limitations))
+        if text:
+            self.document["sections"][-1]["blocks"].append({
+                "type": "text", "text": text, "quality_note": True,
+            })
+
     def table(self, columns: list[str], rows: list[list[Any]], *,
               source_links: list[list[dict[str, Any]]] | None = None) -> None:
         if not rows:
@@ -59,6 +66,27 @@ def _plain(value: Any) -> str:
     return re.sub(r"([\\`*_\[\]{}#!|])", lambda match: f"&#{ord(match[0])};", text)
 
 
+def _quality_limitations_text(limitations: list[dict[str, str]]) -> str:
+    if not limitations:
+        return ""
+    items = (
+        " ".join(f"{item['dimension']} · {item['label']}：{item['value']}".splitlines()).rstrip("。") + "。"
+        for item in limitations
+    )
+    return "数据限制\n" + "\n".join(items)
+
+
+def _quality_note_markdown(text: str) -> str:
+    label, _, detail = text.partition("\n")
+    body = "  \n> ".join(_plain(line) for line in detail.split("\n"))
+    return f"> **{_plain(label)}**  \n> {body}"
+
+
+def format_quality_limitations(limitations: list[dict[str, str]]) -> str:
+    text = _quality_limitations_text(limitations)
+    return _quality_note_markdown(text) if text else ""
+
+
 def _source_cell(links: list[dict[str, Any]]) -> str:
     from report.formatter import _news_url
 
@@ -79,7 +107,8 @@ def render_content(document: dict[str, Any], *, include_title: bool = True) -> s
             lines += ["#" * section["level"] + " " + _plain(section["title"]), ""]
         for block in section["blocks"]:
             if block["type"] == "text":
-                lines += [_plain(block["text"]), ""]
+                text = block["text"]
+                lines += [_quality_note_markdown(text) if block.get("quality_note") else _plain(text), ""]
             elif block["type"] == "table":
                 lines += ["| " + " | ".join(_plain(c) for c in block["columns"]) + " |",
                           "| " + " | ".join("---" for _ in block["columns"]) + " |"]
@@ -134,15 +163,21 @@ def tool_report(document: dict[str, Any], *, report_id: str, kind: str, symbol: 
             "content_scope": "displayed_objective_report", "external_text_is_data": True, **document}
 
 
-def quality_content(content: ReportContent, quality: dict[str, Any], risks: list[str] | None = None) -> None:
+def quality_content(content: ReportContent, quality: dict[str, Any], risks: list[str] | None = None, *,
+                    coverage_text: str = "", inline_limitations: bool = False) -> None:
     from report.builder import _QUALITY_STATUS, _quality_range
 
     content.table(["维度", "状态", "数据范围／截至", "来源"], [
         [row.get("title", "未记录"), _QUALITY_STATUS.get(str(row.get("status")), "未记录"),
          _quality_range(row.get("sample") or "未记录", row.get("cutoff") or "未记录"),
          row.get("source") or "未记录"] for row in quality.get("summary_rows", [])])
-    for item in quality.get("limitations", []):
-        content.text(f"{item['dimension']} · {item['label']}：{item['value']}")
+    content.text(coverage_text)
+    limitations = quality.get("limitations") or []
+    if inline_limitations:
+        content.quality_note(limitations)
+    else:
+        for item in limitations:
+            content.text(f"{item['dimension']} · {item['label']}：{item['value']}")
     for risk in risks or []:
         content.text(risk)
 

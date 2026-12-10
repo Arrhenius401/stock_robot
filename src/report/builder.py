@@ -169,6 +169,22 @@ def _report_table(columns: list[str], rows: list[list[str]]) -> str:
     return render_content(content.document, include_title=False).rstrip()
 
 
+def _number_commentary_headings(text: str) -> str:
+    """将综合研判下的标题统一为三级，并按正文出现顺序编号。"""
+    number = 0
+
+    def heading(match: re.Match[str]) -> str:
+        nonlocal number
+        if match.group("fence"):
+            return match[0]
+        number += 1
+        return f"### {number}. {match['title']}"
+
+    return re.sub(r"(?P<fence>^`{3,}[^\n]*\n.*?^`{3,}[ \t]*$)|"
+                  r"^#{1,4}[ \t]+(?:(?:\d+[.、．]|\(\d+\))[ \t]*)?(?P<title>[^\n]+)",
+                  heading, text, flags=re.MULTILINE | re.DOTALL).strip()
+
+
 class ReportBuilder:
     def __init__(self):
         template_dir = Path(__file__).parent / "templates"
@@ -186,15 +202,15 @@ class ReportBuilder:
         self._env.filters["plain_text"] = _news_text
         self._env.filters["table_note"] = lambda text: _news_text(text).replace("&#45;", "-")
         self._env.filters["quality_table"] = _quality_table
+        from report.content import format_quality_limitations
         from report.formatter import format_news_facts_markdown
 
+        self._env.filters["quality_limitations"] = format_quality_limitations
         self._env.globals["stock_news_display_limit"] = STOCK_NEWS_DISPLAY_LIMIT
         self._env.filters["news_facts_markdown"] = format_news_facts_markdown
         self._env.filters["metric_value"] = lambda value, key: format_metric_value(key, value)
         self._env.filters["metric_name"] = metric_display_name
-        # 模型仍按原提示词输出编号段落，报告内统一降为第四节的子标题。
-        self._env.filters["commentary_section"] = lambda text: re.sub(
-            r"^#{1,2}\s+(?=\d+[.、．])", "### ", text, flags=re.MULTILINE)
+        self._env.filters["commentary_section"] = _number_commentary_headings
         from report.formatter import risk_display_name
         self._env.filters["risk_display_name"] = risk_display_name
         self._env.filters["risk_labels"] = lambda flags: list(dict.fromkeys(risk_display_name(flag) for flag in flags))

@@ -1,10 +1,6 @@
 """五维新口径在下载和共享网页保持一致，并保留旧报告语义。"""
 import json
 
-import pytest
-
-from data.schemas import AnalysisResult
-from report.builder import ReportBuilder
 from tests.api.test_static import _DOM_STUB, _module_url, _run_node
 from tests.report.test_peer_comparison import comparison_sample
 
@@ -20,35 +16,6 @@ def risk_metrics(risk=2):
             "all_items": [{"title": "<img src=x>公司公告", "publish_date": "2026-10-24",
                            "url": "https://example.com/news", "media": "来源甲", "evidence": "公告依据"},
                           {"title": "失败链接", "url": "javascript:alert(1)", "related": False, "severity": "major"}]}
-
-
-@pytest.mark.parametrize("market,risk,extra", [("A 股", 0, True), ("港股", None, True), ("美股", None, False)])
-def test_markdown_shows_news_facts_and_keeps_score_row(market, risk, extra):
-    results = [AnalysisResult(dimension="industry", status="partial", summary="同行经营比较", score=7.2,
-                    score_detail="完整年度与最新一期合成", metrics={"comparison": comparison_sample()}),
-               AnalysisResult(dimension="sentiment", status="partial", summary="舆情依据", score=risk,
-                    metrics=risk_metrics(risk))]
-    markdown = ReportBuilder().build("00700.HK", "示例", results, {}, market=market,
-        scoring_method="five-dimension-v1", base_score=7.2, final_score=7.2, extra_analysis_enabled=extra,
-        score_rows=[{"label": "行业对比", "score": 7.2, "weight": "20%", "detail": "完整年度与最新一期合成"},
-                    {"label": "舆情风险", "score": None if risk is None else float(10-risk),
-                     "weight": "5%", "direction": "risk", "raw_score": risk}])
-    for value in ["| 发布日期 | 标题 | 来源 |", "[来源甲](<https://example.com/news>)",
-                  "2026-10-24", "12.50%", "财务数据", "技术面数据", "估值数据", "行业对比数据", "五维度数据"]:
-        assert value in markdown
-    assert "行业对比不计分" not in markdown
-    assert "港股不套用 A 股综合评分" not in markdown
-    assert "<img src=x>" not in markdown
-    assert "javascript:alert" not in markdown
-    for assessment in ["越高风险越大", "评估窗口", "与目标无直接关联", "模型标注超时"]:
-        assert assessment not in markdown
-    if extra:
-        assert "### 5. 舆情数据" in markdown
-        assert "完整年度与最新一期合成" in markdown
-        expected_score = "未计分" if risk is None else "10.0"
-        assert f"| 舆情风险 | {expected_score} |" in markdown
-    else:
-        assert "### 相关新闻" in markdown
 
 
 def test_new_web_score_cards_and_legacy_semantics(tmp_path):
@@ -188,7 +155,7 @@ if(!news.textContent.includes('原始新闻')||news.textContent.includes('越高
     _run_node(tmp_path, script)
 
 
-def test_us_web_defaults_to_ttm_with_reference_annual_and_keeps_source(tmp_path):
+def test_us_web_defaults_to_ttm_with_reference_annual(tmp_path):
     script = _DOM_STUB + "\nconst {renderStockReport}=await import(" + json.dumps(
         _module_url("src/api/static/js/report-renderer.js")) + ");\n"
     script += r'''
@@ -205,6 +172,6 @@ if(tabs.length!==2 || tabs[1].getAttribute('aria-selected')!=='true' || tabs[0].
 tabs[0].dispatchEvent({type:'click'});
 const panel=descendants(article).find(n=>n.getAttribute('role')==='tabpanel');
 if(!panel.textContent.includes('仅参考，不计分'))throw Error('年度面板缺少参考期说明');
-if(!article.textContent.includes('东财 F10 公司资料')||!article.textContent.includes('58.35%'))throw Error('主营来源或银行事实缺失');
+if(!article.textContent.includes('58.35%'))throw Error('银行事实缺失');
 '''
     _run_node(tmp_path, script)

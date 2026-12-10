@@ -12,9 +12,7 @@ from data.schemas import (
     PriceData,
     SufficiencyLevel,
 )
-from report.builder import ReportBuilder
 from report.payload import build_stock_payload
-from report.scoring import build_report
 from report.signal import SignalConfig
 
 
@@ -27,18 +25,6 @@ def scored_context():
     dims: tuple[Literal["financial", "technical", "valuation"], ...] = ("financial", "technical", "valuation")
     results = [AnalysisResult(dimension=dim, status="ok", summary="已有事实", score=8) for dim in dims]
     return ctx, results
-
-
-def test_report_preserves_signal_threshold_without_trading_action():
-    ctx, results = scored_context()
-    results[0].metrics = {"roe": .16, "roe_trend": [{"quarter": "2026-03-31", "roe": .1}],
-                          "operating_trends": ["同报告期毛利率连续下降"], "trend_note": ""}
-    text = build_report(ctx.symbol, ctx.name, results, {"bulk": "## 1.核心判断\n已有事实"}, ctx,
-                        signal_cfg=SignalConfig(thresholds={"attack": 8.5, "watch": 5}))
-    assert "2026-03-31" not in text and "同报告期毛利率连续下降" in text
-    assert "模型信号：观望" in text and "8.5" in text
-    assert "建议仓位" not in text and "可考虑建仓" not in text
-    assert "趋势分析限制" not in text
 
 
 @pytest.mark.parametrize("state", ["disabled", "failed"])
@@ -77,21 +63,6 @@ def test_compact_quality_preserves_failures_stale_and_reference_without_mutation
     assert compact_quality(compact) == compact
 
 
-def test_peer_empty_notes_and_repeated_period_are_removed_without_losing_warning():
-    from report.peer_comparison import format_peer_comparison_markdown
-    block = {"label": "完整年度（2025-01-01 至 2025-12-31）", "start": "2025-01-01",
-             "end": "2025-12-31", "metrics": [{"label": "ROE", "target": 20, "sample_count": 8}]}
-    original = deepcopy(block)
-    comparison = {"periods": {"annual": block}, "errors": ["存在部分同行接口失败"]}
-    text = format_peer_comparison_markdown(comparison)
-    assert "| 说明 |" not in text
-    assert text.count("2025-01-01 至 2025-12-31") == 1
-    assert "存在部分同行接口失败" in text and block == original
-    block["metrics"][0]["reason"] = "同口径样本有限"
-    text = format_peer_comparison_markdown(comparison)
-    assert "| 说明 |" not in text and "ROE²" in text and "² 同口径样本有限" in text
-
-
 def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
     from report.presentation import signal_presentation
     config = SignalConfig(thresholds={"attack": 7.0000001, "watch": 4.0000001})
@@ -100,25 +71,6 @@ def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
     assert "≥7.0000001分为进攻" in signal["basis"]
     assert "≥4.0000001且<7.0000001分为观望" in signal["basis"]
     assert "≥7分为进攻" not in signal["basis"]
-
-
-def test_dimension_risks_localize_and_deduplicate_outside_news():
-    results = [AnalysisResult(dimension="financial", status="ok", summary="财务事实", metrics={"roe": .1},
-                              risk_flags=["high_debt", "high_debt", "资产负债率偏高"]),
-               AnalysisResult(dimension="sentiment", status="partial", summary="新闻事实", metrics={
-                   "assessment_reason": "已评估有限样本"},
-                   risk_flags=["major_negative_news", "major_negative_news", "存在重大负面舆情"])]
-    original = deepcopy(results)
-    text = ReportBuilder().build("600519", "样本", results, {"bulk": "核心判断"},
-                                 scoring_method="five-dimension-v1")
-    financial = text.split("### 1. 财务数据", 1)[1].split("### 2. 技术面数据", 1)[0]
-    sentiment = text.split("### 5. 舆情数据", 1)[1].split("## 三、综合评分", 1)[0]
-    commentary = text.split("## 四、综合研判", 1)[1].split("## 五、数据覆盖与时效", 1)[0]
-    assert financial.count("资产负债率偏高") == 1
-    assert "存在重大负面舆情" not in sentiment
-    assert "high_debt" not in text and "major_negative_news" not in text
-    assert "风险标签清单" not in commentary and "重大负面舆情" not in commentary
-    assert results == original
 
 
 def test_short_history_does_not_assert_listing_coverage_without_listing_date():

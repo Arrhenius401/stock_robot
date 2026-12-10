@@ -1611,6 +1611,9 @@ body.subs-modal-open { overflow: hidden; }
 .stock-report .report-pending-list { padding-left: 20px; display: grid; gap: 8px; }
 .stock-report .report-commentary-error { color: var(--warn); font-size: 13px; margin-top: 8px; }
 .stock-report .report-research h3 { margin: 18px 0 8px; font-size: 15px; }
+.stock-individual-report :is(h3, h4, .report-data-dimension .panel-title) { font-size: 15px; font-weight: 650; }
+.report-signal-basis,
+.report-quality-note { font-size: 13px; color: var(--text-3); margin: 4px 0 0; overflow-wrap: anywhere; }
 .stock-report .report-research p { margin: 8px 0; }
 .stock-report .report-research-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
 .stock-report .report-research-row dt { font-weight: 600; }
