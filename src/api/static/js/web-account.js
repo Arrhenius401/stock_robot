@@ -1,5 +1,5 @@
-import { api } from "./api.js?v=20261210-embed";
-import { el } from "./components.js?v=20261127-task19-final";
+import { api } from "./api.js";
+import { el } from "./components.js";
 
 export function createAccountSection() {
   const box = el("section", "panel settings-section web-account");

@@ -185,18 +185,7 @@ function byClass(node, className) {
 
 
 def _module_url(path: str) -> str:
-    url = Path(path).resolve().as_uri()
-    # 与聊天模块的正式导入保持同一 URL，避免产生两份抽屉状态单例。
-    if Path(path).name in {"api.js", "app.js", "settings.js", "chat.js", "report-library.js"}:
-        url += "?v=20261210-embed"
-    elif Path(path).name in {"allocation-view.js", "radar-stock-view.js"}:
-        url += "?v=h2-web-login"
-    elif path.endswith(".js"):
-        url += "?v=20261207-margin-units" if Path(path).name in {
-            "app-main.js", "chat.js", "indexview.js", "report-drawer.js",
-            "report-library.js", "report-renderer.js", "report.js", "sessions.js",
-        } else "?v=20261127-task19-final"
-    return url
+    return Path(path).resolve().as_uri()
 
 
 def _run_node(tmp_path: Path, script: str) -> None:
@@ -225,7 +214,7 @@ globalThis.StockRobotTransport = {
   },
   async download(path) { calls.push([path]); },
 };
-const {api} = await import(url + "&case=embedded");
+const {api} = await import(url + "?case=embedded");
 try { await api.updateConfig({}, "revision"); throw new Error("错误被吞掉"); }
 catch (error) { if (error.status !== 409) throw error; }
 if (calls[0][1].method !== "PUT") throw new Error("方法未保留");
@@ -237,7 +226,7 @@ if (calls.at(-1)[0] !== "/api/v1/reports/a%20b/download") throw new Error("下�
 if (await api.webSession() !== null) throw new Error("嵌入模式不应访问独立登录");
 delete globalThis.StockRobotTransport;
 globalThis.fetch = async () => new Response('{"tools":[]}', {status:200});
-const native = await import(url + "&case=native");
+const native = await import(url + "?case=native");
 if ((await native.api.listTools()).tools.length) throw new Error("原HTTP通道不可用");
 '''
     _run_node(tmp_path, script)
@@ -405,6 +394,35 @@ if (calls.length !== beforeA + 1 || !calls.at(-1).refresh_cache) throw new Error
         response = await client.get("/")
 
         assert response.headers["cache-control"] == "no-store"
+
+        for path in ("/index.html", "/login.html"):
+            assert (await client.get(path)).headers["cache-control"] == "no-store"
+
+    @pytest.mark.asyncio
+    async def test_static_resources_revalidate_and_changes_replace_cached_content(self, tmp_path):
+        from fastapi import FastAPI
+
+        from api.static_files import WebStaticFiles
+
+        source = tmp_path / "app.js"
+        source.write_text("export const value = 1;", encoding="utf-8")
+        app = FastAPI()
+        app.mount("/", WebStaticFiles(directory=tmp_path))
+        async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:
+            first = await client.get("/app.js")
+            assert first.status_code == 200
+            assert first.headers["cache-control"] == "no-cache"
+            conditional = {"If-None-Match": first.headers["etag"]}
+            cached = await client.get("/app.js", headers=conditional)
+            assert cached.status_code == 304 and cached.content == b""
+            assert cached.headers["cache-control"] == "no-cache"
+            assert (await client.head("/app.js", headers=conditional)).status_code == 304
+
+            source.write_text("export const value = 200;", encoding="utf-8")
+            updated = await client.get("/app.js", headers=conditional)
+            assert updated.status_code == 200
+            assert updated.text == "export const value = 200;"
+            assert updated.headers["etag"] != first.headers["etag"]
 
 
     @pytest.mark.asyncio

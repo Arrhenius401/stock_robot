@@ -1404,7 +1404,7 @@ def create_app(
     # 按注册顺序匹配，API 路由优先）
     import os
 
-    from fastapi.staticfiles import StaticFiles
+    from api.static_files import WebStaticFiles
 
     static_dir = os.path.join(os.path.dirname(__file__), "static")
     if os.path.isdir(static_dir):
@@ -1415,7 +1415,7 @@ def create_app(
             """首页不缓存，确保本地服务重启后立即加载当前版本入口。"""
             return FileResponse(index_path, headers={"Cache-Control": "no-store"})
 
-        app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
+        app.mount("/", WebStaticFiles(directory=static_dir, html=True), name="static")
 
     return app
 

@@ -3,12 +3,12 @@ import {
   store, bus, adoptPersistedSession, isDraftSessionId, invalidateSessionDetail,
   markSessionListMutation, reviveSession, invalidateSessionRuns, sessionRunEpoch,
   markSessionDetailStale,
-} from "./state.js?v=20261127-task19-final";
-import { api } from "./api.js?v=20261210-embed";
-import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
-import { el } from "./components.js?v=20261127-task19-final";
-import { openReportDrawer, closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
-import { renderReportSummary } from "./report-renderer.js?v=20261207-margin-units";
+} from "./state.js";
+import { api } from "./api.js";
+import { renderMarkdown } from "./markdown.js";
+import { el } from "./components.js";
+import { openReportDrawer, closeReportDrawer } from "./report-drawer.js";
+import { renderReportSummary } from "./report-renderer.js";
 
 const scrollEl = () => document.getElementById("chatScroll");
 

@@ -1,5 +1,5 @@
 // HTTP 封装：JSON 请求 + SSE 事件流消费
-import { bus } from "./state.js?v=20261127-task19-final";
+import { bus } from "./state.js";
 
 // 宿主只注入传输实现；业务页面不依赖具体宿主。
 export const embeddedTransport = globalThis.StockRobotTransport || null;

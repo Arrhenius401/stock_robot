@@ -1,8 +1,8 @@
-import { createStockTaskUI } from './radar-stock-tasks.js?v=20261127-task19-final';
-import { createRadarUpdateUI } from "./radar-update-ui.js?v=20261127-task19-final";
-import { createRadarPoolPicker } from "./radar-pool-picker.js?v=20261127-task19-final";
-import { renderRadarStockPool } from "./radar-stock-view.js?v=h2-web-login";
-import { safeFetch } from "./api.js?v=20261210-embed";
+import { createStockTaskUI } from './radar-stock-tasks.js';
+import { createRadarUpdateUI } from "./radar-update-ui.js";
+import { createRadarPoolPicker } from "./radar-pool-picker.js";
+import { renderRadarStockPool } from "./radar-stock-view.js";
+import { safeFetch } from "./api.js";
 // 配置雷达基础视图：使用浏览器兼容语法直接消费完成快照。
 var allocationUpdates = null;
 var allocationStockTasks = null;
