@@ -111,8 +111,8 @@ def test_dimension_risks_localize_and_deduplicate_including_sentiment():
     original = deepcopy(results)
     text = ReportBuilder().build("600519", "样本", results, {"bulk": "核心判断"},
                                  scoring_method="five-dimension-v1")
-    financial = text.split("### 1. 财务量化数据", 1)[1].split("### 2. 技术面量化数据", 1)[0]
-    sentiment = text.split("### 5. 舆情量化数据", 1)[1].split("## 三、综合评分", 1)[0]
+    financial = text.split("### 1. 财务数据", 1)[1].split("### 2. 技术面数据", 1)[0]
+    sentiment = text.split("### 5. 舆情数据", 1)[1].split("## 三、综合评分", 1)[0]
     commentary = text.split("## 四、综合研判", 1)[1].split("## 五、数据覆盖与时效", 1)[0]
     assert financial.count("资产负债率偏高") == 1
     assert sentiment.count("存在重大负面舆情") == 1

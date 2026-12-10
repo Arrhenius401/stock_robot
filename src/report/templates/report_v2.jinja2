@@ -28,11 +28,11 @@
 
 ---
 
-## 二、五大维度量化数据
+## 二、五维度数据
 
 {% for dim in ["financial", "technical", "valuation", "industry", "sentiment"] if not (data_quality.report_scope == "facts_only" and dim == "technical") %}
 
-### {{ "5. 相关新闻" if not extra_analysis_enabled and dim == "sentiment" else "5. 相关新闻检索" if market == "港股" and dim == "sentiment" and not five_dimension else {"financial": "1. 财务量化数据", "technical": "2. 技术面量化数据", "valuation": "3. 估值量化数据", "industry": "4. 行业对比量化数据", "sentiment": "5. 舆情量化数据"}[dim] }}
+### {{ "5. 相关新闻" if not extra_analysis_enabled and dim == "sentiment" else "5. 相关新闻检索" if market == "港股" and dim == "sentiment" and not five_dimension else {"financial": "1. 财务数据", "technical": "2. 技术面数据", "valuation": "3. 估值数据", "industry": "4. 行业对比数据", "sentiment": "5. 舆情数据"}[dim] }}
 
 {% set r = results_map.get(dim) %}
 {% if not extra_analysis_enabled and dim == "sentiment" and r %}
