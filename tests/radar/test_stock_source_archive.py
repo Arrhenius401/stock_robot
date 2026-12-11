@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from radar.stocks.source_archive import collect_documents
+from radar.stocks.source_archive import collect_documents, read_archived_pdf
 
 
 class Response:
@@ -40,6 +40,22 @@ def test_cache_and_duplicates(tmp_path):
     (tmp_path / file).write_bytes(b'corrupt')
     collect_documents(docs, tmp_path, allowed_hosts={'example.com'}, http_get=get)
     assert len(calls) == 2
+
+
+def test_same_pdf_from_distinct_urls_is_stored_once_and_replays_offline(tmp_path):
+    docs = [{'source_url': f'https://example.com/{name}'} for name in ('a.pdf', 'b.pdf')]
+    body = b'%PDF-1.7\nsame source document'
+    first = collect_documents(docs, tmp_path, allowed_hosts={'example.com'},
+                              http_get=lambda *_args, **_kwargs: Response(body=body))
+    assert [row['status'] for row in first['items']] == ['downloaded', 'downloaded']
+    assert len(list(tmp_path.glob('*.pdf'))) == 1
+
+    def offline(*_args, **_kwargs):
+        pytest.fail('已归档原文应可离线重放')
+
+    second = collect_documents(docs, tmp_path, allowed_hosts={'example.com'}, http_get=offline)
+    assert [row['status'] for row in second['items']] == ['cached', 'cached']
+    assert [read_archived_pdf(tmp_path, row, max_bytes=100) for row in second['items']] == [body, body]
 
 
 @pytest.mark.parametrize('url', ['http://example.com/a', 'https://user@example.com/a',

@@ -81,6 +81,9 @@ def test_industry_capture_is_shared_between_pools_and_loaded_from_task(tmp_path)
         actual = _registered_load_industry_source(tmp_path, '600900', DAY, tmp_path / result.value['manifest']['path'])
         assert actual['status'] == 'current' and actual['industry']['level1'] == '一级'
     assert len(calls) == 2
+    updates = tmp_path / 'stock-updates'
+    assert len(list((updates / 'reference-bodies').glob('*.bin'))) == 2
+    assert not list((updates / 'reference-snapshots').rglob('*.bin'))
 
 
 def test_custom_database_and_source_change_invalidate_archive(tmp_path):

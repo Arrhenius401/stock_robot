@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ from pypdf import PdfReader
 
 from radar.stocks.announcement_discovery import discover_announcements
 from radar.stocks.financial_extract import extract_cashflow_text
-from radar.stocks.source_archive import collect_documents
+from radar.stocks.source_archive import collect_documents, read_archived_pdf
 from radar.stocks.turnover_source import (
     collect_turnover_payload,
     load_turnover_source,
@@ -35,10 +36,11 @@ def annual_archive_provider(symbol: str, name: str | None, years: list[int], as_
         year = item.get('fiscal_year')
         if type(year) is not int:
             continue
-        path = archive_dir / str(item.get('file'))
-        if path.is_symlink() or not path.is_file() or path.resolve().parent != archive_dir.resolve():
+        try:
+            payload = read_archived_pdf(archive_dir, item, max_bytes=25 * 1024 * 1024)
+        except (OSError, ValueError):
             continue
-        text = '\n'.join(page.extract_text() or '' for page in PdfReader(str(path)).pages)
+        text = '\n'.join(page.extract_text() or '' for page in PdfReader(BytesIO(payload)).pages)
         parsed = extract_cashflow_text(text)
         compact = re.sub(r'\s+', '', text)
         headers = [compact[max(0, match.start() - 120):match.start() + 500]
