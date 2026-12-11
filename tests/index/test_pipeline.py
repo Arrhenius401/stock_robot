@@ -102,7 +102,6 @@ def test_global_compare_uses_common_end_and_keeps_market_sessions():
     from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexClosePriceData
     from index.build_compare import (
         build_global_comparison,
-        render_global_comparison_markdown,
     )
 
     contexts = []
@@ -120,4 +119,3 @@ def test_global_compare_uses_common_end_and_keeps_market_sessions():
     assert row["sample_count"] == 3 and row["max_drawdown_pct"] == pytest.approx(-45.0)
     assert row["return_pct"] == pytest.approx(10)
     assert sum(r["coverage"] == "partial" for r in result.rows) == 6
-    assert "| 指数名称" in render_global_comparison_markdown(result)

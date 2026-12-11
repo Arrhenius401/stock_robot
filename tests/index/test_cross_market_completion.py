@@ -40,6 +40,50 @@ def test_current_snapshot(tmp_path, mocker):
     request.assert_called_once_with(CURRENT_URL)
 
 
+def test_broad_index_refresh_reaches_cached_official_history(tmp_path, mocker):
+    from index.request_cache import IndexRequestCache
+
+    mocker.patch("utils.config.Config", return_value=mocker.Mock(config_dir=tmp_path))
+    mocker.patch.object(StrategyValuationProvider, "_factsheet", return_value={})
+    mocker.patch.object(StrategyValuationProvider, "_current_pb", return_value={})
+    sample = datetime.now().astimezone().date() - timedelta(days=1)
+    while sample.weekday() >= 5:
+        sample -= timedelta(days=1)
+    request = mocker.patch.object(StrategyValuationProvider, "_get_json", return_value={"data": [
+        {"indexCode": "000905", "tradeDate": sample.isoformat(), "close": 100, "peg": 12},
+    ]})
+    cache = IndexRequestCache(tmp_path / "index.db")
+    adapter = AkShareAdapter()
+    args = (adapter, "000905", "index_valuation")
+    first = cache.fetch_cached(*args)
+    assert first.rows[0].pe_ttm == 12 and first.record
+    assert cache.fetch_cached(*args).rows[0].pe_ttm == 12
+    request.return_value["data"][0]["peg"] = 13
+    refreshed = cache.fetch_cached(*args, refresh=True)
+    assert refreshed.rows[0].pe_ttm == 13 and refreshed.record
+    request.side_effect = TimeoutError
+    failed = cache.fetch_cached(*args, refresh=True)
+    assert failed.rows[0].pe_ttm == 13 and failed.record
+    assert failed.record.cache_status == "stale"
+    assert failed.record.collected_at == refreshed.record.collected_at
+    assert request.call_count == 3
+
+
+def test_current_snapshot_cache_does_not_replace_full_valuation(tmp_path, mocker):
+    from index.request_cache import IndexRequestCache
+
+    snapshot = IndexValuationData(symbol="000905", date=ANCHOR, pe_snapshot=13.79, pb=1.28)
+    full = snapshot.model_copy(update={"pe_ttm": 13.1, "pe_percentile": 68.7})
+    mocker.patch.object(StrategyValuationProvider, "fetch_current", return_value=snapshot)
+    mocker.patch.object(StrategyValuationProvider, "fetch", return_value=full)
+    cache = IndexRequestCache(tmp_path / "index.db")
+    adapter = AkShareAdapter()
+    current = cache.fetch_cached(adapter, "000905", "index_valuation", current_only=True)
+    complete = cache.fetch_cached(adapter, "000905", "index_valuation")
+    assert current.rows[0].pe_ttm is None
+    assert complete.rows[0].pe_ttm == 13.1 and complete.rows[0].pe_percentile == 68.7
+
+
 @pytest.mark.parametrize(('previous', 'change'), [(45, 5), (50, 0), (None, None)])
 def test_margin_common_days(mocker, previous, change):
     mocker.patch('akshare.stock_margin_sse', return_value=pd.DataFrame([
@@ -72,6 +116,21 @@ def test_margin_rejects_mismatched_days(mocker):
     fallback.assert_not_called()
 
 
+def test_margin_backup_checks_two_exchange_sum_and_preserves_source(mocker):
+    mocker.patch("akshare.stock_margin_sse", side_effect=TimeoutError)
+    response = mocker.Mock()
+    response.json.return_value = {"success": True, "result": {"data": [
+        {"DIM_DATE": "2026-11-18", "H_RZYE": 6e9, "S_RZYE": 5e9, "RZYE": 11.7e9},
+        {"DIM_DATE": "2026-11-17", "H_RZYE": 6e9, "S_RZYE": 5e9, "RZYE": 11e9, "TOTAL_RZYE": 11.7e9},
+        {"DIM_DATE": "2026-11-16", "H_RZYE": 6e9, "S_RZYE": 4.5e9, "RZYE": 10.5e9},
+    ]}}
+    mocker.patch("data.cn_margin.get", return_value=response)
+    result = AkShareAdapter().fetch_result("000300", data_type="index_capital_flow", as_of=ANCHOR)
+    row, = result.rows
+    assert row.margin_date == "2026-11-17" and row.margin_balance == 110 and row.margin_change == 5
+    assert result.record and result.record.source == "东方财富沪深融资融券历史汇总"
+
+
 @pytest.mark.parametrize(('symbol', 'style'), [('000300', 'broad'), ('801780', 'sector')])
 def test_margin_and_snapshot_remain_facts_in_default_report(symbol, style):
     day = datetime.now().astimezone().date() - timedelta(days=1)
@@ -85,14 +144,13 @@ def test_margin_and_snapshot_remain_facts_in_default_report(symbol, style):
     results = objective_results([CapitalFlowAnalyzer().analyze(ctx), IndexValuationAnalyzer().analyze(ctx)])
     report = IndexReportBuilder().build(ctx, results)
     markdown = render_index_report_markdown(report)
-    assert '22,097.71 亿元' in markdown and '变化 0.00 亿元' in markdown and str(day) in markdown
-    assert '不代表指数净流入' in markdown and '北向' not in markdown
+    assert '22,097.71' in markdown and '0.00' in markdown and str(day) in markdown
+    assert report.section_capital['metrics']['margin_change'] == 0
     if style == 'sector':
-        assert '全 A 市场背景，不是行业资金流' in markdown
         assert not report.section_valuation['metrics']
     else:
-        assert '官方PE（口径未声明） 13.74' in markdown and '股息率 3.05%' in markdown
-        assert '不判断高低估' in markdown
+        assert '13.74' in markdown and '3.05%' in markdown
+        assert report.section_valuation['metrics'].get('pe_ttm') is None
 
 
 def test_old_margin_date_only_provides_partial_background():

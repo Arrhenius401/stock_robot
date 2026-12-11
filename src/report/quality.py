@@ -428,5 +428,5 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 dimension["fields"].append({"label": "评估说明", "value": reason})
     from report.presentation import compact_quality
 
-    quality.update(compact_quality(quality))
+    quality.update(compact_quality(quality, stock=True))
     return quality

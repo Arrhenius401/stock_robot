@@ -1,6 +1,6 @@
 """离线单股买卖点研究：基准、时间滚动校准、锁参后留出评估。
 
-运行：.venv/Scripts/python -m backtest.daily_research --dataset <v4 构建目录> --output <新目录>
+运行：.venv/Scripts/python -m backtest.daily_research --dataset <构建目录> --output <新目录> --holdout-start YYYY-MM-DD
 """
 import argparse
 import hashlib
@@ -10,7 +10,7 @@ import subprocess
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from functools import cache, partial
 from pathlib import Path
 from typing import cast
@@ -20,7 +20,9 @@ import pandas as pd
 
 from backtest.daily import DailyBar, ShareExchange, TradingCosts, simulate_single_stock
 from backtest.daily_dataset import (
+    RESEARCH_HORIZONS,
     HistoricalScorer,
+    load_model_samples,
     load_samples,
     load_training,
     number,
@@ -182,17 +184,24 @@ def bar_from_quote(quote: dict | None, day: str, member: bool, signal: Signal | 
 
 
 class ResearchRun:
-    def __init__(self, root: Path, output: Path, *, resume: bool = False):
+    def __init__(self, root: Path, output: Path, *, holdout_start: str, resume: bool = False):
         self.root, self.output = root, output
         self.database = root / "hs300-daily-interface-candidates.sqlite"
         self.manifest = read_json(root / "manifest.json")
         actual = sha256(self.database)
-        if actual != self.manifest["database_sha256"]:
-            raise ValueError("v4 数据库散列与验收清单不一致")
+        accepted = self.manifest["database_sha256"]
+        if actual != accepted and not any(
+            Path(entry["to"]).resolve() == root and (entry["database_sha256"] or "").casefold() == actual
+            for relocation in (root.parent.parent).glob("relocation-*.json")
+            for entry in read_json(relocation)
+        ):
+            raise ValueError("数据库散列与快照清单不一致")
         self.share_exchanges = load_share_exchanges(self.database.resolve())
         output.mkdir(parents=True, exist_ok=resume)
-        if resume and read_json(output / "run.json")["database_sha256"] != actual:
-            raise ValueError("恢复运行的数据源与原运行不一致")
+        if resume:
+            original = read_json(output / "run.json")
+            if original["database_sha256"] != actual or original.get("holdout_start", "2025-01-01") != holdout_start:
+                raise ValueError("恢复运行的数据源或留出起点与原运行不一致")
         self.db = sqlite3.connect(output / "research.sqlite")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS supplemental_scores(code TEXT,day TEXT,payload TEXT,PRIMARY KEY(code,day));
@@ -211,6 +220,7 @@ class ResearchRun:
         self.costs = TradingCosts()
         write_json(output / ("resumed-run.json" if resume else "run.json"), {"created_at": datetime.now().astimezone().isoformat(),
                    "database": str(self.database), "database_sha256": actual,
+                   "holdout_start": holdout_start, "horizons": RESEARCH_HORIZONS,
                    "source_manifest_sha256": sha256(root / "sources.json"),
                    "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                    "research_sources": {p.name: sha256(p) for p in Path(__file__).parent.glob("daily*.py")},
@@ -335,23 +345,30 @@ class ResearchRun:
         return result_summary
 
 
-def run_research(root: Path, output: Path, *, baseline_only: bool = False, resume: bool = False) -> None:
+def run_research(
+    root: Path, output: Path, *, holdout_start: str, baseline_only: bool = False, resume: bool = False,
+) -> None:
+    boundary = date.fromisoformat(holdout_start)
+    holdout_end = read_json(root / "manifest.json")["settings"]["end"]
+    if boundary.isoformat() != holdout_start or not "2018-01-01" < holdout_start <= holdout_end:
+        raise ValueError(f"留出起点须为 2018-01-01 之后至 {holdout_end} 之间的 YYYY-MM-DD 日期")
+    development_end = (boundary - timedelta(days=1)).isoformat()
     if resume and (output / "holdout-lock.json").exists():
         raise ValueError("已进入留出评估的运行不能重新拟合参数；请保留锁定结果")
-    run = ResearchRun(root, output, resume=resume)
+    run = ResearchRun(root, output, holdout_start=holdout_start, resume=resume)
     try:
-        run.replay("baseline", "old", "2018-01-01", "2024-12-31", lambda _: Parameters())
+        run.replay("baseline", "old", "2018-01-01", development_end, lambda _: Parameters())
         if baseline_only:
             return
         folds, schedules = [], {"thresholds": {}, "weights": {}}
-        for year in range(2019, 2025):
-            train, purged = load_training(run.database, boundary=f"{year}-01-01")
+        for year in range(2019, int(development_end[:4]) + 1):
+            fold_start = f"{year}-01-01"
+            fold_stop = min(f"{year+1}-01-01", holdout_start)
+            train, purged = load_training(run.database, boundary=fold_start)
             train = stock_return_labels(train, root)
             print(f"训练 {year}: {len(train)} 条，清除跨折标签 {purged} 条", flush=True)
             fold = {"validation_year": year, "train_rows": len(train), "purged": purged, "models": {}}
-            with closing(sqlite3.connect(run.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-                validation = pd.read_sql_query("SELECT * FROM daily_model_eligibility WHERE model_status='eligible' AND split='development' AND day>=? AND day<?",
-                                               db, params=[f"{year}-01-01", f"{year+1}-01-01"])
+            validation = load_model_samples(run.database, start=fold_start, stop=fold_stop, labels_before=holdout_start)
             validation = stock_return_labels(validation, root)
             fold["old_labels"] = label_metrics(validation, Parameters())
             for name, schedule in schedules.items():
@@ -361,13 +378,14 @@ def run_research(root: Path, output: Path, *, baseline_only: bool = False, resum
                 fold["models"][name] = {"parameters": asdict(params), "validation_labels": label_metrics(validation, params)}
             folds.append(fold)
             write_json(output / "rolling-folds.json", folds)
-        run.replay("rolling", "old", "2019-01-01", "2024-12-31", lambda _: Parameters())
-        for name, schedule in schedules.items():
-            run.replay("rolling", name, "2019-01-01", "2024-12-31", lambda day, s=schedule: s[day[:4]])
+        if folds:
+            run.replay("rolling", "old", "2019-01-01", development_end, lambda _: Parameters())
+            for name, schedule in schedules.items():
+                run.replay("rolling", name, "2019-01-01", development_end, lambda day, s=schedule: s[day[:4]])
         # 两组均在开发期拟合并锁定，不按留出结果选模型。
-        train, purged = load_training(run.database, boundary="2025-01-01")
+        train, purged = load_training(run.database, boundary=holdout_start)
         train = stock_return_labels(train, root)
-        locked = {"label_basis": "stock_price_return", "training_rows": len(train), "purged": purged, "holdout_start": "2025-01-01", "models": {}}
+        locked = {"label_basis": "stock_price_return", "training_rows": len(train), "purged": purged, "holdout_start": holdout_start, "horizons": RESEARCH_HORIZONS, "models": {}}
         parameters = {}
         for name in schedules:
             params, candidates = fit_parameters(train, weights_enabled=name == "weights")
@@ -379,15 +397,15 @@ def run_research(root: Path, output: Path, *, baseline_only: bool = False, resum
         write_json(output / "holdout-lock.json", {"lock_sha256": lock_sha,
                    "locked_at": datetime.now().astimezone().isoformat(), "production_parameters_changed": False})
         print(f"参数已锁定 {lock_sha}，开始留出评估", flush=True)
-        with closing(sqlite3.connect(run.database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-            holdout = pd.read_sql_query("SELECT m.*,p.point_in_time_status FROM daily_model_eligibility m LEFT JOIN daily_point_in_time_eligibility p USING(code,day,split) WHERE m.model_status='eligible' AND m.split='holdout'", db)
+        holdout_stop = (date.fromisoformat(holdout_end) + timedelta(days=1)).isoformat()
+        holdout = load_model_samples(run.database, start=holdout_start, stop=holdout_stop)
         holdout = stock_return_labels(holdout, root)
         comparison = {}
         for name, params in {"old": Parameters(), **parameters}.items():
             comparison[name] = {"labels": label_metrics(holdout, params),
                                 "strict_labels": label_metrics(holdout.loc[holdout["point_in_time_status"] == "eligible"], params)}
-            run.replay("holdout", name, "2025-01-01", "2025-12-31", lambda _, p=params: p)
-            run.replay("strict-holdout", name, "2025-01-01", "2025-12-31", lambda _, p=params: p, strict=True)
+            run.replay("holdout", name, holdout_start, holdout_end, lambda _, p=params: p)
+            run.replay("strict-holdout", name, holdout_start, holdout_end, lambda _, p=params: p, strict=True)
         comparison["financial_version_coverage"] = {
             "development": train["point_in_time_status"].value_counts().to_dict(),
             "holdout": holdout["point_in_time_status"].value_counts().to_dict(),
@@ -403,10 +421,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="单股买卖点模型离线研究")
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="必须为不存在的新目录")
+    parser.add_argument("--holdout-start", required=True, help="留出集首个观察日，YYYY-MM-DD")
     parser.add_argument("--baseline-only", action="store_true")
     parser.add_argument("--resume", action="store_true", help="复用留出评估前的补算缓存，重新执行研究")
     args = parser.parse_args()
-    run_research(args.dataset.resolve(), args.output.resolve(), baseline_only=args.baseline_only, resume=args.resume)
+    run_research(args.dataset.resolve(), args.output.resolve(), holdout_start=args.holdout_start,
+                 baseline_only=args.baseline_only, resume=args.resume)
 
 
 if __name__ == "__main__":

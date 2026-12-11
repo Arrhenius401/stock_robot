@@ -2,24 +2,26 @@
 import json
 import logging
 import re
-from datetime import date
-from io import BytesIO
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import quote
 
-import requests
 from bs4 import BeautifulSoup
 
+from data.announcement_pdf import publish_pdf_excerpt
+from data.collection_runtime import get as collection_get
+from data.collection_state import ValueResult, make_record
 from data.us_sec import USER_AGENT, _source_cache
 
 logger = logging.getLogger(__name__)
+SOURCE = "SEC EDGAR 公告"
 
 
 def resolve_cik(ticker: str) -> int:
     cache = _source_cache()
     saved = cache.get("sec_tickers", "all", "v1")
     if saved is None:
-        response = requests.get("https://www.sec.gov/files/company_tickers.json",
+        response = collection_get("https://www.sec.gov/files/company_tickers.json",
                                 headers={"User-Agent": USER_AGENT}, timeout=10)
         response.raise_for_status()
         payload = response.json()
@@ -60,22 +62,16 @@ def parse_submissions(payload: dict[str, Any], limit: int = 5) -> list[dict[str,
 
 def fetch_filings(ticker: str) -> list[dict[str, Any]]:
     cik = resolve_cik(ticker)
-    response = requests.get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",
+    response = collection_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",
                             headers={"User-Agent": USER_AGENT}, timeout=10)
     response.raise_for_status()
     rows = parse_submissions(response.json())
     for row in rows:
         try:
-            body = requests.get(row["url"], headers={"User-Agent": USER_AGENT}, timeout=10)
+            body = collection_get(row["url"], headers={"User-Agent": USER_AGENT}, timeout=10)
             body.raise_for_status()
             if row["url"].lower().endswith(".pdf"):
-                from pypdf import PdfReader
-
-                text = ""
-                for page in PdfReader(BytesIO(body.content)).pages:
-                    text += page.extract_text() or ""
-                    if len(text) >= 1000:
-                        break
+                text = publish_pdf_excerpt(body.content, row["url"], _source_cache(), published_on=row["filingDate"])
             else:
                 soup = BeautifulSoup(body.content, "html.parser")
                 for tag in soup(["script", "style"]):
@@ -85,3 +81,24 @@ def fetch_filings(ticker: str) -> list[dict[str, Any]]:
         except Exception as error:  # noqa: BLE001 — 第三方正文解析隔离，元数据仍可展示
             logger.warning("SEC 正文失败 %s: %s", row["url"], type(error).__name__)
     return rows
+
+
+def fetch_filings_result(ticker: str) -> ValueResult[list[dict[str, Any]]]:
+    try:
+        items = fetch_filings(ticker)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        logger.warning("SEC 公告列表未取得 %s：%s", ticker, type(error).__name__)
+        return ValueResult(None, make_record(SOURCE, "failed", error_kind="fetch_failed",
+                                             error_message="SEC 公告列表未取得"))
+    missing = sum(not item.get("content") for item in items)
+    record = make_record(
+        SOURCE, "partial" if missing else "complete" if items else "empty",
+        collected_at=datetime.now().astimezone(), error_kind="partial_source" if missing else "",
+        error_message=f"{missing} 条公告正文未取得" if missing else "",
+    )
+    record.sources = [
+        {"source": SOURCE, "status": "success", "component": "公告列表"},
+        *({"source": SOURCE, "status": "success" if item.get("content") else "failed",
+           "component": "公告正文", "as_of": item["filingDate"]} for item in items),
+    ]
+    return ValueResult(items, record)

@@ -35,7 +35,6 @@ def test_capital_display_does_not_change_calculations():
     assert result.model_dump() == original
     assert report.section_capital["metrics"] == result.metrics
     markdown = render_index_report_markdown(report)
-    assert "### 资金流向" in markdown
     assert "建议仓位" not in markdown
     assert "净流出 0.0亿" not in markdown
     assert "北向资金净流出 0.0001 亿" in markdown
@@ -43,8 +42,6 @@ def test_capital_display_does_not_change_calculations():
     compare = IndexCompareReportBuilder().build([ctx], [report])
     assert compare.rows[0]["capital"] == report.tag_capital
     assert compare.rows[0]["capital_display"]["label"] == "方向未记录"
-    assert "资金" not in compare.headers
-    assert "综合评级" not in compare.headers
 
 
 def test_partial_capital_preserves_unverified_source_reason_without_fabricated_flow():

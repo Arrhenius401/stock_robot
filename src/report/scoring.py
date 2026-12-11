@@ -170,7 +170,7 @@ def quantitative_commentary(summary: ScoreSummary, state: str = "failed") -> str
     for row in summary.score_rows:
         value = f"{row['score']}/10" if row.get("score") != "N/A" else "未计分"
         lines.append(f"- {row['label']}：{value}。")
-    lines.append("本摘要仅陈述可用量化结果，具体经营趋势、风险与数据限制见对应章节。")
+    lines.append("本摘要仅陈述可用量化结果，风险与数据限制见对应章节。")
     return "\n".join(lines)
 
 

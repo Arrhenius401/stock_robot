@@ -49,13 +49,28 @@ def _reference(root: Path, entry: Any, *, need_size: bool = False) -> tuple[Path
     digest = entry.get('sha256')
     if not isinstance(digest, str) or re.fullmatch(r'[0-9a-f]{64}', digest) is None:
         raise ValueError('来源摘要无效')
-    path = _path(root, entry.get('path'))
+    if 'body_ref' in entry:
+        if entry['body_ref'] != digest or 'path' in entry:
+            raise ValueError('原文引用与来源摘要不一致')
+        path = reference_body_path(root, digest)
+    else:
+        path = _path(root, entry.get('path'))
     data = _bytes(path)
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError('来源摘要不匹配')
     if need_size and (type(entry.get('bytes')) is not int or entry['bytes'] != len(data)):
         raise ValueError('响应长度不匹配')
     return path, data
+
+
+def reference_body_path(run_dir: Path, digest: str) -> Path:
+    """把资料任务的正文引用限制在同一工作状态目录。"""
+    snapshots = run_dir.parent
+    updates = snapshots.parent
+    if snapshots.name != 'reference-snapshots' or updates.name != 'stock-updates':
+        raise ValueError('正文引用须来自基础资料任务')
+    _safe_path(run_dir)
+    return _path(updates, f'reference-bodies/{digest}.bin')
 
 
 def _unavailable(symbol: str, as_of: date, digest: str | None = None) -> dict[str, Any]:

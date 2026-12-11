@@ -159,6 +159,7 @@ def parse_tencent_quotes(text: str, requested: dict[str, str]) -> list[dict[str,
         # 官网前端独立映射 52 为 dynamic_ratio、53 为 lyr_ratio；不以二者代替 39。
         cap = finite(fields[45])
         rows.append({"symbol": symbol, "name": fields[1], "as_of": as_of,
+                     "price": finite(fields[3]), "price_as_of": as_of,
                      "pe_ttm": finite(fields[39]), "pb": finite(fields[46]),
                      "market_cap": finite(cap * 1e8) if cap is not None else None})
     return rows

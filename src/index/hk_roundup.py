@@ -3,6 +3,8 @@ import json
 import logging
 import math
 import re
+import sqlite3
+import time
 from collections import Counter
 from datetime import date, datetime
 from io import BytesIO
@@ -13,14 +15,17 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.schemas import IndexValuationData
+from data.source_files import SourceFileReceipt, ingest_source_file
 from index.hk_official import HISTORY_URL
 
 _HOME = "https://www.hsi.com.hk"
 _LIST = _HOME + "/content/wpb/hsil/en_hk/home.model.json"
 _SOURCE = "恒生指数公司月报"
 _ARCHIVE = "hsi_roundup_by_month"
+_LATEST = ("hsi_monthly_roundup", "hk", "last-success")
 logger = logging.getLogger(__name__)
 
 
@@ -39,21 +44,21 @@ def _report_paths(node: Any):
 
 
 def _get(url, **params):
-    response = requests.get(url, params=params, timeout=(3, 7))
+    response = collection_get(url, params=params, timeout=(3, 7))
     response.raise_for_status()
     return response
 
 
-def _load_month() -> dict:
+def _load_month(cache: CacheManager, previous_day: str | None) -> dict:
     links = set(_report_paths(_get(_LIST).json()))
     if not links:
         raise ValueError("官网未列出月报")
     catalog = _get(HISTORY_URL, data="allIndexes", language="en-hk").json()
-    return _read_month(_HOME + max(links), catalog)
+    return _collect_month(_HOME + max(links), catalog, cache, refresh_latest=True, previous_day=previous_day)
 
 
-def _read_month(url: str, catalog: dict) -> dict:
-    pages = [p.extract_text() for p in PdfReader(BytesIO(_get(url).content)).pages]
+def _parse_month(content: bytes, url: str, catalog: dict) -> dict:
+    pages = [p.extract_text() or "" for p in PdfReader(BytesIO(content)).pages]
     dated = re.search(r"All information as at (\d{1,2} [A-Za-z]{3} \d{4})", " ".join(pages))
     if not dated:
         raise ValueError("月报缺少观察日")
@@ -79,10 +84,29 @@ def _read_month(url: str, catalog: dict) -> dict:
     return {"date": str(day), "url": url, "values": values}
 
 
+def _collect_month(url: str, catalog: dict, cache: CacheManager, *,
+                   refresh_latest: bool = False, previous_day: str | None = None) -> dict:
+    fetched = time.time()
+
+    def parse(raw: bytes, receipt: SourceFileReceipt) -> dict:
+        data = _parse_month(raw, url, catalog)
+        if previous_day is not None and previous_day > data["date"]:
+            raise ValueError("官网返回的月报早于已保存的观察日")
+        return {**data, "sha256": receipt.sha256, "parser_version": 1, "observations": len(data["values"])}
+
+    def publish(data: dict, receipt: SourceFileReceipt) -> SourceFileReceipt:
+        cache.publish_source_snapshot(
+            _ARCHIVE, "hk", data["date"][:7], json.dumps(data), fetched, -1,
+            latest_by_date=(*_LATEST, 86400) if refresh_latest else None,
+        )
+        return receipt
+
+    return ingest_source_file(_get(url).content, parse=parse, publish=publish)
+
+
 def add_monthly_valuation(symbol: str, code: str, cache: CacheManager,
                           previous: ValueResult[IndexValuationData], *, refresh: bool = False) -> ValueResult[IndexValuationData]:
-    key = ("hsi_monthly_roundup", "hk", "last-success")
-    entry = cache.get_entry(*key)
+    entry = cache.get_entry(*_LATEST)
     now = datetime.now().astimezone()
     saved = None
     if entry:
@@ -103,12 +127,8 @@ def add_monthly_valuation(symbol: str, code: str, cache: CacheManager,
         if fresh and saved is not None:
             data = saved
         else:
-            data = _load_month()
-            if saved and saved["date"] > data["date"]:
-                raise ValueError("官网返回的月报早于已保存的观察日")
-            cache.put(*key, json.dumps(data), ttl_seconds=86400)
-            store_month(cache, data)
-    except (requests.RequestException, PdfReadError, ValueError, TypeError, KeyError, OSError) as error:
+            data = _load_month(cache, saved["date"] if saved else None)
+    except (requests.RequestException, PdfReadError, ValueError, TypeError, KeyError, OSError, sqlite3.Error) as error:
         error_message = str(error)
         if not saved:
             if previous.value is not None:
@@ -151,10 +171,6 @@ def add_monthly_valuation(symbol: str, code: str, cache: CacheManager,
                        error_kind="fetch_failed" if error_message else "", error_message=error_message))
 
 
-def store_month(cache: CacheManager, data: dict) -> None:
-    cache.put(_ARCHIVE, "hk", data["date"][:7], json.dumps(data), ttl_seconds=-1)
-
-
 def monthly_history(cache: CacheManager, code: str, end: date) -> dict[date, list[float]]:
     result = {}
     for offset in range(60):
@@ -189,10 +205,9 @@ def backfill() -> int:
         if cache.get("hsi_roundup_download", "hk", path):
             continue
         try:
-            data = _read_month(url, catalog)
-            store_month(cache, data)
+            data = _collect_month(url, catalog, cache)
             cache.put("hsi_roundup_download", "hk", path, data["date"], ttl_seconds=-1)
-        except (requests.RequestException, PdfReadError, ValueError, KeyError, TypeError, OSError) as error:
+        except (requests.RequestException, PdfReadError, ValueError, KeyError, TypeError, OSError, sqlite3.Error) as error:
             failures.append(path)
             logger.warning("月报未入库 %s：%s", url, error)
     print(f"已核对 {min(60, len(links))} 份公开月报，下载或解析失败 {len(failures)} 份。")

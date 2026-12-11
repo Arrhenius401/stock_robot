@@ -15,11 +15,10 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from agent.chat import ChatResponder
-from agent.executor import Executor
 from agent.graph import DEFAULT_CHECKPOINT_DIR
-from agent.memory import TaskStatus
 from agent.planner import Planner
 from agent.react import ReActExecutor
+from api.chat_runs import ChatRun
 from api.configuration import create_configuration_router
 from api.logs import create_logs_router
 from api.maintenance import create_maintenance_router
@@ -49,41 +48,6 @@ _TITLE_REFINE_TIMEOUT_SECONDS = 0.25
 def _json_safe(payload) -> dict:
     """将 payload 中的非 JSON 类型（date 等）转为字符串后重新解析"""
     return json.loads(json.dumps(payload, ensure_ascii=False, default=str))
-
-
-def _structured_tool_results(plan, memory) -> list[dict]:
-    """从计划步骤与 memory 工具消息配对出结构化结果
-
-    配对前提：Executor 只在步骤成功时写 role=="tool" 消息，且本轮消息
-    必然位于 memory 消息列表尾部（无其他写入者），故取最后 done_count 条
-    tool 消息按序配对——对 max_messages 截断免疫。
-    agent 降级路径先截断 react 孤立消息再走 Executor，该前提仍然成立。
-    """
-    done_count = sum(1 for s in plan.steps
-                     if s.tool_name and s.status == TaskStatus.DONE)
-    tool_msgs = [m for m in memory.messages
-                 if m["role"] == "tool"][-done_count:] if done_count else []
-    results = []
-    for step in plan.steps:
-        if not step.tool_name:
-            continue
-        content = None
-        message_id = None
-        if step.status == TaskStatus.DONE and tool_msgs:
-            tool_message = tool_msgs.pop(0)
-            content = tool_message["content"]
-            message_id = tool_message.get("message_id")
-        elif step.status == TaskStatus.DONE:
-            # 配对不变量被破坏时（理论上不应发生），记录日志便于诊断
-            logger.warning("结构化工具结果配对不完整: 步骤 %s 缺少对应 tool 消息", step.id)
-        results.append({
-            "tool": step.tool_name,
-            "symbol": (step.tool_args or {}).get("symbol"),
-            "status": step.status.value,
-            "content": content,
-            "message_id": message_id,
-        })
-    return results
 
 
 def _extract_stock_reports(
@@ -275,22 +239,6 @@ async def _finish_title_refinement(
                 logger.debug("已取消并回收会话 %s 的标题润色任务", session_id)
 
 
-async def _agent_fallback(executor, memory, goal: str) -> tuple[str, dict, list[dict]]:
-    """agent 模式降级：以 plan 单步执行目标，返回与 plan 模式一致的响应结构"""
-    from agent.memory import Plan, TaskStep
-
-    plan = Plan(goal=goal, steps=[TaskStep(id="step-1", description=goal)])
-    plan = await executor.execute(plan)
-    done = sum(1 for s in plan.steps if s.status == TaskStatus.DONE)
-    return (
-        f"目标: {goal}\n完成: {done}/1 步骤",
-        {"goal": goal, "mode": "plan", "steps": [
-            {"id": s.id, "description": s.description, "status": s.status.value}
-            for s in plan.steps]},
-        _structured_tool_results(plan, memory),
-    )
-
-
 def _build_signal_payload(final_score: float, config: Any | None = None) -> dict:
     """从配置加载信号映射并构造 API 信号字段（配置损坏时抛 ValueError 由边界兜底）"""
     from report.signal import SIGNAL_LABELS, derive_signal, load_signal_config
@@ -410,7 +358,7 @@ def create_app(
             return snapshot.core
         return core
 
-    async def _run_gold(snapshot, *, refresh_cache: bool = False) -> dict:
+    async def _run_gold(snapshot, *, refresh_cache: bool = False, objective: bool = False) -> dict:
         from utils.config import Config
 
         current_core = _snapshot_core(snapshot)
@@ -418,15 +366,17 @@ def create_app(
             config=snapshot.config if snapshot is not None else Config(),
             llm=getattr(current_core, "llm", None), output_dir=Path.cwd() / "reports",
         )
+        if objective:
+            return await asyncio.to_thread(service.run, refresh_cache=refresh_cache, objective=True)
         return await asyncio.to_thread(service.run, refresh_cache=refresh_cache)
 
-    async def _gold_chat(snapshot, manager, sid, memory) -> tuple[dict, list[dict]]:
+    async def _gold_chat(snapshot, manager, sid, memory) -> tuple[dict, list[dict], int | None]:
         payload = await _run_gold(snapshot)
         message_id = memory.add_message("assistant", encode_message_content(payload["markdown"]))
         results = [{"tool": "analyze_gold", "symbol": "GOLD", "status": "done",
                     "content": payload, "message_id": message_id}]
         artifacts = _persist_artifacts_if_present(manager, sid, results, memory=memory)
-        return payload, artifacts
+        return payload, artifacts, message_id
 
     def _build_agent(session_memory, agent_core):
         """按会话现建轻量 Planner/Executor/ChatResponder（无状态，构造廉价）"""
@@ -434,12 +384,8 @@ def create_app(
         assert agent_core is not None
         planner = Planner(llm=agent_core.llm, registry=agent_core.registry,
                           memory=session_memory)
-        executor = Executor(registry=agent_core.registry, memory=session_memory,
-                            model=agent_core.model,
-                            session_id=session_memory.session_id or "",
-                            persist_dir=str(DEFAULT_CHECKPOINT_DIR))
         chat_responder = ChatResponder(model=agent_core.model)
-        return planner, executor, chat_responder
+        return planner, chat_responder
 
     def _extract_session_id(body: dict, request: Request):
         return body.get("session_id") or request.headers.get("X-Session-Id")
@@ -517,6 +463,18 @@ def create_app(
             _raise_report_error(error)
         return JSONResponse(detail.to_dict())
 
+    @app.get("/api/v1/reports/{report_id}/objective")
+    async def objective_report_detail(report_id: str):
+        try:
+            detail = get_report_detail(_reports_root(), report_id)
+        except ReportLibraryError as error:
+            _raise_report_error(error)
+        kind = detail.report.type
+        payload = {"stock": detail.stock_payload, "index": detail.index_payload, "gold": detail.gold_payload}.get(kind)
+        if not payload or payload.get("analysis_mode") != "objective":
+            raise HTTPException(status_code=422, detail="原报告没有有效的客观内容快照")
+        return JSONResponse(_content_response({**payload, "report_id": report_id}, kind, detail.report.symbol))
+
     @app.get("/api/v1/reports/{report_id}/download")
     async def report_download(report_id: str):
         try:
@@ -535,98 +493,54 @@ def create_app(
         snapshot = _runtime_snapshot()
         agent_core = _snapshot_core(snapshot)
         if agent_core is None or sessions is None:
-            return JSONResponse({"response": f"[API 模式] 收到消息: {message}（Agent 核心未注入）",
-                                 "session_id": session_id or ""})
+            return JSONResponse({"response": "AI 对话不可用：Agent 核心未注入",
+                                 "session_id": session_id or "", "status": "failed"}, status_code=503)
 
+        run = None
+        sid = session_id or ""
         try:
-            sid, memory, history = sessions.begin_user_turn(session_id, message)
+            sid, memory, history, record = sessions.begin_run(session_id, message)
+            run = ChatRun(sessions, record, memory)
+            tool_results = []
             if is_gold_request(message):
-                payload, _ = await _gold_chat(snapshot, sessions, sid, memory)
-                return JSONResponse({"response": payload["markdown"], "session_id": sid,
-                                     "plan": {"goal": "黄金市场观察简报", "mode": "plan", "steps": []},
-                                     "tool_results": [{"tool": "analyze_gold", "symbol": "GOLD",
-                                                       "status": "done", "content": payload}]})
-            planner, executor, chat_responder = _build_agent(memory, agent_core)
-            plan = await asyncio.to_thread(planner.plan, message, history=history)
-            if plan.mode == "chat":
-                # 闲聊：ChatResponder 普通会话回复，跳过执行器并写入会话消息
-                started_at = time.monotonic()
-                normalized = await chat_responder.reply_content(message, memory, history=history)
-                reply = normalized["text"]
-                memory.add_message(
-                    "assistant", encode_message_content(
-                        reply,
-                        normalized.get("thinking", ""),
-                        thinking_duration_seconds=(
-                            time.monotonic() - started_at
-                            if normalized.get("thinking") else None
-                        )))
-                return JSONResponse({
-                    "response": reply,
-                    "plan": {"goal": plan.goal, "mode": "chat", "steps": []},
-                    "tool_results": [],
-                    "session_id": sid,
-                })
-            if plan.mode == "agent":
-                # agent 模式：自主循环执行；无模型或异常降级 plan 单步
-                react = ReActExecutor(registry=agent_core.registry, memory=memory,
-                                      model=agent_core.model, session_id=sid,
-                                      persist_dir=str(DEFAULT_CHECKPOINT_DIR))
-                try:
-                    outcome = await react.run(message, history=history)
-                    tool_results = [{
-                        "tool": tc["tool"],
-                        "symbol": tc["args"].get("symbol"),
-                        "status": "done" if tc["status"] == "success" else "error",
-                        "content": tc.get("summary", ""),
-                        "message_id": tc.get("message_id"),
-                    } for tc in outcome.tool_calls]
-                    artifact_results = [
-                        {**result, "content": tc.get("raw_output", result["content"])}
-                        for result, tc in zip(tool_results, outcome.tool_calls, strict=True)
-                    ]
-                    _persist_artifacts_if_present(
-                        sessions, sid, artifact_results, memory=memory)
-                    return JSONResponse({
-                        "response": outcome.final_reply,
-                        **({"thinking": outcome.thinking} if outcome.thinking else {}),
-                        "plan": {"goal": plan.goal, "mode": "agent", "steps": []},
-                        "tool_results": tool_results,
-                        "session_id": sid,
-                    })
-                except Exception as e:  # noqa: BLE001 — agent 失败降级 plan 单步
-                    logger.warning("agent 模式失败，降级 plan 单步: %s", e)
-                    response, plan_payload, tool_results = await _agent_fallback(
-                        executor, memory, message)
-                    memory.add_message(
-                        "assistant", encode_message_content(response, "思考中..."))
-                    _persist_artifacts_if_present(
-                        sessions, sid, tool_results, memory=memory)
-                    return JSONResponse({
-                        "response": response,
-                        "plan": plan_payload,
-                        "tool_results": tool_results,
-                        "session_id": sid,
-                    })
-            plan = await executor.execute(plan)
-            done = sum(1 for s in plan.steps if s.status == TaskStatus.DONE)
-            total = len(plan.steps)
-            tool_results = _structured_tool_results(plan, memory)
-            _persist_artifacts_if_present(
-                sessions, sid, tool_results, memory=memory)
-            return JSONResponse({
-                "response": f"目标: {plan.goal}\n完成: {done}/{total} 步骤",
-                "plan": {"goal": plan.goal, "mode": "plan", "steps": [
-                    {"id": s.id, "description": s.description, "status": s.status.value}
-                    for s in plan.steps
-                ]},
-                "tool_results": tool_results,
-                "session_id": sid,
-            })
-        except Exception as e:  # noqa: BLE001 — HTTP 边界兜底，返回 500 而非崩溃
-            logger.error("Agent 对话失败: %s", e)
-            return JSONResponse({"response": "处理请求时出错，请稍后重试",
-                                 "session_id": session_id or ""}, status_code=500)
+                payload, _, assistant_id = await _gold_chat(snapshot, sessions, sid, memory)
+                reply = payload["markdown"]
+                thinking = ""
+                mode = "gold"
+            else:
+                if agent_core.model is None:
+                    raise RuntimeError("AI 对话未启用：请在配置中设置模型和 API Key")
+                planner, responder = _build_agent(memory, agent_core)
+                route = await asyncio.to_thread(planner.plan, message, history=history)
+                mode = route.mode
+                if mode == "chat":
+                    normalized = await responder.reply_content(message, memory, history=history, strict=True)
+                    reply, thinking = normalized["text"], normalized.get("thinking", "")
+                    assistant_id = memory.add_message("assistant", encode_message_content(reply, thinking))
+                else:
+                    react = ReActExecutor(agent_core.registry, memory, model=agent_core.model,
+                                          session_id=sid, persist_dir=str(DEFAULT_CHECKPOINT_DIR))
+                    outcome = await react.run(message, history=history, on_event=run.event)
+                    reply, thinking = outcome.final_reply, outcome.thinking
+                    assistant_id = outcome.assistant_message_id
+                    tool_results = [{"tool": tc["tool"], "symbol": tc["args"].get("symbol"),
+                                     "status": "done" if tc["status"] == "success" else "error",
+                                     "content": tc.get("summary", ""),
+                                     "message_id": tc.get("message_id")} for tc in outcome.tool_calls]
+                    archive_results = [{**result, "content": tc.get("raw_output", result["content"])}
+                                       for result, tc in zip(tool_results, outcome.tool_calls, strict=True)]
+                    _persist_artifacts_if_present(sessions, sid, archive_results, memory=memory)
+            run.event({"type": "text", "content": reply, "thinking": thinking})
+            run.finish("completed", assistant_message_id=assistant_id)
+            return JSONResponse({"response": reply, "thinking": thinking, "mode": mode,
+                                 "tool_results": tool_results, "session_id": sid,
+                                 "run_id": record["run_id"], "status": "completed"})
+        except Exception as exc:  # noqa: BLE001 — HTTP 会话执行边界，保留部分内容并明确失败
+            logger.error("Agent 对话失败: %s", exc)
+            error = "AI 对话未启用：请在配置中设置模型和 API Key" if agent_core.model is None and not is_gold_request(message) else "本次回复未完成，请稍后重试"
+            if run is not None:
+                run.fail(error)
+            return JSONResponse({"response": error, "session_id": sid, "status": "failed"}, status_code=500)
 
     @app.post("/api/v1/chat/stream")
     async def chat_stream(request: Request):
@@ -642,25 +556,31 @@ def create_app(
         async def event_stream():
             yield f"data: {json.dumps({'type': 'start', 'message': message}, ensure_ascii=False)}\n\n"
             if stream_core is None or sessions is None:
-                yield f"data: {json.dumps({'type': 'text', 'content': '[API 模式] Agent 核心未注入'}, ensure_ascii=False)}\n\n"
+                yield f"data: {json.dumps({'type': 'error', 'message': 'AI 对话不可用：Agent 核心未注入'}, ensure_ascii=False)}\n\n"
                 yield f"data: {json.dumps({'type': 'done'})}\n\n"
                 return
 
             session_id = _extract_session_id(body, request)
             queue: asyncio.Queue = asyncio.Queue()
 
-            def on_progress(stage, current, total, label):
-                queue.put_nowait({"type": "progress", "stage": stage,
-                                  "current": current, "total": total, "label": label})
-
             async def run_agent():
+                run = None
                 try:
                     # 事件流入口已校验 sessions 注入，复制到局部变量并断言收窄类型
                     manager = sessions
                     assert manager is not None
                     current_core = stream_core
                     assert current_core is not None
-                    sid, memory, history = manager.begin_user_turn(session_id, message)
+                    sid, memory, history, record = manager.begin_run(session_id, message)
+                    run = ChatRun(manager, record, memory)
+
+                    def emit(event):
+                        run.event(event)
+                        queue.put_nowait(event)
+
+                    await queue.put({"type": "session", "session_id": sid,
+                                     "run_id": record["run_id"],
+                                     "user_message_id": record["user_message_id"]})
                     local_title = derive_session_title(message)
                     should_refine_title = False
                     try:
@@ -701,119 +621,48 @@ def create_app(
                         )
 
                     if is_gold_request(message):
-                        await queue.put({"type": "plan", "goal": "黄金市场观察简报",
-                                         "mode": "gold", "steps": [], "session_id": sid})
-                        await queue.put({"type": "progress", "stage": "gold", "current": 0,
-                                         "total": 1, "label": "采集黄金价格与观察数据，生成简报"})
-                        payload, artifacts = await _gold_chat(snapshot, manager, sid, memory)
-                        await queue.put({"type": "text", "content": payload["markdown"]})
+                        emit({"type": "progress", "stage": "gold", "label": "正在采集黄金市场资料…"})
+                        payload, artifacts, assistant_id = await _gold_chat(snapshot, manager, sid, memory)
+                        emit({"type": "text", "content": payload["markdown"]})
                         for artifact_event in artifacts:
-                            await queue.put({"type": "artifact", **artifact_event})
-                        await queue.put({"type": "done"})
-                        return
-                    planner, executor, chat_responder = _build_agent(memory, current_core)
-                    plan = await asyncio.to_thread(planner.plan, message, history=history)
-                    if plan.mode == "chat":
-                        # 闲聊：模型 token 到达即转成正文增量，避免用户等待整段回复。
-                        reply_parts: list[str] = []
-                        thinking_parts: list[str] = []
-                        started_at = time.monotonic()
-                        async for chunk in chat_responder.stream_reply_content(message, memory, history=history):
-                            if chunk["text"]:
-                                reply_parts.append(chunk["text"])
-                                await queue.put({"type": "text_delta",
-                                                 "content": chunk["text"]})
-                            if chunk.get("thinking"):
-                                thinking_parts.append(chunk["thinking"])
-                                await queue.put({"type": "thinking",
-                                                 "content": chunk["thinking"]})
-                        reply = "".join(reply_parts)
-                        normalized = {"text": reply}
-                        if thinking_parts:
-                            normalized["thinking"] = "".join(thinking_parts)
-                        memory.add_message(
-                            "assistant", encode_message_content(
-                                reply,
-                                normalized.get("thinking", ""),
-                                thinking_duration_seconds=(
-                                    time.monotonic() - started_at
-                                    if normalized.get("thinking") else None
-                                )))
-                        event = {"type": "text", "content": reply}
-                        if normalized.get("thinking"):
-                            event["thinking"] = normalized["thinking"]
-                        await queue.put(event)
-                        await finish_title()
-                        await queue.put({"type": "done"})
-                        return
-                    if plan.mode == "agent":
-                        # agent 模式：plan 事件空步骤（携带 session_id 供前端接管会话），
-                        # 实时 thinking/tool_call/tool_result 事件，最终 text 事件收尾
-                        await queue.put({"type": "plan", "goal": plan.goal,
-                                         "steps": [], "session_id": sid})
-                        react = ReActExecutor(
-                            registry=current_core.registry, memory=memory,
-                            model=current_core.model,
-                            session_id=sid, persist_dir=str(DEFAULT_CHECKPOINT_DIR))
-                        try:
-                            outcome = await react.run(message, on_event=queue.put_nowait, history=history)
-                            tool_results = [{
-                                "tool": tc["tool"],
-                                "symbol": tc["args"].get("symbol"),
-                                "status": "done"
-                                if tc["status"] == "success" else "error",
-                                "content": tc.get("summary", ""),
-                                "message_id": tc.get("message_id"),
-                            } for tc in outcome.tool_calls]
-                            event = {"type": "text", "content": outcome.final_reply}
-                            if outcome.thinking:
-                                event["thinking"] = outcome.thinking
-                            await queue.put(event)
-                            artifact_results = [
-                                {**result,
-                                 "content": tc.get("raw_output", result["content"])}
-                                for result, tc in zip(
-                                    tool_results, outcome.tool_calls, strict=True)
-                            ]
-                            for artifact_event in _persist_artifacts_if_present(
-                                    manager, sid, artifact_results, memory=memory):
-                                await queue.put({"type": "artifact", **artifact_event})
-                        except Exception as e:  # noqa: BLE001 — agent 失败降级 plan 单步
-                            logger.warning("agent 模式失败，降级 plan 单步: %s", e)
-                            summary, _, tool_results = await _agent_fallback(
-                                executor, memory, message)
-                            # 降级结果也写入会话，确保切换会话后正文与思考占位仍可恢复。
-                            memory.add_message(
-                                "assistant",
-                                encode_message_content(summary, "思考中..."),
-                            )
-                            await queue.put({"type": "result",
-                                             "summary": summary,
-                                             "tool_results": tool_results})
-                            for artifact_event in _persist_artifacts_if_present(
-                                    manager, sid, tool_results, memory=memory):
-                                await queue.put({"type": "artifact", **artifact_event})
-                        await finish_title()
-                        await queue.put({"type": "done"})
-                        return
-                    await queue.put({"type": "plan", "goal": plan.goal,
-                                     "mode": "plan",
-                                     "steps": [s.description for s in plan.steps],
-                                     "session_id": sid})
-                    plan = await executor.execute(plan, on_progress=on_progress)
-                    done = sum(1 for s in plan.steps if s.status == TaskStatus.DONE)
-                    total = len(plan.steps)
-                    tool_results = _structured_tool_results(plan, memory)
-                    await queue.put({"type": "result",
-                                     "summary": f"目标: {plan.goal}\n完成: {done}/{total} 步骤",
-                                     "tool_results": tool_results})
-                    for artifact_event in _persist_artifacts_if_present(
-                            manager, sid, tool_results, memory=memory):
-                        await queue.put({"type": "artifact", **artifact_event})
+                            emit({"type": "artifact", **artifact_event})
+                    else:
+                        if current_core.model is None:
+                            raise RuntimeError("AI 对话未启用：请在配置中设置模型和 API Key")
+                        planner, responder = _build_agent(memory, current_core)
+                        route = await asyncio.to_thread(planner.plan, message, history=history)
+                        if route.mode == "chat":
+                            async for chunk in responder.stream_reply_content(message, memory, history=history, strict=True):
+                                if chunk.get("thinking"):
+                                    emit({"type": "thinking", "content": chunk["thinking"]})
+                                if chunk["text"]:
+                                    emit({"type": "text_delta", "content": chunk["text"]})
+                            assistant_id = memory.add_message("assistant", encode_message_content(run.content, run.thinking))
+                            emit({"type": "text", "content": run.content, "thinking": run.thinking})
+                        else:
+                            react = ReActExecutor(current_core.registry, memory, model=current_core.model,
+                                                  session_id=sid, persist_dir=str(DEFAULT_CHECKPOINT_DIR))
+                            outcome = await react.run(message, history=history, on_event=emit)
+                            assistant_id = outcome.assistant_message_id
+                            emit({"type": "text", "content": outcome.final_reply, "thinking": outcome.thinking})
+                            results = [{"tool": tc["tool"], "symbol": tc["args"].get("symbol"),
+                                        "status": "done" if tc["status"] == "success" else "error",
+                                        "content": tc.get("raw_output", tc.get("summary", "")),
+                                        "message_id": tc.get("message_id")} for tc in outcome.tool_calls]
+                            for artifact_event in _persist_artifacts_if_present(manager, sid, results, memory=memory):
+                                emit({"type": "artifact", **artifact_event})
+                    run.finish("completed", assistant_message_id=assistant_id)
                     await finish_title()
-                except Exception as e:  # noqa: BLE001 — SSE 流内兜底，错误以事件返回
-                    logger.error("Agent 流式对话失败: %s", e)
-                    await queue.put({"type": "error", "message": "处理请求时出错，请稍后重试"})
+                except asyncio.CancelledError:
+                    if run is not None:
+                        run.fail("连接中断", "interrupted")
+                    raise
+                except Exception as exc:  # noqa: BLE001 — SSE 执行边界，保存失败并转发可重试错误
+                    logger.error("Agent 流式对话失败: %s", exc)
+                    error = "AI 对话未启用：请在配置中设置模型和 API Key" if (stream_core is None or stream_core.model is None) and not is_gold_request(message) else "本次回复未完成，请稍后重试"
+                    if run is not None:
+                        run.fail(error)
+                    await queue.put({"type": "error", "message": error})
                 await queue.put({"type": "done"})
 
             task = asyncio.create_task(run_agent())
@@ -897,25 +746,39 @@ def create_app(
         """按来源刷新官方目录；源失败时保留上次成功快照。"""
         from data.index_catalog_sources import (
             fetch_cni_catalog,
-            fetch_csi_catalog,
+            fetch_csi_catalog_snapshot,
             fetch_hsi_catalog,
-            sync_catalog,
+            refresh_catalog_result,
         )
         from data.nasdaq_catalog import fetch_nasdaq_catalog
 
         fetchers = {"hsi": fetch_hsi_catalog, "cni": fetch_cni_catalog,
-                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2"),
+                    "csi1": lambda: fetch_csi_catalog_snapshot("1"), "csi2": lambda: fetch_csi_catalog_snapshot("2"),
                     "nasdaq": fetch_nasdaq_catalog}
         fetch = fetchers.get(source)
         if fetch is None:
             raise HTTPException(status_code=422, detail="不支持的指数目录来源")
         path = Path.cwd() / ".stock_robot" / f"index-catalog-{source}.json"
-        try:
-            entries, state = await asyncio.to_thread(sync_catalog, path, fetch, refresh=True)
-            return {"source": source, "state": state, "total": len(entries)}
-        except Exception as error:  # noqa: BLE001 — 第三方接口隔离，保留安全错误
-            logger.warning("指数目录更新失败 %s：%s", source, error)
-            return JSONResponse({"source": source, "state": "failed", "error": "目录更新失败"}, status_code=502)
+        entries, state, record = await asyncio.to_thread(refresh_catalog_result, path, fetch, source)
+        logger.info("指数目录刷新 %s", record)
+        if state == "failed":
+            return JSONResponse({"source": source, "state": state, "error": record.error_message}, status_code=502)
+        return {"source": source, "state": state, "total": len(entries)}
+
+    def _content_response(payload: dict, kind: str, symbol: str, path: Path | None = None) -> dict:
+        import base64
+
+        from report.content import tool_report
+
+        document = payload.get("objective_report")
+        if not isinstance(document, dict):
+            raise HTTPException(status_code=422, detail="本次报告没有可用的客观内容快照")
+        if path is not None:
+            relative = path.resolve().relative_to(_reports_root().resolve()).as_posix()
+            report_id = base64.urlsafe_b64encode(relative.encode()).decode().rstrip("=")
+        else:
+            report_id = payload["report_id"]
+        return tool_report(document, report_id=report_id, kind=kind, symbol=symbol)
 
     @app.post("/api/v1/analyze")
     async def analyze(request: Request):
@@ -927,10 +790,12 @@ def create_app(
                                  "price": {"bars": 0, "start": None, "end": None,
                                            "cache_status": "unknown", "sources": []},
                                  "retryable": False}, status_code=422)
+        objective = body.get("report_format") == "objective_json"
         snapshot = _runtime_snapshot()
         if is_gold_request(symbol):
             try:
-                return JSONResponse(await _run_gold(snapshot, refresh_cache=body.get("refresh_cache") is True))
+                payload = await _run_gold(snapshot, refresh_cache=body.get("refresh_cache") is True, objective=objective)
+                return JSONResponse(_content_response(payload, "gold", "GOLD") if objective else payload)
             except Exception as exc:  # noqa: BLE001, RUF100 — 分析入口服务隔离
                 logger.exception("黄金报告生成失败")
                 raise HTTPException(status_code=500, detail="黄金报告生成失败，请重试") from exc
@@ -955,14 +820,18 @@ def create_app(
         market = symbol_market(symbol)
         name = await asyncio.to_thread(resolve_name, symbol) or symbol
 
+        pipeline = agent_core.pipeline
+        if objective:
+            from analysis.mode import objective_pipeline
+            pipeline = objective_pipeline(pipeline)
         try:
             # 两市场显式刷新都跳过数据缓存，同行专用快照同步刷新。
             if body.get("refresh_cache") is True:
                 results, commentary, ctx = await asyncio.to_thread(
-                    agent_core.pipeline.run, symbol, name, market=market, refresh_cache=True)
+                    pipeline.run, symbol, name, market=market, refresh_cache=True)
             else:
                 results, commentary, ctx = await asyncio.to_thread(
-                    agent_core.pipeline.run, symbol, name, market=market)
+                    pipeline.run, symbol, name, market=market)
             if market in {"a-shares", "hk", "us"}:
                 from report.quality import has_usable_facts
 
@@ -1004,6 +873,8 @@ def create_app(
                 payload["commentary_retry_id"] = commentary_store.remember(CommentaryContext(
                     symbol, name, results, commentary, ctx, signal_cfg, output_path=saved_path,
                 ))
+            if objective:
+                return JSONResponse(_json_safe(_content_response(payload, "stock", symbol, saved_path)))
             return JSONResponse(_json_safe(payload))
         except HTTPException:
             raise
@@ -1015,7 +886,9 @@ def create_app(
     async def gold(request: Request):
         body = await request.json()
         try:
-            return JSONResponse(await _run_gold(_runtime_snapshot(), refresh_cache=body.get("refresh_cache") is True))
+            objective = body.get("report_format") == "objective_json"
+            payload = await _run_gold(_runtime_snapshot(), refresh_cache=body.get("refresh_cache") is True, objective=objective)
+            return JSONResponse(_content_response(payload, "gold", "GOLD") if objective else payload)
         except Exception as exc:  # noqa: BLE001, RUF100 — 黄金服务边界，提供可重试错误
             logger.exception("黄金报告生成失败")
             raise HTTPException(status_code=500, detail="黄金报告生成失败，请重试") from exc
@@ -1221,12 +1094,24 @@ def create_app(
         if not targets:
             raise HTTPException(status_code=422, detail="；".join(errors))
 
+        objective = body.get("report_format") == "objective_json"
+        pipeline = agent_core.index_pipeline
+        if objective:
+            from analysis.mode import objective_pipeline
+            if len(targets) != 1:
+                raise HTTPException(status_code=422, detail="客观工具报告每次只接受一个指数")
+            pipeline = objective_pipeline(pipeline)
         try:
-            result = await asyncio.to_thread(agent_core.index_pipeline.run, targets, refresh_cache=True) if body.get("refresh_cache") is True else await asyncio.to_thread(agent_core.index_pipeline.run, targets)
+            result = await asyncio.to_thread(pipeline.run, targets, refresh_cache=True) if body.get("refresh_cache") is True else await asyncio.to_thread(pipeline.run, targets)
             for report in result.reports:
                 if report.code in requested:
                     report.requested_instrument = requested[report.code]
-                _save_web_index_report(report)
+                saved_path = _save_web_index_report(report)
+                if objective:
+                    from report.objective import index_content
+                    # 与归档使用同一份内容，响应不包含内部分析对象。
+                    return JSONResponse(_json_safe(_content_response(
+                        {"objective_report": index_content(report).document}, "index", report.code, saved_path)))
             compare = None
             if result.compare is not None:
                 compare = {"headers": result.compare.headers, "valuation_cutoff": getattr(result.compare, "valuation_cutoff", ""),
@@ -1569,7 +1454,7 @@ def create_app(
     # 按注册顺序匹配，API 路由优先）
     import os
 
-    from fastapi.staticfiles import StaticFiles
+    from api.static_files import WebStaticFiles
 
     static_dir = os.path.join(os.path.dirname(__file__), "static")
     if os.path.isdir(static_dir):
@@ -1580,7 +1465,7 @@ def create_app(
             """首页不缓存，确保本地服务重启后立即加载当前版本入口。"""
             return FileResponse(index_path, headers={"Cache-Control": "no-store"})
 
-        app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
+        app.mount("/", WebStaticFiles(directory=static_dir, html=True), name="static")
 
     return app
 

@@ -347,7 +347,6 @@ def test_hk_audit_cleanup_rechecks_manifest_and_monthly_data(tmp_path):
 
     from data.cache import CacheManager
     from index.hk_audit_cleanup import run
-    from index.hk_roundup import store_month
 
     root = tmp_path / "tmp"
     reports = root / "hsi-month-audit"
@@ -358,7 +357,7 @@ def test_hk_audit_cleanup_rechecks_manifest_and_monthly_data(tmp_path):
     for month in range(1, 4):
         data = {"date": f"2026-{month:02}-20", "url": f"https://www.hsi.com.hk/{month}",
                 "values": {"00001.00": [12, 3]}}
-        store_month(cache, data)
+        cache.put("hsi_roundup_by_month", "hk", data["date"][:7], json.dumps({**data, "sha256": "example"}), ttl_seconds=-1)
         (reports / f"2026{month:02}21T000000.pdf.json").write_text(json.dumps(data), encoding="utf-8")
     assert run(root, folder) == {"files": 3, "verified": 3}
     changed = reports / "20260221T000000.pdf.json"

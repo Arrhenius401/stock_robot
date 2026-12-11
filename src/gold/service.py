@@ -74,6 +74,9 @@ def load_gold_snapshot(path: Path, markdown: str) -> dict[str, Any] | None:
                 raise TypeError("黄金报告观察数据无效")
         elif schema is not None or not isinstance(payload.get("long_term"), dict):
             raise TypeError("黄金报告快照版本或事实结构无效")
+        if payload.get("objective_report") is not None:
+            from report.content import validate_content
+            validate_content(payload["objective_report"])
         json.dumps(payload, allow_nan=False)
         return payload
     except (OSError, ValueError, TypeError) as exc:
@@ -99,7 +102,7 @@ class GoldService:
         self.renderer = renderer
 
     def run(self, *, refresh_cache: bool = False, no_llm: bool = False,
-            now: datetime | None = None, save: bool = True) -> dict[str, Any]:
+            now: datetime | None = None, save: bool = True, objective: bool = False) -> dict[str, Any]:
         if self.collector is None:
             from gold.data import GoldCollector
             self.collector = GoldCollector(config_dir=self.config.config_dir, rules=self.rules)
@@ -141,7 +144,14 @@ class GoldService:
                         for key, series in collection.series.items()],
             "commentary": "", "commentary_status": "not_used",
         })
-        if self.renderer is None:
+        if objective:
+            from gold.objective import gold_content
+
+            content = gold_content(payload)
+            payload["objective_report"] = content.document
+            payload["analysis_mode"] = "objective"
+            markdown = content.markdown()
+        elif self.renderer is None:
             from gold.report import render_gold_markdown
             markdown = render_gold_markdown(payload)
         else:

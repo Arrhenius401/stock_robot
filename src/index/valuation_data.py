@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from data.collection_runtime import get as collection_get
 from data.schemas import IndexValuationData
 from index.strategy_data import StrategyDataProvider, finite_number
 
@@ -15,6 +16,7 @@ CURRENT_NAMES = {
     "000009": "上证380", "000015": "红利指数", "000922": "中证红利", "000905": "中证500",
 }
 CURRENT_PE_BASIS = "官方当前PE（来源字段pe，口径未声明）"
+CSI_MONTHLY_PE_SOURCE = "中证指数日频滚动PE（计算用股本，取每月末交易日）"
 
 
 def _date(value: Any) -> date | None:
@@ -53,14 +55,13 @@ class StrategyValuationProvider(StrategyDataProvider):
     def _get_json(self, url: str, params: dict | None = None) -> dict:
         if self.request_timeout is None:
             return super()._get_json(url, params)
-        import requests
-        response = requests.get(url, params=params, timeout=self.request_timeout)
+        response = collection_get(url, params=params, timeout=self.request_timeout)
         response.raise_for_status()
         return response.json()
 
     def _factsheet(self, symbol: str, provider: str, end: date) -> dict:
         from index.valuation_factsheet import fetch_factsheet
-        return fetch_factsheet(symbol, provider, end, self.request_timeout or self.timeout)
+        return fetch_factsheet(symbol, provider, end, self.request_timeout or self.timeout, cache=self._cache)
 
     def _current_pb(self, symbol: str, end: date) -> dict:
         if symbol not in CURRENT_NAMES:
@@ -118,7 +119,8 @@ class StrategyValuationProvider(StrategyDataProvider):
                 return {}
             if snapshot.get("symbol") != symbol or sampled is None or not 0 <= (end - sampled).days <= max_age:
                 raise ValueError("官方快照代码、日期无效或已过期")
-            self._write_cached(kind, key, {"ok": True, "value": snapshot})
+            if kind != "valuation_factsheet" or "sha256" not in snapshot:
+                self._write_cached(kind, key, {"ok": True, "value": snapshot})
             return snapshot
         except Exception as exc:  # noqa: BLE001, RUF100 — 快照网络与 PDF 解析边界独立降级
             logger.warning("官方估值源 %s %s 失败: %s", kind, symbol, exc)
@@ -154,6 +156,26 @@ class StrategyValuationProvider(StrategyDataProvider):
             except Exception as exc:  # noqa: BLE001 — AkShare 请求和解析独立降级
                 logger.warning("沪深300月频估值获取失败 %s: %s", key, type(exc).__name__)
         return result
+
+    def fetch_csi300_official_monthly_pe(self, end: date) -> dict[date, float]:
+        """按实际月末行情日取值，缺 PE 的月份留空。"""
+        try:
+            rows = self.fetch_official_history("000300", end)
+        except Exception as exc:  # noqa: BLE001 — 官方行情请求和解析边界
+            logger.warning("中证沪深300月末PE不可用：%s", type(exc).__name__)
+            return {}
+        months: dict[tuple[int, int], tuple[date, float | None]] = {}
+        for row in rows:
+            day = _date(row.get("tradeDate"))
+            if (row.get("indexCode") != "000300" or day is None or not _start(end) <= day <= end
+                    or day.weekday() >= 5 or _positive(row.get("close")) is None):
+                continue
+            month = (day.year, day.month)
+            if month == (end.year, end.month) and (end + timedelta(days=1)).month == end.month:
+                continue
+            if month not in months or day > months[month][0]:
+                months[month] = (day, _positive(row.get("peg")))
+        return dict(sorted((day, pe) for day, pe in months.values() if pe is not None))
 
     def fetch_sw(self, symbol: str, end: date) -> IndexValuationData | None:
         """按截止日缓存申万一级行业整批估值。"""

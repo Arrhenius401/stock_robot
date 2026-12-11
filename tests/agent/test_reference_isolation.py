@@ -4,9 +4,8 @@ import json
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 
-from agent.memory import Memory, TaskStep
+from agent.memory import Memory
 from agent.react import ReActExecutor, _as_lc_tool
-from agent.tool_selector import ToolSelector
 from agent.tools import ToolRegistry, ToolResult
 from tests.agent.fake_chat_model import FakeChatModel
 
@@ -61,10 +60,3 @@ def test_plan_tool_history_keeps_raw_user_data_but_hides_it_from_future_models(t
     assert "987654321" not in str(model_context)
     assert "123" in str(model_context)
     assert memory.messages[0]["content"].endswith(serialized(payload()))
-
-
-def test_plan_tool_selector_omits_reference_fields():
-    selector = ToolSelector(registry=ToolRegistry())
-    messages = selector._build_messages(TaskStep(id="one", description="继续分析"), [
-        {"step_id": "previous", "status": "success", "data": payload()}])
-    assert "987654321" not in str(messages) and "123" in str(messages)

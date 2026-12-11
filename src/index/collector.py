@@ -12,6 +12,7 @@ from core.registry import Registry
 from data.akshare import AkShareAdapter
 from data.base import CollectionResult
 from data.collection_policies import index_policy_for
+from data.collection_runtime import CollectionRuntime, current_runtime, request_deadline
 from data.collection_state import make_record
 from data.global_index import (
     GLOBAL_INDEX_MARKETS,
@@ -39,6 +40,20 @@ _STEP_FIELDS = {
     "index_capital_flow": "capital_flow", "index_sentiment": "news_items", "benchmark": "benchmark_prices",
 }
 _Step = tuple[str, str, Callable[[IndexAnalysisContext], None]]
+
+
+def _record_step_failure(ctx: IndexAnalysisContext, kind: str, error_kind: str, message: str) -> None:
+    """估值已有快照时保留其来源和日期，后续历史故障仅降低完整性。"""
+    previous = ctx.collection_records.get(kind)
+    available = kind == "index_valuation" and ctx.valuation_data is not None
+    ctx.collection_records[kind] = make_record(
+        previous.source if available and previous else "指数采集",
+        "partial" if available else "failed", diagnostic=previous if available else None,
+        collected_at=previous.collected_at if available and previous else None,
+        cache_status=previous.cache_status if available and previous else "live",
+        error_kind=error_kind,
+        error_message=f"{message}，保留已取得的估值快照" if available else message,
+    )
 
 INDEX_COLLECT_LABELS = {
     "index_price": "采集行情数据",
@@ -80,6 +95,8 @@ class IndexDataCollector:
 
     def _fetch_result(self, symbol: str, *, data_type: str, refresh: bool = False, **kwargs) -> CollectionResult:
         if not self.cache_requests:
+            if refresh and data_type == "index_valuation" and isinstance(self._adapter, AkShareAdapter):
+                kwargs["refresh"] = True
             return self._adapter.fetch_result(symbol, data_type=data_type, **kwargs)
         from index.request_cache import IndexRequestCache
         from utils.config import Config
@@ -123,6 +140,13 @@ class IndexDataCollector:
             if on_progress:
                 on_progress("collect", 1, 1, "指数数据采集完成")
             return ctx
+        if current_runtime() is None:
+            runtime = CollectionRuntime()
+            try:
+                with runtime.scope(refresh=refresh_cache):
+                    return self.collect(target, on_progress, refresh_cache=refresh_cache)
+            finally:
+                runtime.close(wait=False)
         profile = profile_for(target.market, target.index_style)
         ctx = IndexAnalysisContext(target=target, requested_instrument=target.requested_instrument)
         if target.index_style == "strategy" and target.market != "hk":
@@ -149,9 +173,12 @@ class IndexDataCollector:
                     source = "；".join(dict.fromkeys(url for url in urls if url)) or source
             if not source or source in {"AkShare", "来源未记录", "未记录"}:
                 source = {"index_macro": "AkShare宏观PMI／银行间利率接口", "index_capital_flow": "上交所、深交所融资融券汇总（AkShare）", "index_sentiment": "；".join(dict.fromkeys(str(item.get("source") or "来源未记录") for row in result.rows for item in getattr(row, "index_items", [])))}.get(kind) or "来源未记录"
+            collected_at = result.record.collected_at if result.record else None
+            if collected_at is None and (result.record is None or result.record.cache_status != "stale"):
+                collected_at = datetime.now().astimezone()
             ctx.collection_records[kind] = make_record(
                 source, state, diagnostic=result.record,
-                collected_at=result.record.collected_at if result.record and result.record.collected_at else datetime.now().astimezone(),
+                collected_at=collected_at,
                 cache_status=result.record.cache_status if result.record else "live",
                 error_kind="empty" if state == "failed" and not result.record else "")
             return result.rows
@@ -220,12 +247,29 @@ class IndexDataCollector:
                 ctx.collection_records["index_valuation"] = result.record
                 ctx.valuation_data = result.value
                 return
-            val_result = record(ctx, "index_valuation", _fetch(
+            from index.valuation_data import CURRENT_NAMES
+
+            if target.market == "a-shares" and target.symbol in CURRENT_NAMES:
+                try:
+                    snapshot = _fetch(target.symbol, data_type="index_valuation", current_only=True)
+                    if snapshot.rows:
+                        record(ctx, "index_valuation", snapshot)
+                        ctx.valuation_data = snapshot.rows[0]
+                except Exception as exc:  # noqa: BLE001 — 快照失败不阻断历史估值来源
+                    logger.warning("指数 %s 当前估值快照失败: %s", target.symbol, exc)
+            result = _fetch(
                 target.symbol, data_type="index_valuation",
                 **({"study_evidence": True} if target.symbol in (GLOBAL_STUDY_SYMBOLS - {"000300"}) | {"NDX", "SOX", "DJI"} else {}),
-            ))
-            if val_result:
-                ctx.valuation_data = val_result[0]
+            )
+            if not result.rows and ctx.valuation_data is not None:
+                diagnostic = result.record
+                _record_step_failure(ctx, "index_valuation",
+                                     diagnostic.error_kind if diagnostic and diagnostic.error_kind else "empty",
+                                     "历史估值未完成")
+            else:
+                val_result = record(ctx, "index_valuation", result)
+                if val_result:
+                    ctx.valuation_data = val_result[0]
 
         def _fetch_capital_flow(ctx: IndexAnalysisContext) -> None:
             anchor = max((row.trade_date for row in ctx.price_data), default=None)
@@ -334,8 +378,7 @@ class IndexDataCollector:
                 fetch(stage_ctx)
             except Exception as exc:  # noqa: BLE001 — 单项采集失败不影响其余维度
                 logger.warning("采集 %s 失败: %s", label, exc)
-                stage_ctx.collection_records[kind] = make_record(
-                    "指数采集", "failed", error_kind="fetch_failed", error_message="指数采集失败")
+                _record_step_failure(stage_ctx, kind, "fetch_failed", "指数采集失败")
 
         completed = 0
 
@@ -360,7 +403,11 @@ class IndexDataCollector:
             stage_ctx = ctx.model_copy(update={"collection_records": {}})
             deadline = time.monotonic() + timeout
             def worker() -> float:
-                run(step, stage_ctx)
+                try:
+                    with request_deadline(deadline):
+                        run(step, stage_ctx)
+                except TimeoutError:
+                    return float("inf")
                 return time.monotonic()
 
             future = start_network_request(worker, name=step[0])
@@ -383,8 +430,12 @@ class IndexDataCollector:
                 del pending[future]
                 if not future.done() or future.result() > deadline:
                     logger.warning("%s %s 达到单项预算 %.1f 秒", ctx.target.symbol, label, budget)
-                    ctx.collection_records[kind] = make_record(
-                        "指数采集", "failed", error_kind="timeout", error_message=f"{label}达到单项预算")
+                    if kind == "index_valuation" and stage_ctx.valuation_data is not None:
+                        # 与尚未退出的线程脱离，避免其迟到结果修改已交付快照。
+                        ctx.valuation_data = stage_ctx.valuation_data.model_copy(deep=True)
+                        if kind in stage_ctx.collection_records:
+                            ctx.collection_records[kind] = stage_ctx.collection_records[kind].model_copy(deep=True)
+                    _record_step_failure(ctx, kind, "timeout", f"{label}达到单项预算")
                 else:
                     field = _STEP_FIELDS[kind]
                     setattr(ctx, field, getattr(stage_ctx, field))

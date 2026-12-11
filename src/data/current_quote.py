@@ -6,6 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from data.collection_runtime import timed
+from data.collection_state import ValueResult, make_record
 from utils.numbers import is_positive_finite
 
 logger = logging.getLogger(__name__)
@@ -48,19 +49,32 @@ def collect_current_quote(market: str, symbol: str, *, daily_end: str | None = N
     zone = US_TZ if market == "us" else SHANGHAI
     current = (now or datetime.now(zone)).astimezone(zone)
     session = us_market_session(current) if market == "us" else market_session(market, current)
+    attempts = []
     try:
         if market == "a-shares":
             quote = load_latest_quote(symbol, daily_end=daily_end, now=current)
         elif market == "hk":
             quote = load_hk_quote(symbol, now=current, daily_end=daily_end)
         elif market == "us":
-            raw = us_quote(symbol)
-            # 主价格在闭市期间对应常规收盘，不能采用盘外时间或采集时间。
-            stamp = (datetime.fromisoformat(str(raw.get("quoted_at"))).replace(tzinfo=SHANGHAI).astimezone(US_TZ)
-                     if session == "open" else _us_close_time(str(raw.get("close_time") or ""), current))
-            quote = {"status": "ok", "symbol": symbol, "price": raw.get("price"),
-                     "quoted_at": stamp.isoformat(), "source": "新浪美股快照（延迟约15分钟）",
-                     "change_pct": raw.get("change_pct")}
+            try:
+                raw = us_quote(symbol)
+                # 闭市报价必须对应常规收盘。
+                stamp = (datetime.fromisoformat(str(raw.get("quoted_at"))).replace(tzinfo=SHANGHAI).astimezone(US_TZ)
+                         if session == "open" else _us_close_time(str(raw.get("close_time") or ""), current))
+                if (not is_positive_finite(raw.get("price")) or stamp > current + timedelta(minutes=2)
+                        or stamp < current - timedelta(days=14)
+                        or (daily_end and stamp.date().isoformat() < daily_end)
+                        or (session == "open" and stamp.date() != current.date())):
+                    raise ValueError("新浪美股报价或行情时点无效")
+                quote = {"status": "ok", "symbol": symbol, "price": raw.get("price"),
+                         "quoted_at": stamp.isoformat(), "source": "新浪美股快照（延迟约15分钟）",
+                         "change_pct": raw.get("change_pct")}
+            except Exception as error:  # noqa: BLE001 — 隔离主源请求和解析失败
+                from data.us_nasdaq import current_quote
+
+                logger.warning("新浪美股报价不可用 %s: %s", symbol, type(error).__name__)
+                attempts.append({"source": "新浪美股快照", "status": "failed", "reason": type(error).__name__})
+                quote = current_quote(symbol, now=current, session=session)
         else:
             raise ValueError("不支持的股票市场")
         if quote.get("status") != "ok":
@@ -87,8 +101,30 @@ def collect_current_quote(market: str, symbol: str, *, daily_end: str | None = N
             state = "已收盘" if stamp.hour >= close_hour else "已收盘（行情未更新）"
         else:
             state = "休市（最近报价）"
-        return {**quote, "market_state": state, "quoted_at": stamp.isoformat(), "note": ""}
+        return {**quote, "market_state": state, "quoted_at": stamp.isoformat(), "note": "",
+                "attempts": [*quote.get("attempts", []), *attempts]}
     except Exception as exc:  # noqa: BLE001 — 第三方报价边界，故障不影响日线报告
         logger.warning("当前报价不可用 %s/%s: %s", market, symbol, type(exc).__name__)
-        return {"status": "unavailable", "symbol": symbol,
-                "note": "报价暂不可用，日线收盘价", "reason": str(exc)[:160]}
+        attempts.append({"source": "Nasdaq" if attempts else "当前报价校验",
+                         "status": "failed", "reason": type(exc).__name__})
+        return {"status": "unavailable", "symbol": symbol, "attempts": attempts,
+                "note": "报价暂不可用，日线收盘价", "reason": "当前报价获取或校验失败"}
+
+
+def collect_current_quote_result(market: str, symbol: str, *, daily_end: str | None = None) -> ValueResult[dict[str, Any]]:
+    quote = collect_current_quote(market, symbol, daily_end=daily_end)
+    source = str(quote.get("source") or "当前报价")
+    state = quote.get("status")
+    if state == "ok":
+        record = make_record(source, "complete", collected_at=datetime.now().astimezone())
+    elif state in {"market_closed", "market_pre"}:
+        record = make_record(source, "not_applicable")
+    else:
+        record = make_record(source, "failed", error_kind="fetch_failed", error_message="当前报价未取得")
+    record.sources = [
+        {"source": item.get("source"), "status": item.get("status")}
+        for item in quote.get("attempts") or []
+    ]
+    if state == "ok" and not any(item.get("status") == "ok" for item in record.sources):
+        record.sources.append({"source": source, "status": "ok", "as_of": quote.get("quoted_at")})
+    return ValueResult(quote, record)

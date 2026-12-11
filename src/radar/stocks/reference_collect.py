@@ -136,6 +136,16 @@ class ReferenceCollector:
         _atomic(path, raw)
         return {'path': name, 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
 
+    def write_body(self, raw: bytes, digest: str) -> dict[str, Any]:
+        from radar.stocks.market_value_registry import reference_body_path
+
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('原文与来源摘要不一致')
+        path = reference_body_path(self.root, digest)
+        if not path.is_file() or path.stat().st_size != len(raw) or path.read_bytes() != raw:
+            _atomic(path, raw)
+        return {'body_ref': digest, 'sha256': digest, 'bytes': len(raw)}
+
     def manifest(self, channel: str, name: str, content: dict[str, Any], *, cached: bool = False, complete: bool = True) -> ValueResult[dict[str, Any]]:
         ref = self.write(name, _json(content).encode())
         ref['path'] = (self.root / name).relative_to(self.state).as_posix()
@@ -154,7 +164,7 @@ class ReferenceCollector:
                 raw = (self.cache / 'official-roster' / item['raw_artifact']).read_bytes()
                 if hashlib.sha256(raw).hexdigest() != item['content_sha256']:
                     raise ValueError('名录原文摘要不符')
-                ref = self.write(item['content_sha256'] + '.bin', raw)
+                ref = self.write_body(raw, item['content_sha256'])
                 refs.append({**ref, 'source': item['source'], 'source_url': item['url'], 'fetched_at': item['fetched_at']})
             if not refs:
                 raise ReferenceUnavailable('官方上市名录未取得可用数据')
@@ -175,7 +185,7 @@ class ReferenceCollector:
                     self.client.reject(meta)
                 raise
             for key, (raw, meta) in captures.items():
-                base[key] = {**self.write(meta['sha256'] + '.bin', raw), 'source_url': meta['source_url'], 'fetched_at': meta['fetched_at']}
+                base[key] = {**self.write_body(raw, meta['sha256']), 'source_url': meta['source_url'], 'fetched_at': meta['fetched_at']}
             complete = covered == len(self.snapshot['companies'])
             for _, meta in captures.values():
                 if complete:
@@ -194,7 +204,7 @@ class ReferenceCollector:
                   'filter': f'(SECURITY_CODE="{symbol}")(TRADE_DATE>=\'{window["days"][0]}\')(TRADE_DATE<=\'{window["days"][-1]}\')'}
         raw, meta = self.client.get(MARKET_URL, params)
         base.update(version='stock-market-value-registry-v1', window=self.write('window.json', _json(window).encode()),
-                    companies={symbol: [{**self.write(meta['sha256'] + '.bin', raw), 'source_url': MARKET_URL, 'fetched_at': meta['fetched_at']}]})
+                    companies={symbol: [{**self.write_body(raw, meta['sha256']), 'source_url': MARKET_URL, 'fetched_at': meta['fetched_at']}]})
         result = self.manifest(channel, 'market-' + symbol + '.json', base, cached=meta['cache_status'] == 'cache')
         computed = _registered_load_market_value_source(self.state, symbol, self.as_of, self.root / ('market-' + symbol + '.json'))
         if computed['status'] != 'current' or any(check['outcome'] == 'pending_verification' for check in computed['checks']):

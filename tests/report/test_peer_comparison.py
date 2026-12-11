@@ -19,6 +19,7 @@ def comparison_sample():
                 "reason": "" if count >= 5 else "样本不足：至少需要 5 家有效同行"}
 
     peers = [{"symbol": f"00000{i}", "name": f"同行{i}", "pe_ttm": -8 if i == 1 else 20,
+              "market_cap": (7 - i) * 1e8, "price": None if i == 2 else i + 10,
               "pb": None if i == 2 else 2.5, "revenue_growth_yoy": -5.5,
               "net_margin": 10.2, "roe": 8.5, "start": "2025-01-01", "end": "2025-12-31",
               "reason": "非正 PE 不参与统计" if i == 1 else ""} for i in range(1, 7)]
@@ -39,21 +40,13 @@ def comparison_sample():
 
 
 @pytest.mark.parametrize("market", ["a-shares", "hk"])
-def test_peer_comparison_markdown_shows_summaries_and_payload_preserves_peer_evidence(market):
+def test_peer_comparison_payload_preserves_peer_evidence(market):
     comparison = comparison_sample()
     original = deepcopy(comparison)
     result = AnalysisResult(dimension="industry", status="partial", summary="同行比较",
                             metrics={"comparison": comparison, "industry_median_pe": 9999,
                                      "top_peers": [{"symbol": "旧同行"}]})
-    markdown = ReportBuilder().build("000001", "目标", [result], {}, market="港股" if market == "hk" else "A 股")
-    for expected in ["估值对比", "完整年度", "最新一期", "2025 年报", "2026 中报", "12.50%", "6.25%",
-                     "-2.50%", "样本不足", "不计分", "估值来源", "经营来源", "2026-10-23",
-                     "半年度累计", "加权 ROE", "有效同行", "5 家"]:
-        assert expected in markdown
-    assert "9999" not in markdown and "旧同行" not in markdown
-    assert "1250.00%" not in markdown
-    assert "全部同行" not in markdown and "同行6" not in markdown
-    payload = build_stock_payload("000001", "目标", [result], {}, AnalysisContext(symbol="000001", name="目标", market=market))
+    payload = build_stock_payload("600000", "目标", [result], {}, AnalysisContext(symbol="600000", name="目标", market=market))
     assert payload["dimensions"]["industry"]["metrics"]["comparison"] == original
     assert comparison == original
 
@@ -66,18 +59,6 @@ def test_peer_comparison_markdown_failure_keeps_valuation_and_does_not_hide_reas
     markdown = ReportBuilder().build("000001", "目标", [result], {})
     assert "经营接口超时" in markdown
     assert "22.20" in markdown
-
-
-def test_legacy_industry_report_still_shows_original_metrics():
-    result = AnalysisResult(dimension="industry", status="ok", summary="", metrics={
-        "industry": "银行", "peer_count": 8, "peers": ["600036"],
-        "peer_names": {"600036": "招商银行"}, "top_peers": [{"symbol": "600036", "name": "招商银行"}],
-        "peer_display_note": "仅展示头部同行名单",
-    })
-    markdown = ReportBuilder().build("000001", "目标", [result], {})
-    assert "银行" in markdown and "8" in markdown
-    assert "600036" not in markdown and "招商银行" not in markdown
-    assert "仅展示头部同行名单" not in markdown
 
 
 def missing_latest_comparison():
@@ -102,15 +83,4 @@ def test_latest_period_reason_is_visible_with_empty_metric_summary():
     assert all(metric["target"] is None for metric in block["metrics"])
     result = AnalysisResult(dimension="industry", status="partial", summary="", metrics={"comparison": comparison})
     markdown = ReportBuilder().build("600519", "目标公司", [result], {})
-    latest_section = markdown.split("#### 经营表现 · 最新一期", 1)[1].split("#### 数据来源", 1)[0]
-    assert block["reason"] in latest_section
-    assert "2026-06-30" in latest_section
-    assert "旧期参考·年报" in latest_section
-    assert "最新一期·年报" not in latest_section
-
-
-def test_classification_staleness():
-    from report.peer_comparison import format_peer_comparison_markdown
-    text = format_peer_comparison_markdown({"classification_as_of": "2020-01-01"})
-    assert "分类快照：2020-01-01" in text
-    assert "分类快照陈旧，成分可能已变更" in text
+    assert block["reason"] in markdown

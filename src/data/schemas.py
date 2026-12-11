@@ -533,6 +533,7 @@ class IndexValuationData(BaseModel):
     monthly_pb: "dict[date, float]" = Field(default_factory=dict)
     monthly_dividend_yield: "dict[date, float]" = Field(default_factory=dict)
     monthly_valuation_source: str = ""
+    monthly_pe_source: str = ""
     valuation_notes: list[str] = Field(default_factory=list)
     external_evidence: dict[str, dict[str, str]] = Field(default_factory=dict)
 
@@ -629,6 +630,7 @@ class IndexAnalysisContext(BaseModel):
 
 class IndexReport(BaseModel):
     """指数分析报告"""
+    objective_report: dict[str, Any] | None = None
     code: str
     analysis_mode: Literal["objective", "extra"] = "extra"
     name: str

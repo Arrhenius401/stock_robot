@@ -9,6 +9,7 @@ from typing import Any
 import requests
 from bs4 import BeautifulSoup
 
+from data.collection_runtime import get as collection_get
 from data.financial_selection import FinancialPackage
 from data.schemas import FinancialData
 
@@ -79,7 +80,7 @@ def _period(value: str) -> date:
 
 
 def _json(url: str, params: dict[str, str]) -> dict[str, Any]:
-    response = requests.get(url, params=params, timeout=10)
+    response = collection_get(url, params=params, timeout=10)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):
@@ -245,7 +246,7 @@ def fetch_eastmoney_financial(symbol: str) -> FinancialPackage:
     periods = sorted(main, reverse=True)[:12]
     company_type = None
     try:
-        response = requests.get(_EM_BASE + "Index", params={"type": "web", "code": market + symbol}, timeout=10)
+        response = collection_get(_EM_BASE + "Index", params={"type": "web", "code": market + symbol}, timeout=10)
         response.raise_for_status()
         node = BeautifulSoup(response.text, "html.parser").find(id="hidctype")
         company_type = node.get("value") if node is not None else None

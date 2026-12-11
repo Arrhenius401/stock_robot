@@ -1,9 +1,9 @@
 // 完整研报右侧抽屉：管理焦点、局部错误与请求竞态。
-import { api } from "./api.js?v=h2-web-login";
-import { el } from "./components.js?v=20261127-task19-final";
-import { normalizeArtifactReport, renderStockReport } from "./report-renderer.js?v=20261207-margin-units";
-import { store, switchView } from "./state.js?v=20261127-task19-final";
-import { closeWorkspaceModal, openWorkspaceModal, syncWorkspaceModal } from "./workspace-modal.js?v=20261127-task19-final";
+import { api } from "./api.js";
+import { el } from "./components.js";
+import { normalizeArtifactReport, renderStockReport } from "./report-renderer.js";
+import { store, switchView } from "./state.js";
+import { closeWorkspaceModal, openWorkspaceModal, syncWorkspaceModal } from "./workspace-modal.js";
 
 let initialized = false;
 let requestSequence = 0;

@@ -168,6 +168,10 @@ attrs==26.1.0 \
     #   aiohttp
     #   jsonschema
     #   referencing
+baostock==0.9.4 \
+    --hash=sha256:0bf71c6069ab5890ff3596632f9c3f8f1fbc6bfcac582c2f9d6a5c11ab2cfaf8 \
+    --hash=sha256:54dd26ec53100da02dcd47a21fc487ed5b2e12a4124af7961143d8ca0bc682e9
+    # via stock-robot
 bcrypt==5.0.0 \
     --hash=sha256:046ad6db88edb3c5ece4369af997938fb1c19d6a699b9c1b27b0db432faae4c4 \
     --hash=sha256:0c418ca99fd47e9c59a301744d63328f17798b5947b0f791e9af3c1c499c2d0a \
@@ -2287,6 +2291,7 @@ pandas==3.0.5 \
     --hash=sha256:fa290c16964d4963fbfbc358928239cf3bd755b20e988ce944877def2f44471d
     # via
     #   akshare
+    #   baostock
     #   stock-robot
     #   vectorbt
 parso==0.8.7 \

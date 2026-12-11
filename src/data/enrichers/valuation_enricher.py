@@ -343,7 +343,8 @@ class ValuationEnricher(DataEnricher):
             if revenue is not None and is_positive_finite(revenue) and currency_ok:
                 snapshot.ps_ttm = cap / revenue
                 snapshot.ps_as_of = snapshot.market_cap_as_of
-                snapshot.ps_source = f"新浪美股快照市值与{revenue_source}派生"
+                cap_source = snapshot.market_cap_source or "新浪美股快照"
+                snapshot.ps_source = f"{cap_source}市值与{revenue_source}派生"
                 snapshot.valuation_notes.append(
                     f"PS(TTM) 派生：总市值 ÷ TTM 营收 = {snapshot.ps_ttm:.2f}（仅展示）；"
                     f"市值日期 {snapshot.market_cap_as_of or '未记录'}；"

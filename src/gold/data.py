@@ -13,7 +13,6 @@ from datetime import datetime, timedelta
 from datetime import time as day_time
 from pathlib import Path
 from typing import Any, cast
-from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from filelock import FileLock, Timeout
@@ -21,6 +20,7 @@ from filelock import FileLock, Timeout
 from data.base import CollectionResult
 from data.collection_state import make_record, record_consistent
 from data.schemas import DataCollectionRecord
+from data.source_files import json_digest, publish_source_json
 from gold.models import GoldCollection, GoldRules, GoldSeries, SourceKey, local_now
 from gold.sources import SOURCE_INFO, empty_series
 from radar.provider_request import bounded_provider_call
@@ -110,6 +110,8 @@ class GoldCollector:
         path = self._snapshot_path(key, kind)
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
+            if "series_sha256" in payload and payload["series_sha256"] != json_digest(payload["series"]):
+                raise ValueError("黄金快照摘要不一致")
             series = GoldSeries.model_validate(payload["series"])
             expiry = datetime.fromisoformat(payload["expires_at"])
             stored_at = datetime.fromisoformat(payload["stored_at"]) if "stored_at" in payload else series.fetched_at
@@ -159,13 +161,7 @@ class GoldCollector:
 
     @staticmethod
     def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(f".{uuid4().hex}.tmp")
-        try:
-            temporary.write_text(json.dumps(payload, ensure_ascii=False, allow_nan=False), encoding="utf-8")
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        publish_source_json(path, payload)
 
     def _write_cache(self, key: SourceKey, series: GoldSeries, now: datetime, kind: str = "latest",
                      *, expires_at: datetime | None = None) -> None:
@@ -183,9 +179,10 @@ class GoldCollector:
         expiry = expires_at or self.cache_expiry(key, now)
         if series.collection_record and series.collection_record.result_state == "partial":
             expiry = min(expiry, now + timedelta(seconds=_RETRY_SECONDS))
+        payload = series.model_dump(mode="json")
         self._atomic_json(path, {
             "expires_at": expiry.isoformat(), "stored_at": now.isoformat(),
-            "series": series.model_dump(mode="json"),
+            "series": payload, "series_sha256": json_digest(payload),
         })
 
     def _write_attempt(self, key: SourceKey, record: DataCollectionRecord, now: datetime) -> None:

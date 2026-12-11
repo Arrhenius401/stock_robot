@@ -23,6 +23,8 @@ from pydantic import (
     model_validator,
 )
 
+from data.collection_runtime import collection_scope, request_timeout, source_request
+from data.collection_runtime import post as collection_post
 from data.collection_state import RefreshRecord, make_refresh_record
 from utils.paths import hk_stock_connect_path
 
@@ -206,9 +208,9 @@ def fetch_sse_snapshot() -> HKStockConnectSnapshot:
     session = requests.Session()
     session.trust_env = False  # 官方接口直连，避免本机代理出口被限流
     try:
-        response = session.post(
+        response = collection_post(
             SSE_ENDPOINT, params={"jsonCallBack": "cb"}, data=SSE_FORM,
-            headers=SSE_HEADERS, timeout=(10, 30),
+            headers=SSE_HEADERS, timeout=(10, 30), transport=session.post,
         )
         response.raise_for_status()
         text = response.text
@@ -264,12 +266,13 @@ def fetch_snapshot() -> HKStockConnectSnapshot:
     environment["PYTHONPATH"] = source + os.pathsep + environment.get("PYTHONPATH", "")
     environment["PYTHONIOENCODING"] = "utf-8"
     try:
-        result = subprocess.run(
-            [sys.executable, "-m", "data.hk_stock_connect", "--collect"],
-            capture_output=True, text=True, encoding="utf-8", timeout=45,
-            env=environment, check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
+        with source_request("eastmoney"):
+            result = subprocess.run(
+                [sys.executable, "-m", "data.hk_stock_connect", "--collect"],
+                capture_output=True, text=True, encoding="utf-8", timeout=request_timeout(45),
+                env=environment, check=False,
+            )
+    except (subprocess.TimeoutExpired, TimeoutError) as exc:
         raise HKStockConnectError("港股通名单采集超时（45秒），旧数据保留") from exc
     if result.returncode != 0:
         logger.warning("港股通采集进程失败: %s", result.stderr[-2000:])
@@ -303,7 +306,8 @@ def publish_snapshot(snapshot: HKStockConnectSnapshot, snapshot_path: Path) -> N
 
 
 def _fetch_snapshot_for(source: SnapshotSource) -> HKStockConnectSnapshot:
-    return fetch_sse_snapshot() if source == "sse" else fetch_snapshot()
+    with collection_scope(refresh=True):
+        return fetch_sse_snapshot() if source == "sse" else fetch_snapshot()
 
 
 def refresh_local_mapping(snapshot_path: Path, source: SnapshotSource = "sse") -> HKStockConnectSnapshot:

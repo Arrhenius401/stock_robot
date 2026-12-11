@@ -17,7 +17,9 @@ import requests
 import yaml
 from filelock import FileLock, Timeout
 
-from data.collection_state import make_refresh_record
+from data.collection_runtime import collection_scope
+from data.collection_runtime import get as collection_get
+from data.collection_state import ValueResult, make_record, make_refresh_record
 from utils.paths import industry_mapping_path
 
 logger = logging.getLogger(__name__)
@@ -86,7 +88,8 @@ def _get_with_retry(url: str, retries: int = 3, timeout: float = 15) -> str:
     """GET 带指数退避重试（网络/5xx 边界），返回响应文本"""
     for attempt in range(retries):
         try:
-            resp = requests.get(url, headers=_HEADERS, timeout=timeout)
+            with collection_scope():
+                resp = collection_get(url, headers=_HEADERS, timeout=timeout, transport=requests.get)
             resp.raise_for_status()
             return resp.text
         except (requests.RequestException, OSError) as e:
@@ -549,6 +552,17 @@ def update_symbol(symbol: str, retries: int = 3, timeout: float = 15) -> dict:
                 "更新" if updated else "新增")
     return {"symbol": symbol, "sw_level1": level1, "sw_level2": level2,
             "style_category": style, "action": "updated" if updated else "inserted"}
+
+
+def update_symbol_result(symbol: str, retries: int = 3, timeout: float = 15) -> ValueResult[dict]:
+    source = "乐咕乐股申万行业分类"
+    try:
+        value = update_symbol(symbol, retries=retries, timeout=timeout)
+    except (IndustryMappingError, OSError, ValueError, KeyError, TypeError) as error:
+        logger.warning("申万分类补取失败 %s：%s", symbol, type(error).__name__)
+        return ValueResult(None, make_record(source, "failed", error_kind="fetch_failed",
+                                             error_message="申万分类未取得或校验失败"))
+    return ValueResult(value, make_record(source, "complete", collected_at=datetime.now().astimezone()))
 
 
 def backfill_peer_pool(symbols: list[str], sw_level1: str, sw_level2: str) -> int:

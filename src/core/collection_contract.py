@@ -63,6 +63,41 @@ ALLOWED_FETCH_RESULT_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("src/index/collector.py", "IndexDataCollector.collect._fetch_sentiment"),
 })
 
+# 按函数和客户端方法声明，新增直连不会被同一文件中的声明覆盖。
+DIRECT_HTTP_BOUNDARIES: dict[tuple[str, str, str], str] = {
+    ("src/data/collection_runtime.py", "get", "requests.get"): "公共 GET 的独立适配器兼容入口",
+    ("src/data/collection_runtime.py", "post", "requests.post"): "公共 POST 的独立适配器兼容入口",
+    ("src/data/collection_runtime.py", "CollectionRuntime._request", "requests.Session"): "公共连接池",
+    ("src/data/hk_hsics_industry.py", "refresh", "requests.Session"): "HSICS 公共执行器使用的同源会话",
+    ("src/data/hk_hsics_peers.py", "HKIndustryAdapter._fetch_impl", "requests.Session"): "HSICS 同行复用会话",
+    ("src/data/hk_stock_connect.py", "fetch_sse_snapshot", "requests.Session"): "上交所公共请求直连会话",
+    ("src/gold/sources.py", "_fetch", "requests.get"): "黄金适配器隔离进程内的资料下载",
+    ("src/gold/sources.py", "_fetch", "requests.post"): "黄金适配器隔离进程内的上金所行情查询",
+    ("src/radar/data.py", "TencentETFDataProvider._tencent_daily", "requests.get"): "腾讯 ETF 日线隔离进程",
+    ("src/radar/data.py", "OfficialExchangeETFDataProvider._download", "urllib.request.urlopen"): "交易所 ETF 日终文件隔离进程",
+    ("src/radar/stocks/capital_history.py", "_post_once", "requests.post"): "资本历史隔离进程内流式读取",
+    ("src/radar/stocks/dividend_collect.py", "_request", "requests.get"): "分红核验隔离进程内流式读取",
+    ("src/radar/stocks/dividend_collect.py", "_request", "requests.post"): "分红核验隔离进程内流式读取",
+    ("src/radar/stocks/eastmoney_history.py", "_fetch", "requests.get"): "成交额核验隔离进程",
+    ("src/radar/stocks/exchange_governance.py", "_download", "requests.get"): "交易所监管文件隔离进程内流式读取",
+    ("src/radar/stocks/index_discovery.py", "_download_once", "requests.get"): "指数成分文件隔离进程内流式读取",
+    ("src/radar/stocks/market_history.py", "_download_once", "requests.get"): "交易所日线文件隔离进程内流式读取",
+    ("src/radar/stocks/official_roster.py", "_download_once", "requests.get"): "官方名录隔离进程内流式读取",
+    ("src/radar/stocks/reference_collect.py", "_http", "requests.get"): "名录参考字段隔离进程内流式读取",
+    ("src/radar/stocks/risk_warning.py", "_download_page", "requests.get"): "风险警示隔离进程内流式读取",
+    ("src/radar/stocks/structured_collect.py", "_http", "requests.get"): "结构化财务资料隔离进程内流式读取",
+    ("src/radar/stocks/source_archive.py", "collect_documents", "requests.get"): "公告归档保留流式落盘和逐跳校验",
+    ("src/index/source_probe.py", "_read_response_bytes", "requests.get"): "独立来源探测命令的子进程",
+    ("src/push/backends/wecom.py", "WeComBackend._get_token", "requests.get"): "推送凭据请求",
+    ("src/push/backends/wecom.py", "WeComBackend._post", "requests.post"): "推送报告",
+    ("src/llm/transport.py", "DeadlineTransport.handle_request.send", "httpx.AsyncClient"): "模型请求受独立生成预算约束",
+    ("src/llm/transport.py", "deadline_http_client", "httpx.Client"): "模型请求客户端",
+}
+
+_HTTP_CLIENTS = {"requests", "curl_cffi.requests", "httpx", "aiohttp"}
+_HTTP_METHODS = {"get", "post", "request", "put", "patch", "delete", "head", "options", "stream"}
+_HTTP_CONSTRUCTORS = {"Session", "Client", "AsyncClient", "ClientSession"}
+
 
 @dataclass(frozen=True)
 class _CallSite:
@@ -79,8 +114,17 @@ class _CallVisitor(ast.NodeVisitor):
         self._stack: list[str] = []
         self.calls: list[_CallSite] = []
         self._gold_fetch_names: set[str] = {"fetch_source"}
+        self._imports: dict[str, str] = {}
+        self._transport_args: set[ast.expr] = set()
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            self._imports[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.module and node.level == 0:
+            for alias in node.names:
+                self._imports[alias.asname or alias.name] = f"{node.module}.{alias.name}"
         if node.module == "gold.sources":
             self._gold_fetch_names.update(alias.asname or alias.name for alias in node.names if alias.name == "fetch_source")
         self.generic_visit(node)
@@ -101,6 +145,9 @@ class _CallVisitor(ast.NodeVisitor):
         self._stack.pop()
 
     def visit_Call(self, node: ast.Call) -> None:
+        self._visit_http(node.func, constructor=True)
+        if self._qualified_name(node.func) in {"data.collection_runtime.get", "data.collection_runtime.post"}:
+            self._transport_args.update(keyword.value for keyword in node.keywords if keyword.arg == "transport")
         in_gold = self._path.startswith("src/gold/")
         gold_provider = (
             isinstance(node.func, ast.Attribute)
@@ -128,6 +175,32 @@ class _CallVisitor(ast.NodeVisitor):
                 ))
         self.generic_visit(node)
 
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, ast.Load):
+            self._visit_http(node)
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if isinstance(node.ctx, ast.Load):
+            self._visit_http(node)
+        self.generic_visit(node)
+
+    def _qualified_name(self, node: ast.expr) -> str:
+        if isinstance(node, ast.Attribute):
+            return f"{self._qualified_name(node.value)}.{node.attr}"
+        if isinstance(node, ast.Name):
+            return self._imports.get(node.id, "")
+        return ""
+
+    def _visit_http(self, node: ast.expr, *, constructor: bool = False) -> None:
+        if node in self._transport_args:
+            return
+        name = self._qualified_name(node)
+        client, _, method = name.rpartition(".")
+        methods = _HTTP_CONSTRUCTORS if constructor else _HTTP_METHODS
+        if (client in _HTTP_CLIENTS and method in methods
+                or not constructor and name in {"urllib.request.urlopen", "urllib.request.urlretrieve"}):
+            self.calls.append(_CallSite(self._path, ".".join(self._stack) or "<module>", node.lineno, "http", name))
+
     @staticmethod
     def _call_shape(node: ast.Call) -> tuple[str | None, bool, bool]:
         data_type: str | None = None
@@ -149,9 +222,12 @@ def _matches(site: FetchSite, call: _CallSite) -> bool:
     )
 
 
-def find_violations(root: Path, sites: tuple[FetchSite, ...] = LEGACY_FETCH_SITES) -> list[str]:
+def find_violations(
+    root: Path, sites: tuple[FetchSite, ...] = LEGACY_FETCH_SITES, *, check_http_manifest: bool = False,
+) -> list[str]:
     violations: list[str] = []
     used: set[FetchSite] = set()
+    direct_http_used: set[tuple[str, str, str]] = set()
     source_root = root / "src"
     for path in sorted(source_root.rglob("*.py")):
         relative = path.relative_to(root).as_posix()
@@ -163,6 +239,13 @@ def find_violations(root: Path, sites: tuple[FetchSite, ...] = LEGACY_FETCH_SITE
         visitor = _CallVisitor(relative)
         visitor.visit(tree)
         for call in visitor.calls:
+            if call.method == "http":
+                key = (call.path, call.function, call.data_type or "")
+                if key in DIRECT_HTTP_BOUNDARIES:
+                    direct_http_used.add(key)
+                else:
+                    violations.append(f"{call.path}:{call.line} {call.function} 绕过公共取数执行器：{call.data_type}")
+                continue
             if call.method == "gold_provider":
                 if (call.path, call.function) != ("src/gold/adapter.py", "GoldSourceAdapter._collect"):
                     violations.append(f"{call.path}:{call.line} {call.function} 绕过黄金来源适配器")
@@ -186,12 +269,15 @@ def find_violations(root: Path, sites: tuple[FetchSite, ...] = LEGACY_FETCH_SITE
             violations.append(
                 f"{site.path} 清单条目 {site.function} 已不存在，请更新迁移台账"
             )
+    if check_http_manifest:
+        for path, function, method in sorted(DIRECT_HTTP_BOUNDARIES.keys() - direct_http_used):
+            violations.append(f"{path} 的 {function} 已不使用 {method}，请核对直连清单")
     return violations
 
 
 def main() -> int:
     root = Path(__file__).resolve().parents[2]
-    violations = find_violations(root)
+    violations = find_violations(root, check_http_manifest=True)
     if not violations:
         print("数据取数入口检查通过")
         return 0

@@ -185,16 +185,7 @@ function byClass(node, className) {
 
 
 def _module_url(path: str) -> str:
-    url = Path(path).resolve().as_uri()
-    # 与聊天模块的正式导入保持同一 URL，避免产生两份抽屉状态单例。
-    if Path(path).name in {"api.js", "app.js", "settings.js", "allocation-view.js", "radar-stock-view.js"}:
-        url += "?v=h2-web-login"
-    elif path.endswith(".js"):
-        url += "?v=20261207-margin-units" if Path(path).name in {
-            "app-main.js", "chat.js", "indexview.js", "report-drawer.js",
-            "report-library.js", "report-renderer.js", "report.js", "sessions.js",
-        } else "?v=20261127-task19-final"
-    return url
+    return Path(path).resolve().as_uri()
 
 
 def _run_node(tmp_path: Path, script: str) -> None:
@@ -206,6 +197,41 @@ def _run_node(tmp_path: Path, script: str) -> None:
     assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
 
+def test_embedded_transport_preserves_errors_stream_cancel_and_native_fallback(tmp_path):
+    api_url = _module_url("src/api/static/js/api.js")
+    script = _DOM_STUB + f'''\nconst url = {json.dumps(api_url)};\n''' + r'''
+const calls = [];
+const controller = new AbortController();
+globalThis.StockRobotTransport = {
+  async fetch(path, options) {
+    calls.push([path, options]);
+    return new Response(JSON.stringify({detail: "配置已变化"}), {status:409});
+  },
+  async consumeSSE(path, body, handlers, signal) {
+    if (signal !== controller.signal) throw new Error("取消信号未传递");
+    handlers.text_delta({content: body.message});
+    handlers.done({type:"done"});
+  },
+  async download(path) { calls.push([path]); },
+};
+const {api} = await import(url + "?case=embedded");
+try { await api.updateConfig({}, "revision"); throw new Error("错误被吞掉"); }
+catch (error) { if (error.status !== 409) throw error; }
+if (calls[0][1].method !== "PUT") throw new Error("方法未保留");
+const events = [];
+await api.chatStream("正文", null, {text_delta:e=>events.push(e.content),done:()=>events.push("done")}, controller.signal);
+if (events.join() !== "正文,done") throw new Error("流事件未传递");
+await api.downloadReport("a b");
+if (calls.at(-1)[0] !== "/api/v1/reports/a%20b/download") throw new Error("下载路径错误");
+if (await api.webSession() !== null) throw new Error("嵌入模式不应访问独立登录");
+delete globalThis.StockRobotTransport;
+globalThis.fetch = async () => new Response('{"tools":[]}', {status:200});
+const native = await import(url + "?case=native");
+if ((await native.api.listTools()).tools.length) throw new Error("原HTTP通道不可用");
+'''
+    _run_node(tmp_path, script)
+
+
 @pytest.fixture
 async def client():
     transport = ASGITransport(app=create_app())
@@ -214,49 +240,32 @@ async def client():
 
 
 class TestStaticUI:
-    def test_negative_equity_risk_is_localized_in_cards_and_legacy_markdown(self, tmp_path):
-        script = _DOM_STUB + r"""
-const {riskText, localizeReportMarkdown, renderStockReport} = await import(__RENDERER__);
-const expected = "净资产为负（资不抵债风险）";
-if (riskText("negative_equity") !== expected) throw new Error("负权益风险没有中文标签");
-const markdown = localizeReportMarkdown("- negative_equity\n- roe_low");
-if (markdown.includes("negative_equity") || !markdown.includes(expected)) {
-  throw new Error("旧 Markdown 中的负权益风险没有本地化");
-}
-const article = renderStockReport({symbol: "00001.HK", market: "hk", dimensions: {
-  financial: {status: "partial", risk_flags: ["negative_equity", "negative_equity"]},
-}});
-if (article.textContent.includes("negative_equity") || !article.textContent.includes(expected)) {
-  throw new Error("结构化报告暴露风险代码");
-}
-const financial = article.children.find(section => section.id === "report-financial");
-const flags = financial ? byClass(financial, "flag") : [];
-if (flags.length !== 1 || !flags[0].textContent.includes(expected)) {
-  throw new Error("维度风险没有使用中文标签或没有去重");
-}
-"""
-        _run_node(tmp_path, script.replace("__RENDERER__", json.dumps(_module_url("src/api/static/js/report-renderer.js"))))
-
-    def test_hk_news_reuses_plain_list_and_hides_links(self, tmp_path):
-        script = _DOM_STUB + r"""
-const {renderStockReport} = await import(__RENDERER__);
-const article = renderStockReport({symbol: "00700.HK",market:"hk",dimensions:{sentiment:{status:"ok",metrics:{
-  news_fetched_at:"2026-10-23T20:41:00+08:00",
-  news_notes:["部分关键词查询失败或未执行，检索不完整。","已达到单关键词100条候选上限，不保证覆盖窗口内全部新闻。"],
-  news_items:[{title:"公司回购股份",published_at:"2026-10-23T18:21:00+08:00",links:[
-    {media:"媒体甲",url:"https://example.com/a"},{media:"媒体乙",url:"https://example.com/b"}
-  ]}]}}}});
-const news = descendants(article).find(node => node.id === "report-sentiment");
-if (!news) throw new Error("新闻区缺失");
-if (!byClass(news,"report-metric-list").length) throw new Error("应复用原新闻项目列表样式");
-if (!news.textContent.includes("公司回购股份（2026-10-23 18:21 · 媒体甲、媒体乙）")) throw new Error("标题、时间、媒体应紧凑展示");
-if (descendants(news).some(node => node.tagName.toLowerCase() === "a")) throw new Error("新闻区不应展示链接");
-if (news.textContent.includes("https://") || news.textContent.includes("· 原文")) throw new Error("链接文字泄露");
-for (const diagnostic of ["原采集时间", "部分关键词", "候选上限"]) {
-  if (news.textContent.includes(diagnostic)) throw new Error(`采集诊断不应出现在新闻正文：${diagnostic}`);
-}
-""".replace("__RENDERER__", json.dumps(_module_url("src/api/static/js/report-renderer.js")))
+    def test_tools_dialog_is_read_only_retries_and_preserves_input(self, tmp_path):
+        """只覆盖弹窗读取、失败重试、参数隔离与输入保留，不冻结具体工具文案。"""
+        script = _DOM_STUB + r'''
+document.body = makeElement("body");
+Element.prototype.showModal = function() { this.open = true; };
+Element.prototype.close = async function() { this.open = false; await this.dispatchEvent({type:"close"}); document.ids.delete(this.id); };
+const chatScroll = makeElement("chatScroll");
+const input = makeElement("chatInput"); input.value = "保留的草稿";
+const opener = makeElement("quickTools", "button");
+const { api } = await import(__API__);
+const { showToolsPanel } = await import(__CHAT__);
+let failed = true;
+api.listTools = async () => { if (failed) throw new Error("断网"); return {tools:[{name:"sample_tool",description:"查询公开资料。参数：secret_key 不应显示"}]}; };
+await showToolsPanel();
+if (!byClass(document.body,"btn-retry").length) throw new Error("没有失败重试");
+failed = false; await byClass(document.body,"btn-retry")[0].click();
+const dialog = document.getElementById("chatToolsDialog");
+if (!dialog.open || !dialog.textContent.includes("查询公开资料。") || dialog.textContent.includes("secret_key")) throw new Error("工具描述或参数隔离错误");
+if (input.value !== "保留的草稿" || chatScroll.children.length) throw new Error("弹窗污染了会话或草稿");
+await byClass(dialog,"chat-tools-close")[0].click();
+if (document.activeElement !== opener || dialog.parentNode?.children.includes(dialog)) throw new Error("未清理弹窗或恢复焦点");
+'''
+        script = script.replace("__API__", json.dumps(_module_url("src/api/static/js/api.js")))
+        script = script.replace("__CHAT__", json.dumps(_module_url("src/api/static/js/chat.js")))
         _run_node(tmp_path, script)
+
 
     def test_hk_live_report_cache_expires_and_filters_dates(self, tmp_path):
         """港股实时缓存不续期旧新闻；A股及归档渲染不受影响。"""
@@ -343,6 +352,35 @@ if (calls.length !== beforeA + 1 || !calls.at(-1).refresh_cache) throw new Error
 
         assert response.headers["cache-control"] == "no-store"
 
+        for path in ("/index.html", "/login.html"):
+            assert (await client.get(path)).headers["cache-control"] == "no-store"
+
+    @pytest.mark.asyncio
+    async def test_static_resources_revalidate_and_changes_replace_cached_content(self, tmp_path):
+        from fastapi import FastAPI
+
+        from api.static_files import WebStaticFiles
+
+        source = tmp_path / "app.js"
+        source.write_text("export const value = 1;", encoding="utf-8")
+        app = FastAPI()
+        app.mount("/", WebStaticFiles(directory=tmp_path))
+        async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as client:
+            first = await client.get("/app.js")
+            assert first.status_code == 200
+            assert first.headers["cache-control"] == "no-cache"
+            conditional = {"If-None-Match": first.headers["etag"]}
+            cached = await client.get("/app.js", headers=conditional)
+            assert cached.status_code == 304 and cached.content == b""
+            assert cached.headers["cache-control"] == "no-cache"
+            assert (await client.head("/app.js", headers=conditional)).status_code == 304
+
+            source.write_text("export const value = 200;", encoding="utf-8")
+            updated = await client.get("/app.js", headers=conditional)
+            assert updated.status_code == 200
+            assert updated.text == "export const value = 200;"
+            assert updated.headers["etag"] != first.headers["etag"]
+
 
     @pytest.mark.asyncio
     async def test_js_modules_served(self, client):
@@ -408,46 +446,6 @@ if (!code.includes("**代码原样** [不应解析](https://example.com)")
         )
         assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
-    def test_hk_report_renderer_explains_unscored_metrics_and_currency(self, tmp_path):
-        renderer_url = json.dumps(_module_url("src/api/static/js/report-renderer.js"))
-        script = _DOM_STUB + r'''
-const { renderStockReport } = await import(__RENDERER_URL__);
-const report = {
-  market: "hk", symbol: "00700.HK", name: "腾讯控股",
-  score: { final: null }, score_rows: [{ label: "财务健康", score: "N/A", weight: "30%" }],
-  data_quality: { status: "partial", signal_allowed: false, has_analysis_data: true, coverage: 47.5 },
-  dimensions: { financial: { status: "partial", metrics: { latest_quarter: "2026-06-30", revenue: 396431000000 } } },
-};
-const article = renderStockReport(report);
-if (!article.textContent.includes("最新报告期") || !article.textContent.includes("原币")) throw new Error("港股期间或币种说明缺失");
-if (!article.textContent.includes("评分不适用") || !article.textContent.includes("分析数据覆盖")) throw new Error("港股仍被当作待完成A股评分");
-if (article.textContent.includes("计分数据覆盖") || byClass(article, "score-rows").length) throw new Error("港股展示了A股计分控件");
-'''.replace("__RENDERER_URL__", renderer_url)
-        _run_node(tmp_path, script)
-
-    def test_hk_shared_coverage_and_indicators_are_localized(self, tmp_path):
-        renderer_url = json.dumps(_module_url("src/api/static/js/report-renderer.js"))
-        script = _DOM_STUB + r'''
-const { renderStockReport } = await import(__RENDERER_URL__);
-const report = {
-  market: "hk", symbol: "00700.HK", name: "腾讯控股", score: {final: null},
-  data_quality: {status: "partial", has_analysis_data: true, coverage: 100,
-    available_dimensions: 3, applicable_dimensions: 3,
-    dimensions: [{key: "industry", title: "行业", status: "not_applicable", applicable: false,
-      fields: [{label: "适用范围", value: "本期港股分析不支持"}]}]},
-  dimensions: {technical: {status: "ok", metrics: {ma_5: 443.2266666666667, macd_dif: -5.305251657462463, volume_ratio: 0.8621968458224063}},
-    industry: {status: "unavailable", summary: "不应当作为数据缺失", metrics: {}}},
-};
-const article = renderStockReport(report);
-for (const text of ["可用维度覆盖：3/3（100%）", "不代表字段完整", "5 日均线", "MACD DIF", "近5日与此前20日均量比", "不适用", "443.23", "-5.305", "0.86"]) {
-  if (!article.textContent.includes(text)) throw new Error(`缺少港股共享事实展示: ${text}`);
-}
-for (const raw of ["443.2266666666667", "-5.305251657462463", "0.8621968458224063"]) {
-  if (article.textContent.includes(raw)) throw new Error(`技术指标未按显示精度格式化: ${raw}`);
-}
-if (article.textContent.includes("不应当作为数据缺失") || article.textContent.includes("not_applicable")) throw new Error("不适用状态未正确显示");
-'''.replace("__RENDERER_URL__", renderer_url)
-        _run_node(tmp_path, script)
 
     def test_report_renderer_handles_variants_and_unsafe_text(self, tmp_path):
         renderer_url = json.dumps(_module_url("src/api/static/js/report-renderer.js"))
@@ -540,19 +538,18 @@ if (article.textContent.includes("1.2000000000000002")
     || !article.textContent.includes("1.2")) {
   throw new Error("评分必须保留一位小数");
 }
-if ((article.textContent.match(/财务健康/g) || []).length !== 1) {
+if ((article.textContent.match(/财务数据/g) || []).length !== 1) {
   throw new Error("维度标题不得重复展示");
 }
-const headlines = byClass(article, "report-metric-list").find((list) =>
-  list.textContent.includes("业绩增长超预期"));
-if (!headlines || headlines.children.length !== 2
+const headlines = descendants(article).find(node => node.tagName === "TABLE" && node.textContent.includes("业绩增长超预期"));
+if (!headlines || descendants(headlines).filter(node => node.tagName === "TR").length !== 3
     || !headlines.textContent.includes("业绩增长超预期")
     || !headlines.textContent.includes("机构上调目标价")) {
   throw new Error("舆情标题必须逐条纵向展示");
 }
 const riskFlags = byClass(article, "flag").map((node) => node.textContent);
-if (riskFlags.length !== 3 || new Set(riskFlags).size !== 3
-    || !["净资产收益率偏低", "均线呈空头排列", "舆情波动"].every(
+if (riskFlags.length !== 2 || new Set(riskFlags).size !== 2
+    || !["净资产收益率偏低", "均线呈空头排列"].every(
       (text) => riskFlags.some((value) => value.includes(text)))) {
   throw new Error("风险应在对应维度跨维度去重展示");
 }
@@ -1402,8 +1399,8 @@ api.chatStream = (_message, _sessionId, handlers) => {
 };
 const pendingSend = sendMessage("分析两个标的");
 await Promise.resolve();
-streamHandlers.result({
-  summary: "阶段结论",
+streamHandlers.text({
+  content: "阶段结论",
   tool_results: [
         { tool: "analyze_stock", symbol: "000001", status: "done",
           content: "000001 原始结果", message_id: 101 },
@@ -1543,7 +1540,7 @@ if (!sawLive) throw new Error("流式正文处理器未在结束前完成渲染"
         _run_node(tmp_path, script)
 
     def test_assistant_thinking_precedes_body_and_can_be_collapsed(self, tmp_path):
-        """历史消息的思考区应位于正文前，默认展开且保留可收起入口。"""
+        """历史思考在正文前，默认收起且保留入口。"""
         chat_url = json.dumps(_module_url("src/api/static/js/chat.js"))
         state_url = json.dumps(_module_url("src/api/static/js/state.js"))
         script = _DOM_STUB + r"""
@@ -1555,14 +1552,14 @@ renderMessageHistory([{
   role: "assistant", content: "这是独立的正文。", thinking: "这是可展开的思考。",
 }], []);
 const message = byClass(chatScroll, "assistant-message")[0];
-if (!message || !message.children[0].classList.contains("message-thinking")
-    || !message.children[0].open || !message.children[1].classList.contains("md")
-    || !message.children[0].textContent.includes("已思考")) {
+if (!message || !message.children[1].classList.contains("message-thinking")
+    || message.children[1].open || !message.children[2].classList.contains("md")
+    || !message.children[1].textContent.includes("思考过程")) {
   throw new Error("思考区没有在正文前默认展开，或缺少已思考入口");
 }
-message.children[0].open = false;
-if (message.children[0].open || !message.children[0].textContent.includes("已思考")
-    || !message.children[1].innerHTML.includes("这是独立的正文。")) {
+message.children[1].open = false;
+if (message.children[1].open || !message.children[1].textContent.includes("思考过程")
+    || !message.children[2].innerHTML.includes("这是独立的正文。")) {
   throw new Error("收起思考后未保留入口，或错误隐藏了正文");
 }
 """.replace("__CHAT_URL__", chat_url).replace("__STATE_URL__", state_url)
@@ -1583,13 +1580,13 @@ const { sendMessage } = await import(__CHAT_URL__);
 store.currentSessionId = "s1";
 api.chatStream = async (_message, _sessionId, handlers) => {
   handlers.session_title({ session_id: "s1", title: "思考流测试" });
-  handlers.plan({ session_id: "s1", steps: ["内部步骤"] });
+  handlers.session({ session_id: "s1", steps: ["内部步骤"] });
   handlers.thinking({ content: { opaque: true } });
   handlers.thinking({ content: "正在核对数据" });
   // 用户手动收起思考区（stub 无原生 toggle，手动派发）
   const thinking = byClass(chatScroll, "message-thinking")[0];
+  thinking.children[0].click();
   thinking.open = false;
-  thinking.dispatchEvent({ type: "toggle", target: thinking });
   handlers.tool_result({ tool: "analyze_stock", content: "内部工具结果" });
   handlers.text({ content: "最终正文" });
   handlers.done({});
@@ -1612,8 +1609,89 @@ if (!visibleHtml.includes("最终正文")
         script = script.replace("__STATE_URL__", state_url)
         _run_node(tmp_path, script)
 
-    def test_thinking_fallback_survives_after_final_body(self, tmp_path):
-        """无法提取明文思考时，正文结束后仍保留可展开的思考占位。"""
+    @pytest.mark.parametrize("ending", ["eof", "error"])
+    def test_partial_reply_terminal_state_and_failed_history(self, tmp_path, ending):
+        """断流或错误保留正文，迟到片段不激活终态，历史未完成轮次可恢复。"""
+        script = _DOM_STUB + r'''
+const chatScroll = makeElement("chatScroll");
+makeElement("chatInput", "textarea");
+makeElement("sendBtn", "button");
+const { api } = await import(__API_URL__);
+const { store } = await import(__STATE_URL__);
+const { sendMessage, renderMessageHistory } = await import(__CHAT_URL__);
+store.currentSessionId = "s1";
+api.chatStream = async (_message, _sessionId, handlers) => {
+  handlers.session({ session_id: "s1", run_id: "r1", user_message_id: 1 });
+  handlers.thinking({ content: "核对资料" });
+  handlers.text_delta({ content: "部分回答" });
+  if (__ENDING__ === "error") {
+    handlers.error({ message: "本轮失败" });
+    handlers.text_delta({ content: "迟到正文" });
+    handlers.thinking({ content: "迟到思考" });
+    handlers.done();
+  }
+};
+await sendMessage("研究问题");
+const html = descendants(chatScroll).map(item => item.innerHTML).join("\n");
+if (!html.includes("部分回答") || html.includes("迟到正文")
+    || chatScroll.textContent.includes("迟到思考")
+    || byClass(chatScroll, "message-run-status").length
+    || !byClass(chatScroll, "btn-retry").length) throw new Error("终态或断流处理错误");
+store.sessionRuns.s1 = [];
+renderMessageHistory([{ role: "user", content: "研究问题", message_id: 1 }], [], [{
+  run_id: "r1", user_message_id: 1, assistant_message_id: null, status: "running",
+  content: "部分回答", thinking: "核对资料", error: ""
+}]);
+if (!chatScroll.textContent.includes("上次回复未确认完成")
+    || !chatScroll.textContent.includes("核对资料")
+    || byClass(chatScroll, "message-run-status").length) throw new Error("历史误判仍在执行");
+'''
+        for token, value in {
+            "__API_URL__": json.dumps(_module_url("src/api/static/js/api.js")),
+            "__STATE_URL__": json.dumps(_module_url("src/api/static/js/state.js")),
+            "__CHAT_URL__": json.dumps(_module_url("src/api/static/js/chat.js")),
+            "__ENDING__": json.dumps(ending),
+        }.items():
+            script = script.replace(token, value)
+        _run_node(tmp_path, script)
+
+    def test_saved_reply_during_title_refinement_does_not_duplicate_live_bubble(self, tmp_path):
+        """已入库助手与仍在等待标题的实时轮次，只显示一份正文。"""
+        script = _DOM_STUB + r'''
+const chatScroll = makeElement("chatScroll");
+makeElement("chatInput", "textarea"); makeElement("sendBtn", "button");
+const { api } = await import(__API_URL__);
+const { store } = await import(__STATE_URL__);
+const { sendMessage, renderMessageHistory } = await import(__CHAT_URL__);
+store.currentSessionId = "s1";
+let handlers, release;
+api.chatStream = async (_message, _sid, h) => {
+  handlers = h;
+  h.session({ session_id: "s1", run_id: "r1", user_message_id: 1 });
+  h.text({ content: "唯一回答" });
+  await new Promise(resolve => { release = resolve; });
+};
+const pending = sendMessage("问题");
+await Promise.resolve();
+renderMessageHistory([
+  { role: "user", content: "问题", message_id: 1 },
+  { role: "assistant", content: "唯一回答", message_id: 2 }
+], [], [{ run_id: "r1", user_message_id: 1, assistant_message_id: 2,
+  status: "completed", content: "唯一回答", thinking: "" }]);
+const html = descendants(chatScroll).map(n => n.innerHTML).join("\n");
+if ((html.match(/唯一回答/g) || []).length !== 1) throw new Error("标题收尾窗口正文重复");
+handlers.done(); release(); await pending;
+'''
+        for token, value in {
+            "__API_URL__": json.dumps(_module_url("src/api/static/js/api.js")),
+            "__STATE_URL__": json.dumps(_module_url("src/api/static/js/state.js")),
+            "__CHAT_URL__": json.dumps(_module_url("src/api/static/js/chat.js")),
+        }.items():
+            script = script.replace(token, value)
+        _run_node(tmp_path, script)
+
+    def test_no_thinking_placeholder_after_final_body(self, tmp_path):
+        """没有真实思考时，完成后不保留占位且不污染历史。"""
         chat_url = json.dumps(_module_url("src/api/static/js/chat.js"))
         api_url = json.dumps(_module_url("src/api/static/js/api.js"))
         state_url = json.dumps(_module_url("src/api/static/js/state.js"))
@@ -1634,14 +1712,10 @@ api.chatStream = async (_message, _sessionId, handlers) => {
 await sendMessage("测试无明文思考");
 const thinking = byClass(chatScroll, "message-thinking")[0];
 const visibleHtml = descendants(chatScroll).map((item) => item.innerHTML).join("\n");
-if (!thinking || !thinking.open || !thinking.textContent.includes("思考中...")
-    || !visibleHtml.includes("最终正文")) {
-  throw new Error("正文完成后丢失了思考占位或正文");
-}
-thinking.open = false;
-if (thinking.open || !thinking.textContent.includes("思考中...")
-    || !visibleHtml.includes("最终正文")) {
-  throw new Error("收起思考占位后没有保留入口，或错误隐藏了正文");
+if (thinking || !visibleHtml.includes("最终正文")
+    || byClass(chatScroll, "message-run-status").length
+    || store.sessionMessages.s1.some(m => m.thinking === "思考中...")) {
+  throw new Error("完成后仍有空思考占位或进行中状态，或丢失正文");
 }
 """.replace("__CHAT_URL__", chat_url).replace("__API_URL__", api_url)
         script = script.replace("__STATE_URL__", state_url)
@@ -1697,7 +1771,7 @@ let resolveStream;
 api.chatStream = (_message, sessionId, streamHandlers) => {
   if (sessionId !== draftId) throw new Error("首条消息必须携带草稿 ID");
   handlers = streamHandlers;
-  handlers.plan({ session_id: "server-1", steps: [] });
+  handlers.session({ session_id: "server-1", steps: [] });
   handlers.session_title({ session_id: "server-1", title: "真实会话" });
   return new Promise((resolve) => { resolveStream = resolve; });
 };
@@ -1766,7 +1840,7 @@ const pending = sendMessage("会被取消的问题");
 await Promise.resolve();
 await document.getElementById("newSessionBtn").click();
 handlers.session_title({ session_id: "server-late", title: "迟到标题" });
-handlers.plan({ session_id: "server-late", steps: [] });
+handlers.session({ session_id: "server-late", steps: [] });
 handlers.artifact({ artifact: {
   artifact_id: "late-artifact", session_id: "server-late",
   payload: { symbol: "000001", name: "迟到成果" },

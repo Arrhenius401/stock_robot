@@ -14,8 +14,9 @@ from core.circuit_breaker import CircuitBreaker
 from core.collection_contract import DEDICATED_CAPABILITIES, MIGRATED_CAPABILITIES
 from core.registry import Registry
 from data.base import CollectionResult, DataSource
+from data.business_profile import load_business_profile_result
 from data.cache import CacheManager
-from data.collection_policies import dedicated_policy_for
+from data.collection_policies import FinancialPolicy, PricePolicy, dedicated_policy_for
 from data.collection_runtime import (
     CollectionRuntime,
     cache_hit,
@@ -31,6 +32,7 @@ from data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DataCollectionRecord,
+    DataReference,
     SufficiencyLevel,
 )
 from data.validation import financial_has_facts
@@ -163,14 +165,14 @@ class Pipeline:
             ctx.sw_industry_level2 = classification.sw_level2
             ctx.style_category = classification.style_category
         if classification is not None and not classification.is_verified:
-            try:
-                from data.industry_mapping_builder import update_symbol
-                updated = update_symbol(symbol, retries=1, timeout=5)
+            from data.industry_mapping_builder import update_symbol_result
+
+            lookup = update_symbol_result(symbol, retries=1, timeout=5)
+            ctx.collection_records["industry_classification"] = lookup.record
+            if updated := lookup.value:
                 ctx.sw_industry = updated["sw_level1"]
                 ctx.sw_industry_level2 = updated["sw_level2"]
                 ctx.style_category = updated["style_category"]
-            except Exception:  # noqa: BLE001 — 回填失败不阻断分析流程
-                logger.debug("申万行业映射反查失败 %s", symbol)
 
         types_to_fetch = data_types or DATA_TYPES
         total = len(types_to_fetch)
@@ -209,6 +211,8 @@ class Pipeline:
                 except ValueError:
                     logger.debug("缓存采集记录损坏 %s/%s", symbol, data_type)
             cached_record = record
+            us_financial = market == "us" and data_type == "financial"
+            a_valuation = market == "a-shares" and data_type == "valuation"
             stale_record = cached_record.model_copy(update={
                 "cache_status": "stale", "error_kind": "live_unavailable",
                 "error_message": "实时数据不可用，使用过期缓存",
@@ -216,7 +220,8 @@ class Pipeline:
             failure_record = make_record("", "failed", error_kind="empty", error_message="数据源未返回可用数据")
             stale_cached = None
             if ((data_type == "news" and not refresh_cache)
-                    or (market == "hk" and data_type == "valuation")):
+                    or (data_type == "valuation" and market == "hk")
+                    or (a_valuation and refresh_cache)):
                 stale_cached = self._get_stale_cached(symbol, data_type)
                 if market == "hk" and data_type == "valuation" and stale_cached is None:
                     stale_cached = self._get_stale_cached(symbol, data_type, date_key="last_complete")
@@ -244,13 +249,18 @@ class Pipeline:
                     cache_hit()
                     return data_type, cached, record.model_copy(update={"cache_status": "cache"})
             breaker_open = self._breaker.is_open(symbol, data_type)
-            if breaker_open and data_type != "industry":
+            if breaker_open and data_type != "industry" and not (refresh_cache and (us_financial or a_valuation)):
                 logger.warning(f"断路器打开: {symbol}/{data_type}，跳过源头请求")
                 if stale_cached is not None:
                     logger.warning(f"{symbol}/{data_type} 断路器打开，使用过期缓存兜底")
                     return data_type, stale_cached, stale_record
+                if us_financial:
+                    return data_type, None, failure_record, self._us_financial_reference(symbol, cached_record)
                 return data_type, None, failure_record
 
+            us_price = PricePolicy(market) if market == "us" and data_type == "price" else None
+            previous_prices = self._get_stale_cached(symbol, "price") if us_price is not None else None
+            price_constraints = us_price.fetch_constraints(previous_prices, datetime.now(HK_TZ)) if us_price else {}
             sources = self._registry.get_data_sources(market, data_type)
             for source in sources:
                 if type(source).fetch_result is DataSource.fetch_result:
@@ -260,7 +270,9 @@ class Pipeline:
                     )
                 for attempt in range(1 if data_type == "industry" else 2):
                     try:
-                        fetch_kwargs: dict[str, Any] = {"data_type": data_type, "market": market}
+                        fetch_kwargs: dict[str, Any] = {"data_type": data_type, "market": market, **price_constraints}
+                        if refresh_cache and (data_type == "valuation" or us_financial):
+                            fetch_kwargs["refresh_cache"] = True
                         if market == "us" and data_type == "news":
                             fetch_kwargs["name"] = name
                         if data_type == "industry":
@@ -310,11 +322,18 @@ class Pipeline:
                                     "error_message": diagnostic.error_message,
                                     "sources": diagnostic.sources,
                                 })
-                                if diagnostic.collected_at is not None and diagnostic.cache_status in {"live", "cache"}:
+                                if diagnostic.collected_at is not None and diagnostic.cache_status != "unknown":
                                     record = record.model_copy(update={
                                         "collected_at": diagnostic.collected_at,
                                         "cache_status": diagnostic.cache_status,
                                     })
+                            if us_financial and diagnostic is not None and diagnostic.result_state in {"complete", "partial"}:
+                                record = with_result_state(record, diagnostic.result_state)
+                                if diagnostic.result_state == "partial" and financial_has_facts(result, symbol):
+                                    self._breaker.record_success(symbol, data_type)
+                                    return data_type, result, record, self._us_financial_reference(symbol, cached_record)
+                            if market == "us" and data_type == "news" and diagnostic is not None:
+                                record = with_result_state(record, diagnostic.result_state)
                             used_stale = False
                             if data_type == "valuation" and market == "hk":
                                 merged_result, used_stale = self._merge_hk_valuation(
@@ -338,9 +357,25 @@ class Pipeline:
                                     if attempt == 0:
                                         time.sleep(1)
                                     continue
-                                if market == "hk" and used_stale:
+                                if used_stale or record.cache_status == "stale":
                                     state = "partial"
                                 record = with_result_state(record, state)
+                            if us_price is not None:
+                                state = us_price.classify(symbol, result, diagnostic, previous_prices, datetime.now(HK_TZ))
+                                if state == "failed" or (previous_prices and max(row.trade_date for row in result)
+                                                         < max(row.trade_date for row in previous_prices)):
+                                    failure_record = make_record(record.source, "failed", diagnostic=diagnostic,
+                                                                 error_kind="invalid_data")
+                                    continue
+                                record = with_result_state(record, state)
+                                if state == "partial":
+                                    self._breaker.record_success(symbol, data_type)
+                                    return data_type, result, record
+                            if a_valuation and record.cache_status == "stale":
+                                self._breaker.record_failure(symbol, data_type)
+                                if stale_cached is not None:
+                                    return data_type, stale_cached, with_result_state(stale_record, "partial")
+                                return data_type, result, record
                             if data_type == "price" and not self._is_healthy(data_type, result):
                                 logger.warning("行情格式校验失败 %s", symbol)
                                 failure_record = DataCollectionRecord(source=record.source,
@@ -391,6 +426,8 @@ class Pipeline:
                 logger.warning(f"{symbol}/{data_type} 实时采集失败，使用过期缓存兜底")
                 self._breaker.record_success(symbol, data_type)
                 return data_type, stale_cached, stale_record
+            if us_financial:
+                return data_type, None, failure_record, self._us_financial_reference(symbol, cached_record)
             return data_type, None, failure_record
 
         runtime = current_runtime()
@@ -505,18 +542,17 @@ class Pipeline:
         assert runtime is not None
         profile_future = None
         if self._extra_analysis_enabled:
-            from data.business_profile import load_business_profile
-            profile_future = runtime.submit(load_business_profile, self._cache, symbol, market, refresh=refresh_cache)
+            profile_future = runtime.submit(load_business_profile_result, self._cache, symbol, market, refresh=refresh_cache)
         ctx = self.collect(symbol, name, market, refresh_cache=refresh_cache,
                            data_types=data_types, on_progress=on_progress)
         ctx.extra_analysis_enabled = self._extra_analysis_enabled
         if self._extra_analysis_enabled:
             ctx.commentary_version = 2
-        from data.current_quote import collect_current_quote
+        from data.current_quote import collect_current_quote_result
 
         daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
                          if p.symbol == symbol), default=None)
-        quote_future = runtime.submit(collect_current_quote, market, symbol, daily_end=daily_end)
+        quote_future = runtime.submit(collect_current_quote_result, market, symbol, daily_end=daily_end)
 
         # 充实步骤（collect 之后 analyze 之前）
         from data.enricher import ContextEnricher
@@ -624,12 +660,11 @@ class Pipeline:
 
         results = []
         if ctx.market == "hk":
-            from data.current_quote import collect_current_quote
             from data.hk_cny import cny_context
 
-            daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
-                             if p.symbol == symbol), default=None)
-            ctx.current_quote = quote_future.result()
+            quote = quote_future.result()
+            ctx.current_quote = quote.value or {}
+            ctx.collection_records["current_quote"] = quote.record
             ctx = cny_context(ctx)
         total = len(analysis_modules)
         completed = 0
@@ -653,13 +688,13 @@ class Pipeline:
                                DIMENSION_LABELS.get(mod.dimension, mod.dimension))
 
         if ctx.market in {"a-shares", "us"}:
-            from data.current_quote import collect_current_quote
-
-            daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
-                             if p.symbol == symbol), default=None)
-            ctx.current_quote = quote_future.result()
+            quote = quote_future.result()
+            ctx.current_quote = quote.value or {}
+            ctx.collection_records["current_quote"] = quote.record
         if profile_future is not None:
-            ctx.business_profile = profile_future.result()
+            profile = profile_future.result()
+            ctx.business_profile = profile.value or {}
+            ctx.collection_records["business_profile"] = profile.record
         commentary = {}
         if not self._extra_analysis_enabled:
             from analysis.mode import objective_results
@@ -811,6 +846,19 @@ class Pipeline:
 
         return commentary
 
+    def _us_financial_reference(self, symbol: str, record: DataCollectionRecord) -> DataReference | None:
+        policy = FinancialPolicy("us")
+        now = datetime.now(HK_TZ)
+        stamp = record.collected_at
+        if stamp is None or stamp.utcoffset() is None or not 0 <= (now - stamp).total_seconds() <= policy.reference_age:
+            return None
+        rows = self._get_stale_cached(symbol, "financial")
+        if (not rows or max(rows, key=lambda row: row.fiscal_quarter).financial_selection_status != "complete"
+                or not policy.validate(symbol, rows, now)):
+            return None
+        return DataReference(data_type="financial", record=record, financial_data=rows,
+                             reason="本次美股报表不完整或不可用，上次完整报表仅作历史参考")
+
     def _get_cached(self, symbol: str, data_type: str) -> list | None:
         if data_type == "news" and symbol.endswith(".HK"):
             # 不调用会删除过期值的 get；保留旧快照供刷新失败兜底。
@@ -823,8 +871,9 @@ class Pipeline:
                 return None
             results[0]._from_stale_cache = False
             return results
-        if data_type == "valuation" and symbol.endswith(".HK"):
-            # 新鲜度判断只返回未命中，不删除后续刷新失败仍需使用的旧成功值。
+        if ((data_type == "valuation" and symbol.endswith(".HK"))
+                or (data_type in {"price", "financial"} and symbol[:1].isalpha())):
+            # 过期值仍可作为换源约束或历史参考，新鲜度判断只返回未命中。
             raw = self._cache.get(data_type, symbol, "latest", preserve_expired=True)
         else:
             raw = self._cache.get(data_type, symbol, "latest")
@@ -895,14 +944,20 @@ class Pipeline:
         # 兼容旧调用方仅设置总体降级标记的形态；新采集按具体失败组件补位。
         legacy_failure = not failures
         used_stale = False
-        if "曲线末值" in new._data_source:
-            for key, label, period_key in (("pe_ttm", "PE(TTM)", "pe_as_of"), ("pb", "PB", "pb_as_of")):
+        curve_only_legacy = "曲线末值" in new._data_source and not (new.pe_source or new.pb_source)
+        if curve_only_legacy or any("曲线末值" in source for source in (new.pe_source, new.pb_source)):
+            for key, label, period_key, source_key in (
+                ("pe_ttm", "PE(TTM)", "pe_as_of", "pe_source"), ("pb", "PB", "pb_as_of", "pb_source"),
+            ):
+                if not curve_only_legacy and "曲线末值" not in getattr(new, source_key):
+                    continue
                 old_period = getattr(old, period_key)
                 new_period = getattr(new, period_key)
                 if (is_finite_number(getattr(old, key)) and old_period is not None
                         and (new_period is None or new_period < old_period)):
                     setattr(new, key, getattr(old, key))
                     setattr(new, period_key, old_period)
+                    setattr(new, source_key, getattr(old, source_key) or old._data_source or "上次估值快照")
                     new.valuation_notes.append(f"{label} 曲线末值早于已知快照，沿用截至 {old_period} 的快照值")
                     used_stale = True
             if used_stale:

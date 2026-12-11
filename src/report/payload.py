@@ -4,7 +4,13 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from data.schemas import AnalysisContext, AnalysisResult
+from report.formatter import (
+    news_table_view,
+    stock_news_empty_message,
+    stock_news_rows,
+)
 from report.market_profile import build_disclaimer, profile_for
+from report.presentation import stock_overview_view, stock_score_view
 from report.quality import hk_industry_label
 from report.scoring import (
     A_SHARE_SCORING_METHOD,
@@ -21,13 +27,17 @@ from report.valuation_dates import stock_date_presentation
 
 def dimension_table_view(result: AnalysisResult, display: dict | None = None, *,
                          currency_conversion: dict | None = None,
-                         scoring_method: str = SCORING_METHOD) -> dict[str, Any]:
+                         peer_display: dict[str, Any] | None = None) -> dict[str, Any]:
     """将报告展示契约随快照保存，网页无需再实现一份表注规则。"""
     from report.peer_comparison import format_peer_comparison_markdown
     from report.table_notes import stock_table_view
 
+    if result.dimension == "sentiment":
+        rows = stock_news_rows(result.metrics)
+        return {**news_table_view(rows), "news_rows": rows,
+                **({"empty_message": stock_news_empty_message(result.summary)} if not rows else {})}
     if result.dimension == "industry" and result.metrics.get("comparison"):
-        return {"markdown": format_peer_comparison_markdown(result.metrics["comparison"], scoring_method, compact=True)}
+        return {"markdown": format_peer_comparison_markdown(result.metrics["comparison"], **(peer_display or {}))}
     return stock_table_view(result.dimension, result.metrics, display, currency_conversion=currency_conversion)
 
 
@@ -98,6 +108,9 @@ def build_stock_payload(
         industry = ctx.sw_industry or (
             ctx.industry_data.industry if ctx.industry_data else "未知")
     dimensions = {}
+    valuation = next((result for result in results if result.dimension == "valuation"), None)
+    peer_display = {"symbol": symbol, "name": name, "current_price": price["current_price"],
+                    "stock_pb": valuation.metrics.get("pb") if valuation else None}
     for result in results:
         if facts_only and result.dimension == "technical":
             continue
@@ -107,7 +120,8 @@ def build_stock_payload(
         dimensions[result.dimension] = {
             **result.model_dump(mode="json", exclude={"dimension", "charts"}),
             **({"display": display} if display else {}),
-            "table_view": dimension_table_view(result, display, currency_conversion=ctx.currency_conversion, scoring_method=method),
+            "table_view": dimension_table_view(result, display, currency_conversion=ctx.currency_conversion,
+                                               peer_display=peer_display),
         }
     return {
         **({key: quality[key] for key in ("report_scope", "assessment_status", "identity_status")}
@@ -121,6 +135,12 @@ def build_stock_payload(
                   "cache_status": record.cache_status if record else "unknown",
                   "sources": record.sources if record else []},
         "overview": {
+            "table_view": stock_overview_view(
+                symbol, name, ctx.market, industry=industry, latest_close=price["latest_price"],
+                current_price=price["current_price"], year_high=price["year_high"], year_low=price["year_low"],
+                price_position=price["price_position"], price_start=price["price_start"], price_end=price["price_end"],
+                price_bars=price["price_bars"], facts_only=facts_only,
+            ),
             "price_bars": price["price_bars"],
             "latest_close": price["latest_price"], "year_high": price["year_high"],
             "current_price": price["current_price"], "quote_diagnostics": ctx.current_quote,
@@ -133,6 +153,8 @@ def build_stock_payload(
                   "final": summary.final_score if quality["has_scored_data"] else None,
                   "risk_deduction": summary.risk_deduction},
         "score_rows": summary.score_rows if ctx.extra_analysis_enabled else [],
+        **({"score_view": stock_score_view(summary.score_rows, ctx.market, summary.final_score, scoring_method=method)}
+           if ctx.extra_analysis_enabled else {}),
         "dimensions": dimensions,
         "commentary": bulk, "comments": [bulk] if bulk else [],
         **({"research_commentary": research} if research else {}),

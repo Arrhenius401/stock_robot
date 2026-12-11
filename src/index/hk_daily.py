@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.schemas import IndexValuationData
 from index.hk_official import HISTORY_URL
@@ -20,7 +21,7 @@ _SOURCE = "恒生指数公司日报"
 
 
 def _request(url: str, **params: str):
-    response = requests.get(url, params=params, timeout=(3, 6))
+    response = collection_get(url, params=params, timeout=(3, 6))
     response.raise_for_status()
     return response
 

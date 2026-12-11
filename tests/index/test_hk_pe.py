@@ -69,6 +69,26 @@ def test_corrupt_cached_xlsx_is_refetched(monkeypatch, tmp_path):
     assert saved and "sha256" in saved.value
 
 
+def test_hsi_official_failure_keeps_mirror_month_and_source(tmp_path, mocker):
+    from datetime import timedelta
+
+    from data.cache import CacheManager
+    from index.hk_pe import HSI_MIRROR, fetch_hsi_pe
+
+    latest = datetime.now().astimezone().date().replace(day=1) - timedelta(days=1)
+    page = f"""<title>恒生指数市盈率_乐咕乐股网</title><table id="tableID">
+    <tr><th>时间</th><th>恒生指数</th><th>市盈率（PE)</th></tr>
+    <tr><td>{latest.year}年{latest.month}月</td><td>22902.43</td><td>12.82</td></tr>
+    </table>"""
+    mirror = mocker.Mock(content=page.encode("utf-8"))
+    mocker.patch("index.hk_pe.requests.get", side_effect=[OSError("offline"), mirror])
+    result = fetch_hsi_pe("HSI", "00001.00", CacheManager(tmp_path / "pe.db"))
+    assert result.value is not None and result.value.pe_snapshot == 12.82
+    assert result.value.pe_snapshot_period == latest.strftime("%Y-%m")
+    assert result.value.pe_snapshot_as_of is None and result.value.pe_snapshot_source_url == HSI_MIRROR
+    assert result.record.source == "乐咕乐股恒生月末估值"
+
+
 def test_hstech_title_in_first_header_cell_uses_value_column():
     book = Workbook()
     sheet = book.active
@@ -158,6 +178,9 @@ def test_hscei_month_end_snapshot(monkeypatch):
 
 
 def test_roundup_preserves_newer_date_and_survives_corrupt_cache(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
     from data.cache import CacheManager
     from data.collection_state import ValueResult, make_record
     from index import hk_roundup
@@ -168,11 +191,17 @@ def test_roundup_preserves_newer_date_and_survives_corrupt_cache(tmp_path, monke
     cache.put(*key, "{")
     month = {"date": "2026-11-30", "url": "https://www.hsi.com.hk/content/dam/month.pdf",
              "values": {"00001.01": [9.33, 4.13]}}
-    monkeypatch.setattr(hk_roundup, "_load_month", lambda: month)
+    monkeypatch.setattr(hk_roundup, "_get", lambda *_args, **_kwargs: SimpleNamespace(
+        content=b"pdf-sample", json=lambda: {"title": "Monthly Roundup (November)", "elements": {
+            "url": {"value": "/content/dam/wpb/hsil/en_hk/monthly_roundup/content/20261130T000000.pdf"}}},
+    ))
+    monkeypatch.setattr(hk_roundup, "_parse_month", lambda *_: month)
     result = hk_roundup.add_monthly_valuation("HSI:00001.01", "00001.01", cache, previous)
     assert result.value and result.value.dividend_yield == 4.13
     assert result.value.pe_snapshot == 9.33 and result.value.pe_ttm is None
-    monkeypatch.setattr(hk_roundup, "_load_month", lambda: {**month, "date": "2026-10-30"})
+    archived = cache.get_stale("hsi_roundup_by_month", "hk", "2026-11")
+    assert archived and json.loads(archived)["observations"] == 1 and json.loads(archived)["sha256"]
+    monkeypatch.setattr(hk_roundup, "_parse_month", lambda *_: {**month, "date": "2026-10-30"})
     result = hk_roundup.add_monthly_valuation("HSI:00001.01", "00001.01", cache, previous, refresh=True)
     assert result.value and result.value.date.isoformat() == "2026-11-30"
     assert result.record.cache_status == "stale"

@@ -51,9 +51,12 @@ class ChatResponder:
 
     async def stream_reply_content(
             self, user_input: str, memory: Memory, *, history: Sequence[MemoryMessage] | None = None,
+            strict: bool = False,
     ) -> AsyncIterator[dict[str, str]]:
         """逐块产出普通会话正文，供 SSE 在模型生成期间即时转发。"""
         if self._model is None:
+            if strict:
+                raise RuntimeError(MODEL_NOT_CONFIGURED_REPLY)
             yield {"text": MODEL_NOT_CONFIGURED_REPLY}
             return
         emitted_text = False
@@ -68,16 +71,23 @@ class ChatResponder:
                 emitted_text = emitted_text or bool(content["text"])
                 yield content
             if not emitted_text:
+                if strict:
+                    raise RuntimeError("模型未返回有效回复")
                 yield {"text": LLM_ERROR_REPLY.format(error="模型未返回有效回复")}
-        except Exception as e:  # noqa: BLE001 — LLM 流式边界异常降级可诊断提示
+        except Exception as e:
             logger.error("闲聊流式回复失败: %s", e)
+            if strict:
+                raise
             yield {"text": LLM_ERROR_REPLY.format(error=e)}
 
     async def reply_content(
         self, user_input: str, memory: Memory, *, history: Sequence[MemoryMessage] | None = None,
+        strict: bool = False,
     ) -> dict[str, str]:
         """回复独立传入的本轮消息，history 只包含此前消息。"""
         if self._model is None:
+            if strict:
+                raise RuntimeError(MODEL_NOT_CONFIGURED_REPLY)
             return {"text": MODEL_NOT_CONFIGURED_REPLY}
         try:
             if history is None:
@@ -86,10 +96,14 @@ class ChatResponder:
                 self._messages_for_reply(user_input, history))
             content = normalize_model_message(response)
             if not content["text"]:
+                if strict:
+                    raise RuntimeError("模型未返回有效回复")
                 return {"text": LLM_ERROR_REPLY.format(error="模型未返回有效回复")}
             return content
-        except Exception as e:  # noqa: BLE001 — LLM 边界异常降级可诊断提示
+        except Exception as e:
             logger.error("闲聊回复失败: %s", e)
+            if strict:
+                raise
             return {"text": LLM_ERROR_REPLY.format(error=e)}
 
     async def reply(

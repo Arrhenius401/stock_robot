@@ -1,9 +1,9 @@
 """按已核验身份同步 Nasdaq 美国股票指数目录。"""
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import Any
 
-import requests
-
+from data.collection_runtime import post as collection_post
 from data.index_catalog_sources import CatalogEntry
 from data.index_mapping import IndexMapping
 
@@ -23,7 +23,7 @@ def load_verified_catalog() -> list[CatalogEntry]:
 
 
 def _fetch_category(category: int) -> list[dict[str, Any]]:
-    response = requests.post(_DIRECTORY_URL, data={"categoryID": category}, timeout=(4, 10))
+    response = collection_post(_DIRECTORY_URL, data={"categoryID": category}, timeout=(4, 10))
     response.raise_for_status()
     payload = response.json()
     rows = payload.get("aaData") if isinstance(payload, dict) else None
@@ -36,7 +36,8 @@ def _fetch_category(category: int) -> list[dict[str, Any]]:
 
 def _fetch_directory_rows() -> list[dict[str, Any]]:
     with ThreadPoolExecutor(max_workers=3) as executor:
-        return [row for page in executor.map(_fetch_category, _CATEGORIES) for row in page]
+        pages = [executor.submit(copy_context().run, _fetch_category, category) for category in _CATEGORIES]
+        return [row for page in pages for row in page.result()]
 
 
 def fetch_nasdaq_catalog() -> list[CatalogEntry]:

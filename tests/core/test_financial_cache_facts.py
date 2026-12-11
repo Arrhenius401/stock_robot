@@ -129,7 +129,7 @@ def test_a_financial_backup_full_pipeline_report_and_cache(tmp_path, monkeypatch
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: payloads[params["source"]])
 
     monkeypatch.setattr(AkShareAdapter, "_fetch_ths_financial", primary)
-    monkeypatch.setattr("requests.get", get)
+    monkeypatch.setattr("data.a_financial_sources.collection_get", get)
     monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
     registry = Registry()
     registry.register_data_source(AkShareAdapter())

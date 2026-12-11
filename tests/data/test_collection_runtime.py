@@ -7,7 +7,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from data.collection_runtime import CollectionRuntime, SourceRequests, memoized
+from data.collection_runtime import (
+    CollectionRuntime,
+    SourceRequests,
+    get,
+    memoized,
+    post,
+    request_deadline,
+)
+from utils.retry import start_network_request
 
 
 @pytest.fixture
@@ -19,6 +27,13 @@ def server():
             if self.path == "/slow":
                 time.sleep(.12)
             payload = str(self.client_address[1]).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self):
+            payload = self.rfile.read(int(self.headers["Content-Length"]))
             self.send_response(200)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
@@ -55,6 +70,18 @@ def test_threads_do_not_share_sessions(server):
             return runtime.get(server, timeout=1).text
         ports = [future.result() for future in [runtime.submit(request), runtime.submit(request)]]
         assert len(set(ports)) == 2
+
+
+def test_post_from_network_thread_respects_shared_scope_and_deadline(server):
+    with CollectionRuntime(interval=0) as runtime, runtime.scope():
+        response = start_network_request(lambda: post(server, data="query", timeout=1), name="post").result(2)
+        assert response.text == "query"
+        assert runtime.summary()["sources"]["127.0.0.1"]["requests"] == 1
+        with request_deadline(time.monotonic() + .01):
+            time.sleep(.02)
+            with pytest.raises(TimeoutError):
+                start_network_request(lambda: get(server, timeout=1), name="expired").result(2)
+        assert runtime.summary()["sources"]["127.0.0.1"]["requests"] == 1
 
 
 def test_source_spacing_and_concurrency():

@@ -3,13 +3,18 @@ import {
   store, bus, switchView, createDraftSession, isDraftSessionId,
   invalidateSessionDetail, markSessionListMutation, reviveSession,
   sessionDetailGeneration,
-} from "./state.js?v=20261127-task19-final";
-import { api } from "./api.js?v=h2-web-login";
-import { renderMessageHistory, clearChatScroll, cancelSessionRuns } from "./chat.js?v=20261207-margin-units";
-import { closeReportDrawer } from "./report-drawer.js?v=20261207-margin-units";
-import { el } from "./components.js?v=20261127-task19-final";
+} from "./state.js";
+import { api } from "./api.js";
+import { renderMessageHistory, clearChatScroll, cancelSessionRuns } from "./chat.js";
+import { closeReportDrawer } from "./report-drawer.js";
+import { el } from "./components.js";
 
 const listEl = () => document.getElementById("sessionList");
+function updateTitleFades() {
+  listEl()?.querySelectorAll(".sess-main .t").forEach((title) => {
+    title.classList.toggle("overflows", title.scrollWidth > title.clientWidth);
+  });
+}
 let initialized = false;
 let selectionSequence = 0;
 let listRequestSequence = 0;
@@ -204,6 +209,7 @@ export function renderSessionList(sessions, updateCache = true) {
     return;
   }
   for (const session of visibleSessions) box.appendChild(sessionItem(session));
+  window.requestAnimationFrame?.(updateTitleFades);
 }
 
 export async function refreshSessionList() {
@@ -252,7 +258,10 @@ export async function selectSession(id) {
           && !Object.hasOwn(store.sessionArtifacts, id)))) {
         store.sessionArtifacts[id] = data.artifacts || [];
       }
-      if (valid) delete store.sessionDetailStale[id];
+      if (valid) {
+        store.sessionDetails[id] = { ...(store.sessionDetails[id] || {}), historyRuns: data.runs || [] };
+        delete store.sessionDetailStale[id];
+      }
     } catch (error) {
       if (generation === sessionDetailGeneration(id) && !store.sessionTombstones[id]) {
         if (!hasMessages) delete store.sessionMessages[id];
@@ -260,12 +269,22 @@ export async function selectSession(id) {
       }
       console.error("恢复会话详情失败:", error);
       if (store.currentSessionId !== id || sequence !== selectionSequence) return;
+      const errorCard = document.createElement("div");
+      errorCard.className = "error-card";
+      errorCard.textContent = "读取会话失败，请重试。";
+      const retry = document.createElement("button");
+      retry.className = "btn-retry";
+      retry.textContent = "重试";
+      retry.addEventListener("click", () => { store.currentSessionId = null; selectSession(id); });
+      errorCard.appendChild(retry);
+      document.getElementById("chatScroll").appendChild(errorCard);
+      return;
     }
   }
   if (store.currentSessionId !== id || sequence !== selectionSequence) return;
   // 加载期间也可能从其他入口打开抽屉；提交新会话视图前再次关闭。
   closeReportDrawer();
-  renderMessageHistory(store.sessionMessages[id] || [], store.sessionArtifacts[id] || []);
+  renderMessageHistory(store.sessionMessages[id] || [], store.sessionArtifacts[id] || [], store.sessionDetails[id]?.historyRuns || []);
   await refreshSessionList();
 }
 
@@ -293,10 +312,25 @@ export function initSessions() {
     renderMessageHistory([], []);
   });
   const collapseBtn = document.getElementById("collapseBtn");
+  let listScrollTop = 0;
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(updateTitleFades).observe(listEl());
   collapseBtn.addEventListener("click", () => {
     const sidebar = document.getElementById("sidebar");
+    if (!sidebar.classList.contains("collapsed")) {
+      listScrollTop = listEl().scrollTop;
+      listEl().querySelectorAll(".sess-menu").forEach((menu) => { menu.hidden = true; });
+      listEl().querySelectorAll(".sess-menu-toggle").forEach((button) => button.setAttribute("aria-expanded", "false"));
+    }
     sidebar.classList.toggle("collapsed");
-    collapseBtn.textContent = sidebar.classList.contains("collapsed") ? "»" : "«";
+    const collapsed = sidebar.classList.contains("collapsed");
+    collapseBtn.textContent = collapsed ? "›" : "‹";
+    collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    collapseBtn.title = collapsed ? "展开侧边栏" : "收起侧边栏";
+    collapseBtn.setAttribute("aria-label", collapseBtn.title);
+    if (!collapsed) {
+      listEl().scrollTop = listScrollTop;
+      window.requestAnimationFrame?.(updateTitleFades);
+    }
   });
   bus.addEventListener("chat-done", refreshSessionList);
   bus.addEventListener("session-title", renderCachedSessions);

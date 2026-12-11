@@ -7,6 +7,7 @@ import pandas as pd
 
 from backtest.models import BenchmarkSpec
 from data.akshare import AkShareAdapter, fetch_index_history_result
+from data.collection_runtime import collection_scope
 from data.collection_state import ValueResult, make_record
 from data.schemas import PriceData
 
@@ -60,24 +61,20 @@ class HistoricalPriceProvider:
         """按指定区间获取个股日线并返回采集记录。"""
         if start > end:
             raise BacktestDataError(f"日期区间无效: start={start} 晚于 end={end}")
-        result = self._adapter.fetch_result(
-            symbol,
-            data_type="price",
-            start_date=start.strftime("%Y%m%d"),
-            end_date=end.strftime("%Y%m%d"),
-        )
-        rows = result.rows or []
-        if rows:
-            record = make_record(
-                result.record.source if result.record else "AkShare",
-                "complete",
-                collected_at=datetime.now().astimezone(),
+        with collection_scope():
+            result = self._adapter.fetch_result(
+                symbol,
+                data_type="price",
+                start_date=start.strftime("%Y%m%d"),
+                end_date=end.strftime("%Y%m%d"),
             )
-        elif result.record is not None:
+        rows = result.rows or []
+        if result.record is not None:
+            record = result.record
+        elif rows:
             record = make_record(
-                result.record.source or "AkShare",
-                "failed",
-                diagnostic=result.record,
+                "AkShare",
+                "complete",
                 collected_at=datetime.now().astimezone(),
             )
         else:
@@ -94,11 +91,12 @@ class HistoricalPriceProvider:
         """获取基准收盘点位序列并返回采集记录。"""
         if start > end:
             raise BacktestDataError(f"日期区间无效: start={start} 晚于 end={end}")
-        result = fetch_index_history_result(
-            benchmark.symbol,
-            start.strftime("%Y%m%d"),
-            end.strftime("%Y%m%d"),
-        )
+        with collection_scope():
+            result = fetch_index_history_result(
+                benchmark.symbol,
+                start.strftime("%Y%m%d"),
+                end.strftime("%Y%m%d"),
+            )
         if result.record.result_state == "failed":
             raise BacktestDataError(
                 f"基准 {benchmark.id} 行情请求失败：{result.record.error_message}"

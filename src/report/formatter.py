@@ -9,13 +9,16 @@ import re
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from rich.console import Group
 from rich.markdown import Markdown
 from rich.table import Table
 
 from utils.numbers import is_finite_number
+
+if TYPE_CHECKING:
+    from report.content import ReportContent
 
 logger = logging.getLogger(__name__)
 
@@ -75,21 +78,66 @@ def sentiment_display_items(metrics: dict[str, Any]) -> list[dict[str, Any]]:
     return combined
 
 
-def format_news_facts_markdown(metrics: dict[str, Any]) -> str:
-    """客观新闻只披露标题、日期及原文来源，不输出情绪或评分。"""
-    lines: list[str] = []
-    for item in (metrics.get("news_items") or [])[:STOCK_NEWS_DISPLAY_LIMIT]:
-        sources = []
+STOCK_NEWS_COLUMNS = ["发布日期", "标题", "来源"]
+
+
+def stock_news_rows(metrics: dict[str, Any], *, limit: int = STOCK_NEWS_DISPLAY_LIMIT,
+                    source: str = "") -> list[dict[str, Any]]:
+    """共用新闻事实，优先保留原始新闻及公告的顺序与来源。"""
+    items = metrics.get("news_items") or metrics.get("items") or metrics.get("all_items") or metrics.get("headlines") or []
+    rows = []
+    for item in items:
+        if isinstance(item, str):
+            item = {"title": item}
+        if not isinstance(item, dict) or not str(item.get("title") or "").strip():
+            continue
+        stamp = item.get("publish_date") or item.get("published_at")
         links = item.get("links") or [{"url": item.get("url"), "media": item.get("media") or item.get("source")}]
-        for link in links:
-            label = _news_text(link.get("media") or "来源未标注")
-            url = _news_url(link.get("url"))
-            sources.append(f"[{label}](<{url}>)" if url else label)
-        stamp = item.get("publish_date") or item.get("published_at") or "日期未记录"
-        lines.append(f"- {_news_text(item.get('title', ''))}（{_news_text(stamp)} · {'、'.join(sources)}）")
-    if not metrics.get("news_items"):
-        lines.extend(f"- {_news_text(title)}（日期与来源未记录）" for title in (metrics.get("headlines") or [])[:STOCK_NEWS_DISPLAY_LIMIT])
-    return "\n".join(lines) or "本次暂无可展示新闻。"
+        sources = [{"label": str(link.get("media") or link.get("source") or source or "来源未标注"), "url": _news_url(link.get("url"))}
+                   for link in links if isinstance(link, dict)]
+        for entry in sources:
+            if entry["label"] in {"未记录", "来源未标注"} and source:
+                entry["label"] = source
+        rows.append({"date": str(stamp)[:10] if stamp else "日期未记录", "title": item["title"],
+                     "sources": sources or [{"label": "来源未标注", "url": None}]})
+    return rows[:limit]
+
+
+def news_table_view(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """来源只展示名称；本次展示的新闻均无日期时省略日期列。"""
+    dates = [str(row.get("date") or "")[:10] for row in rows]
+    has_date = any(re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) for day in dates)
+    return {"columns": list(STOCK_NEWS_COLUMNS) if has_date else ["标题", "来源"], "rows": [
+        ([day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else "—"] if has_date else [])
+        + [row["title"], "、".join(dict.fromkeys(link["label"] for link in row["sources"]))]
+        for row, day in zip(rows, dates, strict=True)
+    ]}
+
+
+def stock_news_empty_message(summary: str = "") -> str:
+    if summary.startswith("新闻暂时获取失败"):
+        return "新闻暂时获取失败。"
+    if summary.startswith("本次检索未获得近30天有效记录"):
+        return "本次检索未获得近30天有效记录。"
+    return "本次暂无可展示新闻。"
+
+
+def stock_news_content(content: "ReportContent", metrics: dict[str, Any], summary: str = "") -> None:
+    rows = stock_news_rows(metrics)
+    if not rows:
+        content.text(stock_news_empty_message(summary))
+        return
+    table = news_table_view(rows)
+    content.table(table["columns"], table["rows"])
+
+
+def format_news_facts_markdown(metrics: dict[str, Any], summary: str = "") -> str:
+    """三市场个股新闻表仅展示日期、标题和来源。"""
+    from report.content import ReportContent, render_content
+
+    content = ReportContent("")
+    stock_news_content(content, metrics, summary)
+    return render_content(content.document, include_title=False).rstrip()
 
 
 def format_sentiment_risk_markdown(metrics: dict[str, Any]) -> str:
@@ -167,7 +215,7 @@ METRIC_DISPLAY_NAMES = {
     "pb_sample_count": "PB有效交易日样本数",
     "valuation_notes": "估值数据覆盖说明",
 
-    "latest_quarter": "最新财报季度",
+    "latest_quarter": "最新报告期",
     "report_period": "最新报告期",
     "revenue": "营业收入",
     "net_profit": "净利润",
@@ -203,8 +251,6 @@ METRIC_DISPLAY_NAMES = {
     "roe_basis": "ROE 期间与口径",
     "gross_margin": "毛利率",
     "net_margin": "净利率",
-    # 评分模板本身即中文展示文案，展示副本按白名单放行，保持与结构化载荷一致。
-    "评分模板": "评分模板",
     "latest_close": "最新收盘价",
     "ma_5": "5 日均线",
     "ma_20": "20 日均线",
@@ -322,7 +368,8 @@ def format_metric_value(key: object, value: Any) -> Any:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not is_finite_number(value):
         return value
     if key in {"north_bound", "margin_balance", "margin_change"}:
-        return (f"{value:.8g}" if value != 0 and round(value, 2) == 0 else _fixed_number(value, 2)) + " 亿"
+        sign = "+" if key == "margin_change" and value > 0 else ""
+        return sign + (f"{value:.8g}" if value != 0 and round(value, 2) == 0 else _fixed_number(value, 2)) + " 亿"
     if key == "main_net_inflow":
         return (f"{value:.8g}" if value != 0 and round(value, 2) == 0 else _fixed_number(value, 2)) + "（原始单位未记录）"
     if key in _AMOUNT_KEYS:
@@ -470,6 +517,11 @@ def _archive_value(value: Any) -> Any:
 def validate_stock_payload(payload: dict[str, Any], symbol: str) -> dict[str, Any]:
     """标的和渲染所需容器必须真实匹配，不能拼接其他股票的存档。"""
     payload = _archive_value(payload)
+    if "objective_report" in payload:
+        from report.content import validate_content
+        if not isinstance(payload["objective_report"], dict):
+            raise ValueError("客观报告快照结构无效")
+        validate_content(payload["objective_report"])
     actual = payload.get("symbol") or payload.get("code")
     if actual != symbol:
         raise ValueError("快照标的与报告不匹配")
@@ -553,6 +605,10 @@ class ReportFormatter:
     def save(report: str, symbol: str, output_dir: Path | None = None,
              category: Literal["stock", "index", "gold"] = "stock",
              stock_payload: dict[str, Any] | None = None) -> Path:
+        from report.content import ReportText
+
+        if stock_payload is not None and isinstance(report, ReportText):
+            stock_payload["objective_report"] = report.document
         if output_dir is None:
             output_dir = Path.cwd() / "reports"
         output_dir = Path(output_dir)
@@ -567,7 +623,7 @@ class ReportFormatter:
         if not report_dir.resolve().is_relative_to(output_dir.resolve()):
             raise ValueError("报告路径超出保存目录")
         report_dir.mkdir(parents=True, exist_ok=True)
-        suffix = f"_{uuid.uuid4().hex}" if category == "gold" else ""
+        suffix = f"_{uuid.uuid4().hex}" if category == "gold" or hasattr(report, "document") else ""
         filename = f"{symbol}_{generated_at.strftime('%Y%m%d_%H%M%S')}{suffix}.md"
         filepath = report_dir / filename
         if category == "stock" and stock_payload is not None:

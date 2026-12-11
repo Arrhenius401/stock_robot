@@ -29,6 +29,14 @@ def feed(provider, monkeypatch, data):
     monkeypatch.setattr(provider, "_get_json", lambda *_: {"data": data})
 
 
+def test_official_monthly_pe_uses_month_end_even_when_peg_is_missing(provider, monkeypatch):
+    monkeypatch.setattr(provider, "fetch_official_history", lambda *_: [
+        {"tradeDate": day, "indexCode": "000300", "close": 100, "peg": pe}
+        for day, pe in [("20260731", 13), ("20260828", 15), ("20260831", None), ("20260917", 14)]
+    ])
+    assert provider.fetch_csi300_official_monthly_pe(date(2026, 9, 18)) == {date(2026, 7, 31): 13}
+
+
 def test_history_sorted_deduplicated_and_has_real_coverage(provider, monkeypatch):
     data = rows()
     feed(provider, monkeypatch, list(reversed(data)) + [data[0]])

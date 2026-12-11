@@ -1,9 +1,9 @@
 // 配置管理视图：仅呈现受控配置 API 暴露的字段，密钥按需读取。
-import { api } from "./api.js?v=h2-web-login";
-import { mountCollectorSettings } from "./collector-settings.js?v=20261127-task19-final";
-import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
-import { bus, store } from "./state.js?v=20261127-task19-final";
-import { createAccountSection } from "./web-account.js?v=h2-web-login";
+import { api } from "./api.js";
+import { mountCollectorSettings } from "./collector-settings.js";
+import { el, errorCard, skeleton } from "./components.js";
+import { bus, store } from "./state.js";
+import { createAccountSection } from "./web-account.js";
 
 const SECTIONS = [
   {

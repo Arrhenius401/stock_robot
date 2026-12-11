@@ -10,12 +10,12 @@ from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from langchain_core.messages import AIMessage
 
-from agent.tools import ToolProtocol, ToolRegistry, ToolResult
+from agent.tools import ToolRegistry, ToolResult
 from api.app import (
     _extract_stock_reports,
     _persist_artifacts_if_present,
-    _structured_tool_results,
     create_app,
 )
 from api.bootstrap import AgentCore
@@ -91,6 +91,8 @@ class StockTool:
             "dimensions": {"financial": {"summary": "财务稳健"}},
             "comments": ["基本面稳健", "关注净息差变化"],
             "generated_at": "2026-08-24T10:00:00+08:00",
+            # 真实报告通常远超工具摘要的 500 字限制，归档必须使用完整原件。
+            "source_details": "用于归档的完整报告资料。" * 100,
         })
 
 
@@ -101,7 +103,7 @@ def make_symbol_core():
     registry.register(StockTool())
     return AgentCore(registry=registry, pipeline=cast(Any, FakePipeline()),
                      index_pipeline=cast(Any, FakeIndexPipeline()),
-                     llm=cast(Any, SymbolLLM()))
+                     llm=cast(Any, SymbolLLM()), model=FakeChatModel(responses=[AIMessage(content="", tool_calls=[{"name":"analyze_stock","args":{"symbol":"000001"},"id":"stock"}]),AIMessage(content="股票分析结论")]))
 
 
 def make_multi_symbol_core():
@@ -111,7 +113,7 @@ def make_multi_symbol_core():
     registry.register(StockTool())
     return AgentCore(registry=registry, pipeline=cast(Any, FakePipeline()),
                      index_pipeline=cast(Any, FakeIndexPipeline()),
-                     llm=cast(Any, MultiSymbolLLM()))
+                     llm=cast(Any, MultiSymbolLLM()), model=FakeChatModel(responses=[AIMessage(content="", tool_calls=[{"name":"analyze_stock","args":{"symbol":symbol},"id":symbol} for symbol in ["000001","600036"]]),AIMessage(content="两份分析结论")]))
 
 
 class FakePipeline:
@@ -168,7 +170,7 @@ def make_core():
     # 假实现不继承重型 Pipeline/IndexPipeline，构造处诚实标注 Any
     return AgentCore(registry=registry, pipeline=cast(Any, FakePipeline()),
                      index_pipeline=cast(Any, FakeIndexPipeline()),
-                     llm=cast(Any, FakeLLM()))
+                     llm=cast(Any, FakeLLM()), model=FakeChatModel(responses=[AIMessage(content="", tool_calls=[{"name":"echo","args":{"text":"测试"},"id":"echo"}]),AIMessage(content="回显结论")] + [AIMessage(content="后续回复") for _ in range(10)], content="后续回复"))
 
 
 class TestAnalyzeSignal:
@@ -219,6 +221,9 @@ class TitleAwareModel:
         self.title = title
         self.title_error = title_error
         self.title_delay = title_delay
+
+    async def astream(self, messages):
+        yield await self.ainvoke(messages)
 
     async def ainvoke(self, messages):
         from types import SimpleNamespace
@@ -296,16 +301,10 @@ def make_multi_report_agent_core():
 
 
 class BrokenRegistry(ToolRegistry):
-    """工具匹配即崩溃的注册表，模拟 Agent 执行链路故障
+    """工具清单读取失败，验证 agent 整体失败时不进入旧执行链。"""
 
-    注：不能通过"LLM 抛异常"触发 500 —— Planner 会吞掉 LLM 异常降级为单步计划，
-    工具 execute 异常也被 Executor._safe_execute 隔离；唯一能传播到 API 兜底边界的
-    Agent 级故障点是 registry.match（在 _safe_execute 之外调用）。
-    """
-
-    def match(self, description: str,
-              tags: list[str] | None = None) -> list[ToolProtocol]:
-        raise RuntimeError("工具匹配崩溃")
+    def list_all(self):
+        raise RuntimeError("工具清单读取失败")
 
 
 def make_broken_core():
@@ -314,7 +313,7 @@ def make_broken_core():
     return AgentCore(registry=BrokenRegistry(),
                      pipeline=cast(Any, FakePipeline()),
                      index_pipeline=cast(Any, FakeIndexPipeline()),
-                     llm=cast(Any, FakeLLM()))
+                     llm=cast(Any, FakeLLM()), model=FakeChatModel(responses=[AIMessage(content="", tool_calls=[{"name":"echo","args":{"text":"测试"},"id":"echo"}]),AIMessage(content="回显结论")] + [AIMessage(content="后续回复") for _ in range(10)], content="后续回复"))
 
 
 def test_create_app_uses_runtime_as_the_only_initial_push_owner(tmp_path, monkeypatch):
@@ -473,6 +472,11 @@ class TestChatEndpoint:
         assert len(persisted) == 2
         assert all(m.get("message_id") is not None for m in persisted)
         assert persisted[0].get("message_id") != persisted[1].get("message_id")
+        runs = store.list_runs(sid)
+        assert len(runs) == 2 and all(run["status"] == "completed" for run in runs)
+        # 第一轮被阻塞到第二轮完成后才回复，关联 ID 必须按实际轮次而非共享末尾取得。
+        assert runs[0]["assistant_message_id"] > runs[1]["assistant_message_id"]
+        assert [run["user_message_id"] for run in runs] == [m.get("message_id") for m in persisted]
 
     @pytest.mark.asyncio
     async def test_chat_runs_agent_end_to_end(self, client):
@@ -480,8 +484,8 @@ class TestChatEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert data["session_id"]
-        assert "完成: 1/1 步骤" in data["response"]
-        assert data["plan"]["steps"][0]["status"] == "done"
+        assert data["response"] == "回显结论"
+        assert data["status"] == "completed"
         tools = data["tool_results"]
         assert len(tools) == 1
         assert tools[0]["tool"] == "echo"
@@ -543,8 +547,10 @@ class TestChatEndpoint:
             resp = await c.post("/api/v1/chat",
                                 json={"message": "分析平安银行的财务数据"})
         assert resp.status_code == 500
-        assert resp.json() == {"response": "处理请求时出错，请稍后重试", "session_id": ""}
-        assert "工具匹配崩溃" in caplog.text
+        assert resp.json()["status"] == "failed"
+        assert resp.json()["session_id"]
+        detail = sessions.get_session_detail(resp.json()["session_id"])
+        assert detail is not None and detail["runs"][0]["status"] == "failed"
 
     @pytest.mark.asyncio
     async def test_chat_chat_mode_returns_direct_reply(self, tmp_path):
@@ -557,88 +563,13 @@ class TestChatEndpoint:
         assert resp.status_code == 200
         body = resp.json()
         assert body["response"] == "你好呀！有什么可以帮你？"
-        assert body["plan"]["mode"] == "chat"
-        assert body["plan"]["steps"] == []
+        assert body["mode"] == "chat"
         assert body["tool_results"] == []
         # 回复写入会话消息
         msgs = sessions.get_messages(body["session_id"])
         assert msgs is not None
         assert any(m["role"] == "assistant"
                    and "你好呀" in m["content"] for m in msgs)
-
-class TestStructuredToolResults:
-    def _make_plan(self, step_count, max_messages=None):
-        from agent.memory import Memory, TaskStatus
-        from agent.planner import Plan, TaskStep
-
-        steps = [TaskStep(id=f"step-{i}", description=f"步骤 {i}",
-                          tool_name="echo", status=TaskStatus.DONE)
-                 for i in range(1, step_count + 1)]
-        memory = Memory() if max_messages is None else Memory(max_messages=max_messages)
-        return memory, Plan(goal="测试", steps=steps)
-
-    def test_pairs_only_latest_round_messages(self):
-        memory, plan = self._make_plan(1)
-        memory.add_message("tool", "[echo] success: 旧消息")
-        memory.add_message("tool", "[echo] success: 新消息")
-        results = _structured_tool_results(plan, memory)
-        assert len(results) == 1
-        assert results[0]["content"] == "[echo] success: 新消息"
-
-    def test_pairs_steps_in_order(self):
-        memory, plan = self._make_plan(2)
-        memory.add_message("tool", "[echo] success: 第一条")
-        memory.add_message("tool", "[echo] success: 第二条")
-        results = _structured_tool_results(plan, memory)
-        assert [r["content"] for r in results] == [
-            "[echo] success: 第一条", "[echo] success: 第二条"]
-
-    def test_pairs_tool_message_ids_in_order(self):
-        memory, plan = self._make_plan(2)
-        memory.messages.extend([
-            {"role": "tool", "content": "同代码成功", "message_id": 101},
-            {"role": "tool", "content": "同代码失败", "message_id": 102},
-        ])
-
-        results = _structured_tool_results(plan, memory)
-
-        assert [result["message_id"] for result in results] == [101, 102]
-
-    def test_truncation_does_not_mispair(self):
-        """Memory 截断到 max_messages 时尾部配对仍正确"""
-        memory, plan = self._make_plan(2, max_messages=5)
-        memory.add_message("system", "填充1")
-        memory.add_message("system", "填充2")
-        memory.add_message("system", "填充3")
-        memory.add_message("tool", "[echo] success: 旧消息")
-        memory.add_message("system", "填充4")
-        # 此时 5 条已满，后续追加触发截断
-        memory.add_message("system", "开始执行")
-        memory.add_message("tool", "[echo] success: 本轮一")
-        memory.add_message("tool", "[echo] success: 本轮二")
-        # 固化前提：截断确实发生（8 条追加、上限 5，最旧的 3 条被丢弃）
-        assert len(memory.messages) == 5
-        assert all(m["content"] != "填充1" for m in memory.messages)
-        results = _structured_tool_results(plan, memory)
-        assert [r["content"] for r in results] == [
-            "[echo] success: 本轮一", "[echo] success: 本轮二"]
-
-    def test_failed_step_gets_none_content(self):
-        from agent.memory import Memory, TaskStatus
-        from agent.planner import Plan, TaskStep
-
-        memory = Memory()
-        memory.add_message("tool", "[echo] success: 唯一消息")
-        plan = Plan(goal="测试", steps=[
-            TaskStep(id="s1", description="失败步骤",
-                     tool_name="echo", status=TaskStatus.FAILED),
-            TaskStep(id="s2", description="成功步骤",
-                     tool_name="echo", status=TaskStatus.DONE),
-        ])
-        results = _structured_tool_results(plan, memory)
-        assert results[0]["content"] is None
-        assert results[1]["content"] == "[echo] success: 唯一消息"
-
 
 class TestStockReportExtraction:
     def test_keeps_hk_market_and_scoring_version_for_reopened_artifact(self):
@@ -754,6 +685,65 @@ class TestStockReportExtraction:
 
 
 class TestStreamEndpoint:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stream", [False, True])
+    async def test_storage_failure_returns_error_instead_of_hanging(self, tmp_path, monkeypatch, stream):
+        sessions = SessionManager(SessionStore(tmp_path / "disk-error.db"))
+
+        def fail_write(*args, **kwargs):
+            raise OSError("磁盘写入失败")
+
+        monkeypatch.setattr(sessions, "update_run", fail_write)
+        app = create_app(core=make_chat_core(), sessions=sessions, push=False)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await asyncio.wait_for(client.post(
+                "/api/v1/chat/stream" if stream else "/api/v1/chat", json={"message": "你好"}), timeout=5)
+        if stream:
+            events = parse_sse_events(response.text)
+            assert [event["type"] for event in events][-2:] == ["error", "done"]
+        else:
+            assert response.status_code == 500 and response.json()["status"] == "failed"
+
+    @pytest.mark.asyncio
+    async def test_run_history_matches_completed_response_and_has_no_plan_events(self, tmp_path):
+        sessions = SessionManager(SessionStore(tmp_path / "run-completed.db"))
+        app = create_app(core=make_agent_core(), sessions=sessions, push=False)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/chat/stream", json={"message": "比较两家公司"})
+        events = parse_sse_events(response.text)
+        session = next(event for event in events if event["type"] == "session")
+        detail = sessions.get_session_detail(session["session_id"])
+        assert detail is not None
+        run = detail["runs"][0]
+        assert run["status"] == "completed" and run["content"] == "对比结论"
+        assert run["assistant_message_id"] is not None
+        assert not any(event["type"] == "plan" for event in events)
+        assert events[-1]["type"] == "done"
+
+    @pytest.mark.asyncio
+    async def test_partial_reply_failure_is_saved_and_not_downgraded(self, tmp_path, monkeypatch):
+        sessions = SessionManager(SessionStore(tmp_path / "run-failed.db"))
+
+        async def fail_run(self, message, on_event=None, **kwargs):
+            assert on_event is not None
+            on_event({"type": "thinking", "content": "核对资料"})
+            on_event({"type": "text_delta", "content": "已取得部分结果"})
+            raise RuntimeError("模型连接失败")
+
+        monkeypatch.setattr("api.app.ReActExecutor.run", fail_run)
+        app = create_app(core=make_agent_core(), sessions=sessions, push=False)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/chat/stream", json={"message": "比较两家公司"})
+        events = parse_sse_events(response.text)
+        sid = next(event["session_id"] for event in events if event["type"] == "session")
+        detail = sessions.get_session_detail(sid)
+        assert detail is not None
+        run = detail["runs"][0]
+        assert run["status"] == "failed"
+        assert run["content"] == "已取得部分结果" and run["thinking"] == "核对资料"
+        assert [event["type"] for event in events][-2:] == ["error", "done"]
+        assert not any("完成:" in event.get("content", "") for event in events)
+
     @pytest.mark.parametrize("invalidate", ["logout", "expire"])
     async def test_remote_stream_closes_when_session_becomes_invalid(self, tmp_path, monkeypatch, invalidate):
         from contextlib import closing
@@ -817,13 +807,12 @@ class TestStreamEndpoint:
         assert event_types[0] == "start"
         assert event_types[-1] == "done"
         title = next(event for event in events if event["type"] == "session_title")
-        plan = next(event for event in events if event["type"] == "plan")
+        plan = next(event for event in events if event["type"] == "session")
         assert title["session_id"] and title["session_id"] != draft_id
         assert plan["session_id"] == title["session_id"]
         assert title["title"] == "echo 测试"
-        assert 0 < event_types.index("session_title") < event_types.index("plan") < event_types.index("result")
-        result = next(event for event in events if event["type"] == "result")
-        assert [tool["tool"] for tool in result["tool_results"]] == ["echo"]
+        assert 0 < event_types.index("session") < event_types.index("session_title") < event_types.index("text")
+        assert [event["tool"] for event in events if event["type"] == "tool_call"] == ["echo"]
 
     @pytest.mark.asyncio
     async def test_stream_persists_stock_report_before_done(self, tmp_path):
@@ -838,7 +827,7 @@ class TestStreamEndpoint:
         ):
             events = parse_sse_events((await resp.aread()).decode())
             plan_event = next(event for event in events
-                              if event["type"] == "plan")
+                              if event["type"] == "session")
             history = await c.get(
                 f"/api/v1/sessions/{plan_event['session_id']}/messages")
 
@@ -1004,7 +993,7 @@ class TestStreamEndpoint:
         assert len(title_events) == 1
         assert title_events[0]["session_id"]
         assert title_events[0]["title"] == "echo 测试"
-        assert any(event["type"] == "result" for event in events)
+        assert any(event["type"] == "text" for event in events)
         assert events[-1]["type"] == "done"
         assert not any(event["type"] == "error" for event in events)
 
@@ -1177,73 +1166,19 @@ class TestStreamEndpoint:
         assert len({artifact["message_id"] for artifact in artifacts}) == 2
 
     @pytest.mark.asyncio
-    async def test_stream_agent_mode_without_model_falls_back(self, tmp_path):
-        """agent 模式但 model 为 None：降级 plan 单步并正常完成"""
-
-        sessions = SessionManager(SessionStore(tmp_path / "s_agent3.db"))
+    async def test_stream_without_model_records_failure(self, tmp_path):
+        sessions = SessionManager(SessionStore(tmp_path / "missing-model.db"))
         core = make_agent_core()
         core.model = None
-        app_fallback = create_app(core=core, sessions=sessions, push=False)
-        transport = ASGITransport(app=app_fallback)
-        async with (
-            AsyncClient(transport=transport, base_url="http://test") as c,
-            c.stream("POST", "/api/v1/chat/stream",
-                     json={"message": "对比茅台和宁德时代"}) as resp,
-        ):
-            body = b""
-            async for chunk in resp.aiter_bytes():
-                body += chunk
-
-        text = body.decode()
-        assert '"type": "result"' in text
-        assert '"type": "done"' in text
-        assert '"type": "error"' not in text
-        # 降级后无工具匹配（"对比茅台和宁德时代" 与 echo 描述无关键词交集）→ 0/1 步完成
-        assert "完成: 0/1 步骤" in text
-        session_id = next(event["session_id"] for event in parse_sse_events(text)
-                           if event.get("type") == "plan")
-        messages = sessions.get_messages(session_id)
-        assistant = [item for item in messages or []
-                     if item["role"] == "assistant"]
-        assert assistant
-        assert assistant[-1]["content"]
-        assert "思考中..." in assistant[-1]["content"]
-
-    @pytest.mark.asyncio
-    async def test_stream_agent_fallback_emits_every_report_artifact(
-            self, tmp_path, monkeypatch):
-        """agent 降级返回多个报告结果时也必须逐项发送成果。"""
-        async def fake_fallback(executor, memory, goal):
-            return "降级完成", {"goal": goal, "mode": "plan", "steps": []}, [
-                {
-                    "tool": "analyze_stock", "status": "done", "message_id": 701,
-                    "content": "[analyze_stock] success: {'symbol': '000001'}",
-                },
-                {
-                    "tool": "analyze_stock", "status": "done", "message_id": 702,
-                    "content": "[analyze_stock] success: {'symbol': '600036'}",
-                },
-            ]
-
-        monkeypatch.setattr("api.app._agent_fallback", fake_fallback)
-        sessions = SessionManager(SessionStore(tmp_path / "s_agent_fallback_multi.db"))
-        core = make_agent_core()
-        core.model = None
-        app_fallback = create_app(core=core, sessions=sessions, push=False)
-        async with (
-            AsyncClient(transport=ASGITransport(app=app_fallback),
-                        base_url="http://test") as c,
-            c.stream("POST", "/api/v1/chat/stream",
-                     json={"message": "对比两只股票"}) as resp,
-        ):
-            events = parse_sse_events((await resp.aread()).decode())
-
-        artifacts = [event["artifact"] for event in events
-                     if event["type"] == "artifact"]
-        assert [artifact["message_id"] for artifact in artifacts] == [701, 702]
-
-
-class TestAnalyzeEndpoint:
+        app = create_app(core=core, sessions=sessions, push=False)
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post("/api/v1/chat/stream", json={"message":"对比公司"})
+        events = parse_sse_events(response.text)
+        sid = next(event["session_id"] for event in events if event["type"] == "session")
+        assert [event["type"] for event in events][-2:] == ["error", "done"]
+        detail = sessions.get_session_detail(sid)
+        assert detail is not None and detail["runs"][0]["status"] == "failed"
+        assert "完成:" not in response.text
     @pytest.mark.asyncio
     @pytest.mark.parametrize("symbol", ["007000.HK", "A?B"])
     async def test_invalid_syntax_has_structured_code(self, client, symbol):
@@ -1424,7 +1359,7 @@ class TestAnalyzeEndpoint:
         core = AgentCore(registry=make_core().registry,
                          pipeline=cast(Any, FailingPipeline()),
                          index_pipeline=cast(Any, FakeIndexPipeline()),
-                         llm=cast(Any, FakeLLM()))
+                         llm=cast(Any, FakeLLM()), model=FakeChatModel(responses=[AIMessage(content="", tool_calls=[{"name":"echo","args":{"text":"测试"},"id":"echo"}]),AIMessage(content="回显结论")] + [AIMessage(content="后续回复") for _ in range(10)], content="后续回复"))
         store = SessionStore(tmp_path / "sessions_err3.db")
         sessions = SessionManager(store, facts_path=tmp_path / "facts_err3.json")
         app_err = create_app(core=core, sessions=sessions, push=False)
@@ -1645,7 +1580,7 @@ class TestSessionsEndpoints:
             resp = await c.get(f"/api/v1/sessions/{sid}/messages")
 
         assert resp.status_code == 200
-        assert resp.json() == {"messages": [], "artifacts": [artifact]}
+        assert resp.json() == {"messages": [], "artifacts": [artifact], "runs": []}
 
     @pytest.mark.asyncio
     async def test_get_artifact_validates_session_ownership(self, tmp_path):
@@ -1685,8 +1620,11 @@ class TestNoCoreMode:
     @pytest.mark.asyncio
     async def test_chat_returns_not_injected_message(self, empty_client):
         resp = await empty_client.post("/api/v1/chat", json={"message": "你好"})
-        assert resp.status_code == 200
+        assert resp.status_code == 503
+        assert resp.json()["status"] == "failed"
         assert "Agent 核心未注入" in resp.json()["response"]
+        stream = await empty_client.post("/api/v1/chat/stream", json={"message": "你好"})
+        assert [event["type"] for event in parse_sse_events(stream.text)] == ["start", "error", "done"]
 
     @pytest.mark.asyncio
     async def test_analyze_returns_503(self, empty_client):

@@ -22,7 +22,10 @@ def verified(path: Path, raw: bytes, folder: Path, *, migrate: bool) -> bool:
         month = date.fromisoformat(data["date"]).strftime("%Y-%m")
         cache = CacheManager(folder / "index_collection_cache.db")
         saved = cache.get_stale("hsi_roundup_by_month", "hk", month)
-        return bool(saved and json.loads(saved) == data)
+        if not saved:
+            return False
+        snapshot = json.loads(saved)
+        return isinstance(snapshot, dict) and all(snapshot.get(field) == value for field, value in data.items())
     day = date.fromisoformat(path.stem)
     with closing(_connect(folder)) as conn:
         conn.execute("BEGIN IMMEDIATE")

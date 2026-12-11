@@ -12,6 +12,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from data.akshare import fetch_index_history_result
+from data.collection_runtime import collection_scope
 
 logger = logging.getLogger(__name__)
 
@@ -135,11 +136,12 @@ def fetch_benchmark_closes(
             return LocalBenchmarkStore(local_directory).fetch_closes(benchmark, start, end)
         except LocalBenchmarkUnavailable:
             logger.debug("本地基准未覆盖 %s，降级请求网络数据", benchmark.id)
-    result = fetch_index_history_result(
-        benchmark.symbol,
-        start.strftime("%Y%m%d"),
-        end.strftime("%Y%m%d"),
-    )
+    with collection_scope():
+        result = fetch_index_history_result(
+            benchmark.symbol,
+            start.strftime("%Y%m%d"),
+            end.strftime("%Y%m%d"),
+        )
     if result.record.result_state == "failed":
         raise RadarBenchmarkError(f"基准 {benchmark.name} 行情请求失败")
     if result.value is None:

@@ -460,7 +460,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 }
 
 #appLayout.layout {
-  --sidebar-width: 272px;
+  --sidebar-width: 320px;
   position: relative; display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); flex: 1; min-width: 0;
   overflow: hidden; background: var(--bg); transition: grid-template-columns .18s ease;
 }
@@ -649,7 +649,7 @@ body.sidebar-resizing { cursor: col-resize; user-select: none; }
 #reportDrawerContent .stock-report { width: min(100%, 72ch); }
 
 @media (max-width: 1100px) {
-  #appLayout.layout { --sidebar-width: 220px; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
+  #appLayout.layout { --sidebar-width: 320px; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
   #appLayout.drawer-open { grid-template-columns: var(--sidebar-width) minmax(0, 1fr) minmax(360px, 43%); }
   #appLayout.drawer-open:has(#sidebar.collapsed) { grid-template-columns: 64px minmax(0, 1fr) minmax(360px, 43%); }
   #appLayout:has(#sidebar.collapsed) { grid-template-columns: 64px minmax(0, 1fr); }
@@ -776,7 +776,14 @@ body, #appLayout.layout, .main { background: var(--workspace-bg); }
 .research-suggestion:hover { background: #f7faff; border-color: #8db6f6; }
 .research-suggestion-copy strong { color: #1d2b40; }
 .research-suggestion-copy span { color: #718096; }
-.msg.agent { background: transparent; border: 0; color: var(--text-2); box-shadow: none; }
+.msg.agent { background: var(--surface); border: 1px solid var(--border); color: var(--text-2); box-shadow: none; padding: 18px 20px; border-radius: 14px; min-width: 0; width: min(880px, 100%); box-sizing: border-box; }
+.assistant-identity { display: flex; align-items: center; gap: 9px; color: var(--text); font-size: 13px; font-weight: 600; }
+.assistant-identity-icon { color: var(--accent); }
+.message-run-status { color: var(--text-3); font-size: 13px; }
+.msg.agent > .assistant-message, .msg.agent > .content { min-width: 0; width: 100%; }
+.msg.agent .md { min-width: 0; overflow-wrap: anywhere; }
+.msg.agent .md table { display: block; min-width: 0; max-width: 100%; overflow-x: auto; }
+@media (max-width: 760px) { .msg.agent { padding: 16px; max-width: 100%; } }
 .msg.user { background: #1264e8; border-color: #1264e8; color: #fff; }
 .md h1, .md h2, .md h3, .md h4 { color: var(--text); }
 .md code, .md pre { background: #f5f7fa; border-color: var(--border); }
@@ -788,7 +795,7 @@ body, #appLayout.layout, .main { background: var(--workspace-bg); }
 .analysis-entry, #reportDrawer { background: #fff; }
 
 @media (max-width: 760px) {
-  .sidebar, .sidebar.collapsed { width: min(210px, calc(100vw - 48px)); padding: 0 12px 16px; }
+  .sidebar, .sidebar.collapsed { width: min(280px, calc(100vw - 48px)); padding: 0 12px 16px; }
   .sidebar-mobile-header {
     display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
     min-height: 54px; margin: 0 -12px 12px; padding: 7px 12px;
@@ -807,6 +814,27 @@ body, #appLayout.layout, .main { background: var(--workspace-bg); }
   .chat-scroll, .quick-bar { padding-inline: 18px; }
   .chat-input { margin-inline: 18px; }
 }
+
+/* 工具入口与输入框共用外侧坐标。弹窗只承载用户可读的用途说明。 */
+.quick-bar { width: auto; max-width: none; margin-inline: clamp(26px, 6vw, 86px); padding-inline: 0; }
+.report-library-heading { flex-wrap: wrap; gap: 12px; }
+.report-library-heading-tools { flex-wrap: wrap; }
+.chat-tools-dialog { color-scheme: light; width: 560px; max-width: calc(100vw - 32px); max-height: 70vh; padding: 0; border: 1px solid var(--border); border-radius: 16px; color: var(--text); background: #fff; box-shadow: 0 18px 48px rgba(32,52,84,.18); overflow: hidden; }
+.chat-tools-dialog[open] { display: flex; flex-direction: column; margin: auto; }
+.chat-tools-dialog::backdrop { background: rgba(23,32,51,.32); }
+.chat-tools-head { display: flex; justify-content: space-between; gap: 16px; padding: 20px 22px 16px; border-bottom: 1px solid var(--border-soft); flex: 0 0 auto; }
+.chat-tools-head h2 { font-size: 16px; margin: 0; }
+.chat-tools-head p { margin: 5px 0 0; font-size: 12px; color: var(--text-4); }
+.chat-tools-close { color: var(--text-3); background: transparent; border: 0; border-radius: 7px; font-size: 24px; align-self: flex-start; cursor: pointer; }
+.chat-tools-list { padding: 0 22px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #bdc9d9 #f5f7fa; }
+.chat-tools-list::-webkit-scrollbar { width: 8px; }
+.chat-tools-list::-webkit-scrollbar-track { background: #f5f7fa; }
+.chat-tools-list::-webkit-scrollbar-thumb { background: #bdc9d9; border: 2px solid #f5f7fa; border-radius: 8px; }
+.chat-tools-item { padding: 17px 0; border-bottom: 1px solid var(--border-soft); }
+.chat-tools-item:last-child { border-bottom: 0; }
+.chat-tools-item p { margin: 8px 0 0; color: var(--text-3); font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+.chat-tools-notice { color: var(--text-3); padding-block: 18px; }
+@media (max-width: 760px) { .quick-bar { margin-inline: 18px; padding-inline: 0; } }
 
 /* ---- 配置管理视图 ---- */
 #view-settings { overflow: auto; }
@@ -1563,6 +1591,25 @@ body.subs-modal-open { overflow: hidden; }
 .stock-report .report-section-heading .panel-title { margin: 0; }
 .stock-report .md td { font-size: 15px; }
 .stock-report .md th { font-size: 13px; }
+/* 新闻表为标题保留剩余宽度，来源与日期只占短文本所需空间。 */
+.stock-report table.report-news-table,
+.report-content table.report-news-table,
+#reportDrawerContent table.report-news-table,
+.md table.report-news-table,
+.msg.agent .md table.report-news-table {
+  display: table; width: 100%; min-width: 0; max-width: 100%; table-layout: fixed;
+}
+table.report-news-table :is(th, td) {
+  text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere;
+}
+table.report-news-table .news-source { width: 6.5em; }
+table.report-news-table .news-date { width: 7em; }
+table.report-news-table .news-title { width: auto; }
+table.report-news-table .sentiment-source-link { margin-left: 0; }
+@media(max-width:760px) {
+  table.report-news-table .news-source { width: 5em; font-size: 12px; }
+  table.report-news-table .news-date { width: 6.75em; font-size: 12px; }
+}
 .stock-report .report-score-unavailable { font-size: 20px; }
 .stock-report .llm { border: 1px solid var(--border-soft); border-radius: 12px; background: var(--panel); }
 .stock-report .report-risk-item .v { color: #a44932; }
@@ -1583,6 +1630,10 @@ body.subs-modal-open { overflow: hidden; }
 .stock-report .report-pending-list { padding-left: 20px; display: grid; gap: 8px; }
 .stock-report .report-commentary-error { color: var(--warn); font-size: 13px; margin-top: 8px; }
 .stock-report .report-research h3 { margin: 18px 0 8px; font-size: 15px; }
+.stock-individual-report :is(h3, h4, .report-data-dimension .panel-title),
+.index-report :is(h3, h4) { font-size: 15px; font-weight: 650; }
+.report-signal-basis,
+.report-quality-note { font-size: 13px; color: var(--text-3); margin: 4px 0 0; overflow-wrap: anywhere; }
 .stock-report .report-research p { margin: 8px 0; }
 .stock-report .report-research-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-soft); }
 .stock-report .report-research-row dt { font-weight: 600; }
@@ -1738,3 +1789,23 @@ body:not(:has(#view-radar.active .stock-management)) #radarStockUpdateNotice { d
 .stock-task-logs .stock-check{overflow-wrap:anywhere;line-height:1.7}
 .stock-shared-stages .stock-check{padding:10px 0;border-bottom:1px solid var(--border-soft)}
 #stockScreeningTaskNotice.minimized{max-width:calc(100vw - 24px)}
+
+/* 侧边栏展开、图标栏与边界按钮共用同一条坐标线。 */
+#appLayout { --sidebar-edge: var(--sidebar-width); }
+#appLayout:has(#sidebar.collapsed) { --sidebar-edge: 64px; grid-template-columns: 64px minmax(0, 1fr); }
+#appLayout.drawer-open:has(#sidebar.collapsed) { grid-template-columns: 64px minmax(0, 1fr) minmax(420px, 45%); }
+.sidebar-edge-toggle { position: absolute; z-index: 31; left: var(--sidebar-edge); top: 50%; transform: translate(-50%, -50%); width: 24px; height: 40px; padding: 0; font-size: 22px; color: var(--text-4); background: #f8faff; border-radius: 8px; }
+.sidebar-edge-toggle:hover { color: var(--accent); border-color: #aac8f7; background: #fff; }
+.sidebar-resizer::after { display: none; }
+.sidebar.collapsed .session-list { display: none; }
+.sidebar.collapsed .nav { margin-top: auto; }
+.sess-main .t { text-overflow: clip; }
+.sess-main .t.overflows { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+@media (max-width: 1100px) and (min-width: 761px) {
+  #appLayout.drawer-open:has(#sidebar.collapsed) { grid-template-columns: 64px minmax(0, 1fr) minmax(360px, 43%); }
+}
+@media (max-width: 760px) {
+  .sidebar-edge-toggle { display: none; }
+  .sidebar.collapsed .session-list { display: flex; }
+  .sidebar.collapsed .nav { margin-top: var(--space-3); }
+}

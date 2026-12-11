@@ -26,6 +26,28 @@ function inline(s) {
   ).join("");
 }
 
+export function splitTableNotes(value) {
+  const digits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+  const label = String(value ?? "");
+  const match = label.match(/(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+[ˋ⸴、])+[⁰¹²³⁴⁵⁶⁷⁸⁹]+$/);
+  if (!match) return null;
+  const notes = match[0].replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹ˋ⸴、]/g, char =>
+    digits.includes(char) ? String(digits.indexOf(char)) : "、");
+  return [label.slice(0, match.index), notes];
+}
+
+function inlineTableCell(value) {
+  const suffix = splitTableNotes(value);
+  return suffix ? inline(suffix[0]) + `<sup>${suffix[1]}</sup>` : inline(value);
+}
+
+export function newsTableColumns(headers) {
+  const labels = headers.map(header => String(header).replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹ˋ⸴、]+$/g, "").trim());
+  if (![2, 3].includes(labels.length) || !labels.includes("标题") || !labels.includes("来源")) return null;
+  const roles = {标题: "news-title", 来源: "news-source", 发布日期: "news-date", 发布时间: "news-date", 日期: "news-date"};
+  return labels.every(label => Object.hasOwn(roles, label)) ? labels.map(label => roles[label]) : null;
+}
+
 function isUnorderedList(line) {
   return /^\s*[-*]\s+/.test(line);
 }
@@ -71,6 +93,8 @@ export function renderMarkdown(text) {
     const tableHead = line.match(/^\s*\|(.+)\|\s*$/);
     if (tableHead && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
       const headers = tableHead[1].split("|").map((header) => header.trim());
+      const columns = newsTableColumns(headers);
+      const cellClass = index => columns ? ` class="${columns[index]}"` : "";
       const rows = [];
       i += 2;
       while (i < lines.length) {
@@ -79,11 +103,11 @@ export function renderMarkdown(text) {
         rows.push(row[1].split("|").map((cell) => cell.trim()));
         i += 1;
       }
-      const head = `<tr>${headers.map((header) => `<th>${inline(header)}</th>`).join("")}</tr>`;
+      const head = `<tr>${headers.map((header, index) => `<th${cellClass(index)}>${inlineTableCell(header)}</th>`).join("")}</tr>`;
       const body = rows
-        .map((row) => `<tr>${row.map((cell) => `<td>${inline(cell)}</td>`).join("")}</tr>`)
+        .map((row) => `<tr>${row.map((cell, index) => `<td${cellClass(index)}>${index === 0 ? inlineTableCell(cell) : inline(cell)}</td>`).join("")}</tr>`)
         .join("");
-      out.push(`<table><thead>${head}</thead><tbody>${body}</tbody></table>`);
+      out.push(`<table${columns ? ' class="report-news-table"' : ""}><thead>${head}</thead><tbody>${body}</tbody></table>`);
       continue;
     }
 
@@ -114,7 +138,9 @@ export function renderMarkdown(text) {
         quote.push(lines[i].replace(/^\s*&gt;\s?/, ""));
         i += 1;
       }
-      out.push(`<blockquote>${quote.map((item) => inline(item)).join("<br>")}</blockquote>`);
+      const className = quote[0].startsWith("生成依据：") ? ' class="report-signal-basis"'
+        : /^\*\*数据限制\*\*(?:　|\s*$)/.test(quote[0]) ? ' class="report-quality-note"' : "";
+      out.push(`<blockquote${className}>${quote.map((item) => inline(item)).join("<br>")}</blockquote>`);
       continue;
     }
 

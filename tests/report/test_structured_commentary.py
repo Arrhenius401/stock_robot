@@ -4,7 +4,7 @@ import json
 import pytest
 
 from data.schemas import AnalysisContext, AnalysisResult
-from report.research import build_research, model_prompt, parse_model, render_research
+from report.research import build_research, model_prompt, parse_model
 
 
 def result(dim, **metrics):
@@ -50,8 +50,6 @@ def test_structured_model_references_and_fallback():
         "question": "盈利恢复仍不确定。"}, "evidence_ids": ["financial"], "risks": []}, ensure_ascii=False)
     parsed = parse_model(raw, research)
     assert parsed["conclusion"]["overall"] == "存在亏损。"
-    assert "五维解读" in render_research(research)
-    assert "整体判断" not in render_research(research)
     assert "不重新计算分数" in model_prompt(ctx, research)
     with pytest.raises(ValueError):
         parse_model(raw.replace('"financial"', '"invented"'), research)
@@ -105,10 +103,8 @@ def test_pipeline_single_call_and_shared_output(tmp_path, raw, market):
     assert backend.calls == 1
     payload = build_stock_payload(ctx.symbol, ctx.name, results, comments, ctx)
     markdown = build_report(ctx.symbol, ctx.name, results, comments, ctx)
-    assert "五维解读" in markdown
     assert payload["research_commentary"]["dimensions"][0]["text"] in markdown
     assert payload["commentary_status"] == ("ok" if raw == "valid" else "failed")
-    assert ("整体判断" in markdown) == (raw == "valid")
 
 
 def test_cash_support_uses_period_and_source_evidence():
@@ -140,23 +136,9 @@ def test_chinese_adjacent_or_substring_numbers_cannot_bypass(text):
         parse_model(raw, research)
 
 
-def test_insufficient_keeps_same_business_and_five_rows_in_export():
-    from report.payload import build_stock_payload
-    from report.scoring import build_report
-
-    ctx = AnalysisContext(symbol="000338", name="样本", commentary_version=2,
-                          business_profile={"main_business": "业务" * 100})
-    payload = build_stock_payload(ctx.symbol, ctx.name, [], {}, ctx)
-    markdown = build_report(ctx.symbol, ctx.name, [], {}, ctx)
-    assert payload["commentary_status"] == "insufficient"
-    assert payload["research_commentary"]["business_text"] in markdown
-    assert "五维解读" in markdown and "整体判断" not in markdown
-
-
 @pytest.mark.parametrize(("market", "symbol"), [("hk", "00700.HK"), ("us", "AAPL")])
 def test_overseas_v2_offline_outputs(market, symbol):
     from report.payload import build_stock_payload
-    from report.scoring import build_report
 
     ctx = AnalysisContext(
         symbol=symbol, name="样本", market=market, commentary_version=2,
@@ -166,9 +148,6 @@ def test_overseas_v2_offline_outputs(market, symbol):
     payload = build_stock_payload(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True)
     research = payload["research_commentary"]
     assert research["market"] == market and research["profile_version"] == 1
-    markdown = build_report(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True)
-    assert "东财 F10 公司资料" in markdown and "五维解读" in markdown
-    assert "核心结论" not in markdown
     assert model_prompt(ctx, research).strip()
     if market == "us":
         assert research["dimensions"][-1]["status"] == "not_collected"

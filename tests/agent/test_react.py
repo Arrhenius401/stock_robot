@@ -142,6 +142,27 @@ async def test_run_preserves_reasoning_content_from_final_message():
 
 
 @pytest.mark.asyncio
+async def test_multi_model_rounds_preserve_body_and_reasoning_without_history_leak():
+    """工具前后的正文均保留；思考仅来自明确字段，历史内容不重复保存。"""
+    from api.message_content import normalize_message_content
+
+    memory = Memory()
+    memory.add_message("assistant", "旧回答")
+    model = make_model([
+        AIMessage(content="先查询资料。", additional_kwargs={"reasoning_content": "先确认范围。"},
+                  tool_calls=[{"name": "echo", "args": {"text": "资料"}, "id": "multi"}]),
+        AIMessage(content="查询后的结论。", additional_kwargs={"reasoning_content": "再核对结果。"}),
+    ])
+    events = []
+    outcome = await ReActExecutor(make_registry(), memory, model=model).run("研究", on_event=events.append)
+    assert outcome.final_reply == "先查询资料。\n\n查询后的结论。"
+    assert outcome.thinking == "先确认范围。\n\n再核对结果。"
+    saved = normalize_message_content(memory.messages[-1]["content"])
+    assert saved == {"text": outcome.final_reply, "thinking": outcome.thinking}
+    assert all("先查询资料" not in event["content"] for event in events if event["type"] == "thinking")
+
+
+@pytest.mark.asyncio
 async def test_run_includes_history():
     """Memory 最近消息拼接进初始 messages"""
     model = make_model([AIMessage(content="直接回答", tool_calls=[])])
@@ -215,6 +236,16 @@ async def test_run_parallel_tool_calls_paired_by_run_id():
     calls = {e["run_id"]: e["tool"] for e in events if e["type"] == "tool_call"}
     results = {e["run_id"]: e["tool"] for e in events if e["type"] == "tool_result"}
     assert calls == results
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content,reasoning", [("", ""), ("", "只有思考")])
+async def test_empty_answer_fails_instead_of_saving_placeholder(content, reasoning):
+    memory = Memory()
+    model = make_model([AIMessage(content=content, additional_kwargs={"reasoning_content": reasoning})])
+    with pytest.raises(RuntimeError, match="未返回有效回复"):
+        await ReActExecutor(make_registry(), memory, model=model).run("研究")
+    assert not any(m["role"] == "assistant" for m in memory.messages)
 
 
 @pytest.mark.asyncio

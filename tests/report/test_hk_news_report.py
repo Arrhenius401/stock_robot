@@ -1,5 +1,4 @@
 """港股旧检索参考兼容及新五维质量边界。"""
-import html
 from datetime import datetime, timedelta, timezone
 
 from analysis.sentiment import SentimentAnalyzer
@@ -11,7 +10,6 @@ from data.schemas import (
     HKNewsSnapshot,
     NewsData,
 )
-from report.builder import ReportBuilder
 from report.payload import build_stock_payload
 from report.quality import build_data_quality
 
@@ -106,13 +104,6 @@ def test_hk_quality_reference_and_payload_markdown():
     assert not quality["has_scored_data"]
     payload = build_stock_payload(ctx.symbol, "腾讯", [result], {}, ctx, no_llm=True)
     assert payload["dimensions"]["sentiment"]["metrics"]["news_items"] == result.metrics["news_items"]
-    markdown = ReportBuilder().build(ctx.symbol, "腾讯", [result], {}, market="港股", no_llm=True,
-        data_quality=quality)
-    assert "https://example.com/0" not in markdown
-    assert "测试媒体" in markdown
-    assert NOW.strftime("%Y-%m-%d %H:%M") in html.unescape(markdown)
-    assert "按标题公司简称过滤" not in markdown
-    assert "原采集时间" not in markdown
 
 
 def test_cached_news_expiry_and_unsafe_links_hidden():
@@ -124,42 +115,3 @@ def test_cached_news_expiry_and_unsafe_links_hidden():
     snapshot.items[1].links[0].url = "javascript:alert(1)"
     result = SentimentAnalyzer().analyze(ctx)
     assert result.metrics["news_items"] == []
-
-
-def test_news_markdown_uses_plain_list_without_source_links():
-    from report.formatter import format_hk_news_markdown
-
-    text = format_hk_news_markdown({"news_items": [{"title": "公司回购股份",
-        "published_at": "2026-10-23T18:21:00+08:00", "links": [
-            {"media": "媒体甲", "url": "https://example.com/a"},
-            {"media": "媒体乙", "url": "https://example.com/b"},
-            {"media": "媒体甲", "url": "https://example.com/c"}]}]})
-    assert "- 公司回购股份（2026-10-23 18:21 · 媒体甲、媒体乙）" in html.unescape(text)
-    assert "https://" not in text
-    assert "](" not in text
-    assert "T18:21" not in text
-
-
-def test_news_diagnostics_remain_internal_not_in_report():
-    ctx = context(2, errors=["00700: timeout"])
-    assert ctx.news_data is not None and ctx.news_data.hk_news is not None
-    ctx.news_data.hk_news.limit_reached = True
-    ctx.news_data._from_stale_cache = True
-    result = SentimentAnalyzer().analyze(ctx)
-    assert result.metrics["news_fetched_at"] == NOW.isoformat()
-    assert len(result.metrics["news_notes"]) == 4
-    quality = build_data_quality(ctx, [result])
-    markdown = ReportBuilder().build(ctx.symbol, "腾讯", [result], {}, market="港股",
-        no_llm=True, data_quality=quality)
-    for diagnostic in ("原采集时间", "部分关键词", "候选上限", "刷新失败"):
-        assert diagnostic not in markdown
-    assert "新闻 0" in markdown
-    assert "测试媒体" in markdown
-
-
-def test_news_empty_and_failure_still_explained_in_report():
-    for ctx, expected in ((context(0), "本次检索未获得近30天有效记录"),
-            (AnalysisContext(symbol="00700.HK", name="腾讯", market="hk"), "新闻暂时获取失败")):
-        result = SentimentAnalyzer().analyze(ctx)
-        markdown = ReportBuilder().build(ctx.symbol, "腾讯", [result], {}, market="港股", no_llm=True)
-        assert expected in markdown

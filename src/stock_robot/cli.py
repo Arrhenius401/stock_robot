@@ -1029,62 +1029,64 @@ def run(host, port):
 
 @main.command()
 @click.option("--ask", "-a", default=None, help="单次对话（非交互式）")
-@click.option("--verbose", "-v", is_flag=True, help="显示计划和工具调用细节")
+@click.option("--verbose", "-v", is_flag=True, help="显示工具调用细节")
 def chat(ask, verbose):
     """进入 AI Agent 对话模式，支持复杂投研任务的自主拆解和分析"""
     from agent.chat import ChatResponder
-    from agent.executor import Executor
     from agent.graph import DEFAULT_CHECKPOINT_DIR
     from agent.memory import Memory
     from agent.planner import Planner
+    from agent.react import ReActExecutor
     from api.bootstrap import build_agent_core
-    from output.renderer import RichRenderer
     from utils.config import Config
 
     config = Config()
-    renderer = RichRenderer(console=console)
     core = build_agent_core(config)
     _register_core_cleanup(core)
 
     memory = Memory()
     planner = Planner(llm=core.llm, registry=core.registry, memory=memory)
-    executor = Executor(registry=core.registry, memory=memory, model=core.model,
-                        persist_dir=str(DEFAULT_CHECKPOINT_DIR))
+    executor = ReActExecutor(registry=core.registry, memory=memory, model=core.model,
+                            persist_dir=str(DEFAULT_CHECKPOINT_DIR))
     chat_responder = ChatResponder(model=core.model)
 
     if ask:
-        _run_agent_query(ask, planner, executor, memory, renderer, chat_responder)
+        _run_agent_query(ask, planner, executor, memory, chat_responder, verbose)
         return
 
-    _run_interactive_chat(planner, executor, memory, renderer, chat_responder)
+    _run_interactive_chat(planner, executor, memory, chat_responder, verbose)
 
 
-def _run_agent_query(query, planner, executor, memory, renderer, chat_responder):
-    """单次 Agent 查询"""
-    plan = planner.plan(query)
-    if plan.mode == "agent":
-        # CLI 暂不接入自主循环：映射为单步 plan（与 planner 降级路径一致）
-        from agent.memory import Plan, TaskStep
-
-        plan = Plan(goal=plan.goal,
-                    steps=[TaskStep(id="step-1", description=plan.goal)])
-    if plan.mode == "chat":
-        import asyncio
-        # 与 API 路径对称：先写 user 再回复，保证 memory 有完整 user/assistant 轮次
-        history = memory.begin_user_turn(query)
-        reply = asyncio.run(chat_responder.reply(query, memory, history=history))
-        memory.add_message("assistant", reply)
-        console.print(reply)
-        return
-    console.print(renderer.render_plan(plan))
-
+def _run_agent_query(query, planner, executor, memory, chat_responder, verbose=False):
+    """单轮会话；分类与执行共享写入用户消息前的历史。"""
     import asyncio
-    result = asyncio.run(executor.execute(plan))
 
-    console.print(renderer.render_summary(result))
+    from api.message_content import encode_message_content
+
+    history = memory.begin_user_turn(query)
+
+    def on_event(event):
+        if verbose and event.get("type") == "tool_call":
+            console.print(f"调用工具：{event.get('tool', 'tool')}", markup=False)
+
+    async def reply():
+        plan = await asyncio.to_thread(planner.plan, query, history=history)
+        if plan.mode == "chat":
+            content = await chat_responder.reply_content(query, memory, history=history, strict=True)
+            memory.add_message("assistant", encode_message_content(
+                content["text"], content.get("thinking", "")))
+            return content["text"]
+        outcome = await executor.run(query, history=history, on_event=on_event)
+        return outcome.final_reply
+
+    try:
+        console.print(asyncio.run(reply()), markup=False)
+    except Exception as exc:  # noqa: BLE001 — 终端模型与工具执行边界，失败可见且允许下一轮
+        logger.error("终端会话执行失败: %s", exc)
+        console.print(f"本次回复未完成：{exc}。请检查模型配置后重试。", markup=False)
 
 
-def _run_interactive_chat(planner, executor, memory, renderer, chat_responder):
+def _run_interactive_chat(planner, executor, memory, chat_responder, verbose=False):
     """交互式对话循环"""
     console.print(f"[bold]{APP_NAME} Agent[/bold] — AI 驱动的投资研究助手")
     console.print("输入你的投研问题；输入 /help 查看聊天命令，输入 /exit 退出。")
@@ -1101,37 +1103,16 @@ def _run_interactive_chat(planner, executor, memory, renderer, chat_responder):
             continue
 
         # 处理快捷指令
-        result = _handle_slash_command(user_input, memory, renderer)
+        result = _handle_slash_command(user_input, memory)
         if result == "exit":
             break
         if result:
             continue
 
-        plan = planner.plan(user_input)
-        if plan.mode == "agent":
-            # CLI 暂不接入自主循环：映射为单步 plan（与 planner 降级路径一致）
-            from agent.memory import Plan, TaskStep
-
-            plan = Plan(goal=plan.goal,
-                        steps=[TaskStep(id="step-1", description=plan.goal)])
-        if plan.mode == "chat":
-            import asyncio
-            # 与 API 路径对称：先写 user 再回复，保证 memory 有完整 user/assistant 轮次
-            history = memory.begin_user_turn(user_input)
-            reply = asyncio.run(chat_responder.reply(user_input, memory, history=history))
-            memory.add_message("assistant", reply)
-            console.print(reply)
-            continue
-
-        console.print(renderer.render_plan(plan))
-
-        import asyncio
-        result = asyncio.run(executor.execute(plan))
-
-        console.print(renderer.render_summary(result))
+        _run_agent_query(user_input, planner, executor, memory, chat_responder, verbose)
 
 
-def _handle_slash_command(text, memory, renderer):
+def _handle_slash_command(text, memory):
     """处理 / 开头的快捷指令，返回 'exit' 表示退出，True 表示已处理"""
     cmd = text.strip().lower()
 
@@ -1143,22 +1124,13 @@ def _handle_slash_command(text, memory, renderer):
         console.print("""
 [bold]可用快捷指令:[/bold]
   /help     - 显示此帮助
-  /plan     - 显示最近一次执行计划
   /clear    - 清空当前会话上下文
   /exit     - 退出对话模式
         """.strip())
         return True
 
-    if cmd in {"/tools", "/verbose"}:
+    if cmd in {"/tools", "/verbose", "/plan"}:
         console.print("[dim]该快捷指令已移除，输入 /help 查看可用指令[/dim]")
-        return True
-
-    if cmd == "/plan":
-        last = memory.get_last_plan()
-        if last is None:
-            console.print("[dim]暂无执行计划[/dim]")
-        else:
-            console.print(renderer.render_plan(last))
         return True
 
     if cmd == "/clear":

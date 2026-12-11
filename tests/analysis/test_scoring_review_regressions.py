@@ -23,7 +23,7 @@ from report.payload import build_stock_payload
 
 
 @pytest.mark.parametrize("classification", ["Conglomerates", "无财报"])
-def test_hk_fallback_template_is_visible_in_actual_report_and_api(classification):
+def test_hk_fallback_keeps_internal_scoring_evidence(classification):
     ctx = AnalysisContext(symbol="00001.HK", name="样例", market="hk", industry_data=IndustryData(
         symbol="00001.HK", industry="综合企业", sector=classification), financial_data=[] if classification == "无财报" else [FinancialData(
             symbol="00001.HK", fiscal_quarter=date(2025, 12, 31), revenue=100, net_profit=10)])
@@ -34,8 +34,6 @@ def test_hk_fallback_template_is_visible_in_actual_report_and_api(classification
     assert "通用规则" in visible["metrics"]["评分模板"]
     assert "高端制造" in visible["metrics"]["评分模板"]
     assert "通用规则" in visible["score_detail"]
-    markdown = ReportBuilder().build(ctx.symbol, ctx.name, [result], {}, market="港股")
-    assert "评分模板" in markdown and "通用规则" in markdown
     assert format_metrics(result.metrics)["评分模板"] == visible["metrics"]["评分模板"]
 
 

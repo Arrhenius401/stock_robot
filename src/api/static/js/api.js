@@ -1,6 +1,8 @@
 // HTTP 封装：JSON 请求 + SSE 事件流消费
-import { bus } from "./state.js?v=20261127-task19-final";
+import { bus } from "./state.js";
 
+// 宿主只注入传输实现；业务页面不依赖具体宿主。
+export const embeddedTransport = globalThis.StockRobotTransport || null;
 let logoutInProgress = false;
 let sessionExpiredDuringLogout = false;
 
@@ -18,7 +20,7 @@ function returnToLogin() {
 
 export async function safeFetch(url, options) {
   try {
-    const resp = await fetch(url, options);
+    const resp = await (embeddedTransport ? embeddedTransport.fetch(url, options) : fetch(url, options));
     if (resp.status === 401 && resp.headers?.get("X-Stock-Robot-Login") === "required") returnToLogin();
     bus.dispatchEvent(new Event("conn-up"));
     return resp;
@@ -43,11 +45,13 @@ async function request(path, options = {}) {
   return data;
 }
 
-export async function consumeSSE(url, body, handlers) {
+export async function consumeSSE(url, body, handlers, signal) {
+  if (embeddedTransport) return embeddedTransport.consumeSSE(url, body, handlers, signal);
   const resp = await safeFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   if (!resp.ok || !resp.body) {
     const data = await resp.json().catch(() => ({}));
@@ -87,6 +91,7 @@ export async function consumeSSE(url, body, handlers) {
 
 export const api = {
   async webSession() {
+    if (embeddedTransport) return null;
     const response = await safeFetch("/api/v1/auth/session");
     return response.ok ? response.json() : null;
   },
@@ -108,9 +113,9 @@ export const api = {
       throw error;
     }
   },
-  chatStream(message, sessionId, handlers) {
+  chatStream(message, sessionId, handlers, signal) {
     return consumeSSE("/api/v1/chat/stream",
-                      { message, session_id: sessionId }, handlers);
+                      { message, session_id: sessionId }, handlers, signal);
   },
   analyze(symbol, refreshCache = false) {
     return request("/api/v1/analyze", { method: "POST", body: JSON.stringify({ symbol, ...(refreshCache ? {refresh_cache: true} : {}) }) });
@@ -149,6 +154,11 @@ export const api = {
   },
   getReport(id) {
     return request(`/api/v1/reports/${encodeURIComponent(id)}`);
+  },
+  async downloadReport(id) {
+    const url = this.downloadReportUrl(id);
+    if (embeddedTransport) return embeddedTransport.download(url);
+    window.open(url, "_blank", "noopener");
   },
   downloadReportUrl(id) {
     return `/api/v1/reports/${encodeURIComponent(id)}/download`;

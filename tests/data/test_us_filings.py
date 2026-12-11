@@ -1,7 +1,7 @@
 """SEC 公告离线契约；合成 submissions 样本，不依赖实时网络。"""
 import requests
 
-from data.us_filings import fetch_filings, parse_submissions
+from data.us_filings import fetch_filings, fetch_filings_result, parse_submissions
 
 
 def payload():
@@ -23,11 +23,14 @@ def test_parse_metadata_and_filter():
 
 
 def test_body_failure_preserves_metadata(mocker):
+    mocker.patch("data.us_filings.fetch_filings", wraps=fetch_filings)
     mocker.patch("data.us_filings.resolve_cik", return_value=320193)
     response = mocker.Mock()
     response.json.return_value = payload()
-    mocker.patch("data.us_filings.requests.get", side_effect=[response, requests.ConnectionError(), requests.ConnectionError()])
-    rows = fetch_filings("AAPL")
+    mocker.patch("data.us_filings.collection_get", side_effect=[response, requests.ConnectionError(), requests.ConnectionError()])
+    result = fetch_filings_result("AAPL")
+    rows = result.value
+    assert rows is not None and result.record.result_state == "partial"
     assert len(rows) == 2
     assert rows[0]["content"] == ""
     assert rows[0]["url"].endswith("/a.htm")
@@ -38,7 +41,7 @@ def test_html_body_is_bounded_and_scripts_removed(mocker):
     response = mocker.Mock()
     response.json.return_value = payload()
     body = mocker.Mock(content=b"<script>hidden</script><p>" + b"a"*1500 + b"</p>")
-    mocker.patch("data.us_filings.requests.get", side_effect=[response, body, body])
+    mocker.patch("data.us_filings.collection_get", side_effect=[response, body, body])
     rows = fetch_filings("AAPL")
     assert rows[0]["content"] == "a"*1000
 
@@ -51,7 +54,7 @@ def test_cik_mapping_cache_and_share_class(mocker, tmp_path):
     mocker.patch("data.us_filings._source_cache", return_value=cache)
     response = mocker.Mock()
     response.json.return_value = {"0": {"ticker": "BRK-B", "cik_str": 1067983}}
-    request = mocker.patch("data.us_filings.requests.get", return_value=response)
+    request = mocker.patch("data.us_filings.collection_get", return_value=response)
     assert resolve_cik("BRK.B") == 1067983
     request.side_effect = AssertionError("缓存有效时不应访问网络")
     assert resolve_cik("BRK-B") == 1067983
@@ -76,12 +79,9 @@ def test_sec_metadata_survives_news_failure_and_remains_unscored(mocker):
     assert result.metrics["news_items"][0]["url"] == rows[0]["url"]
     assert result.metrics["news_items"][0]["source"] == "SEC EDGAR"
 
-    from report.formatter import format_news_facts_markdown
-
     ordinary = [{"title": f"苹果新闻 {i}", "published_at": "2026-11-13",
                  "links": [{"url": f"https://example.com/{i}", "media": "新闻"}]}
                 for i in range(10)]
     mocker.patch("analysis.sentiment.assessment_inputs", return_value=ordinary)
     result = SentimentAnalyzer().analyze(ctx)
     assert result.metrics["news_items"][0]["source"] == "SEC EDGAR"
-    assert rows[0]["url"] in format_news_facts_markdown(result.metrics)

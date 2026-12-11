@@ -94,7 +94,6 @@ class TestPlanner:
         plan = planner.plan("复杂分析任务")
 
         assert plan.mode == "agent"  # 降级走自主循环，保证模型产出正文
-        assert plan.steps == []
 
     def test_plan_handles_malformed_json_response(self, registry, memory):
         llm = FakeLLM(fixed_response="这不是有效的 JSON 格式")
@@ -103,7 +102,6 @@ class TestPlanner:
         plan = planner.plan("分析市场")
 
         assert plan.mode == "agent"  # 降级走自主循环，保证模型产出正文
-        assert plan.steps == []
 
 class TestChatDetection:
     @pytest.fixture
@@ -138,16 +136,20 @@ class TestChatDetection:
         plan = planner.plan("随便聊聊")
 
         assert plan.mode == "chat"
-        assert plan.steps == []
 
-    def test_plan_llm_plan_mode_returns_plan(self, registry, memory):
-        llm = FakeLLM(fixed_response=make_multi_step_response())
+    @pytest.mark.parametrize("response", [
+        make_multi_step_response(),
+        '{"mode":"plan","steps":[{"description":"旧步骤"}]}',
+        '{"mode":"unknown"}',
+        '[]',
+    ])
+    def test_legacy_or_unknown_mode_routes_to_agent(self, registry, memory, response):
+        llm = FakeLLM(fixed_response=response)
         planner = Planner(llm=llm, registry=registry, memory=memory)
 
         plan = planner.plan("分析新能源板块")
 
-        assert plan.mode == "plan"
-        assert len(plan.steps) == 3
+        assert plan.mode == "agent"
 
     def test_plan_llm_agent_mode_returns_agent_plan(self, registry, memory):
         llm = FakeLLM(fixed_response=make_agent_response())
@@ -156,4 +158,3 @@ class TestChatDetection:
         plan = planner.plan("对比茅台和宁德时代")
 
         assert plan.mode == "agent"
-        assert plan.steps == []

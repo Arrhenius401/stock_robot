@@ -6,12 +6,15 @@ import logging
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import requests
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.schemas import IndustryData
 
@@ -62,7 +65,7 @@ def _profiles(expression: str) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     page = 1
     while True:
-        response = requests.get(PROFILE_URL, params={
+        response = collection_get(PROFILE_URL, params={
             "reportName": "RPT_USF10_INFO_ORGPROFILE",
             "columns": "SECUCODE,SECURITY_CODE,ORG_NAME,BELONG_INDUSTRY",
             "filter": expression, "source": "SECURITIES", "client": "PC",
@@ -112,14 +115,18 @@ def _positive(value: Any) -> float | None:
 
 
 def _single_quote(secid: str) -> dict[str, Any]:
-    response = requests.get("https://push2.eastmoney.com/api/qt/stock/get", params={
-        "secid": secid, "fields": "f57,f58,f116,f164,f167,f127", "fltt": 2, **_QUOTE_CLIENT,
+    response = collection_get("https://push2.eastmoney.com/api/qt/stock/get", params={
+        "secid": secid, "fields": "f57,f58,f116,f164,f167,f127,f43,f86", "fltt": 2, **_QUOTE_CLIENT,
     }, timeout=10, headers=_QUOTE_HEADERS)
     response.raise_for_status()
     data = _object(response.json()).get("data")
     if not isinstance(data, dict) or data.get("f57") != secid.split(".", 1)[1]:
         raise ValueError("同行单标的行情身份无效")
-    return {"symbol": data["f57"], "name": data.get("f58"), "as_of": datetime.now().astimezone().date().isoformat(),
+    now = datetime.now(ZoneInfo("America/New_York"))
+    stamp = _positive(data.get("f86"))
+    price_day = datetime.fromtimestamp(stamp, tz=now.tzinfo).date().isoformat() if stamp is not None and stamp <= now.timestamp() else None
+    return {"symbol": data["f57"], "name": data.get("f58"), "as_of": now.astimezone().date().isoformat(),
+            "price": _positive(data.get("f43")) if price_day else None, "price_as_of": price_day,
             "market_cap": _positive(data.get("f116")), "pe": _positive(data.get("f164")),
             "pb": _positive(data.get("f167")), "sector": data.get("f127") or "",
             "basis_verified": _basis_verified("stock/get", "f116,f164,f167"), "revenue": None, "revenue_verified": False, "source": QUOTE_SOURCE}
@@ -143,7 +150,7 @@ def _f10_metrics(codes: list[str]) -> tuple[dict[str, dict[str, Any]], list[dict
         batch = codes[offset:offset + 50]
         try:
             expression = '(SECURITY_CODE in (' + ','.join(f'"{code}"' for code in batch) + '))'
-            response = requests.get(PROFILE_URL, params={
+            response = collection_get(PROFILE_URL, params={
                 "reportName": _F10_BASIS["endpoint"],
                 "columns": "SECURITY_CODE,SECURITY_NAME_ABBR,REPORT_DATE,PE_TTM,PB,TOTAL_MARKET_CAP,PB_SOURCE",
                 "filter": expression, "source": "SECURITIES", "client": "PC",
@@ -188,7 +195,7 @@ def _quotes(secids: list[str]) -> tuple[dict[str, dict[str, Any]], list[dict[str
     for offset in range(0, len(secids), 50):
         batch = secids[offset:offset + 50]
         try:
-            response = requests.get("https://push2.eastmoney.com/api/qt/ulist.np/get", params={
+            response = collection_get("https://push2.eastmoney.com/api/qt/ulist.np/get", params={
                 "secids": ",".join(batch), "fields": "f12,f14,f20,f9,f23,f100", "fltt": 2, **_QUOTE_CLIENT,
             }, timeout=10, headers=_QUOTE_HEADERS)
             response.raise_for_status()
@@ -221,7 +228,9 @@ def _quotes(secids: list[str]) -> tuple[dict[str, dict[str, Any]], list[dict[str
                 return secid, None, str(exc)
 
         with ThreadPoolExecutor(max_workers=5) as executor:
-            for secid, quote, error in executor.map(fetch, missing):
+            futures = [executor.submit(copy_context().run, fetch, secid) for secid in missing]
+            for future in futures:
+                secid, quote, error = future.result()
                 status = "ok" if quote and _usable(quote) else "unverified" if quote else "failed"
                 attempts.append({"source": "东财美股单标的行情", "symbol": secid, "status": status,
                                  "reason": error or ("字段未审核或 PE/PB/市值无效" if status == "unverified" else "")})
@@ -345,11 +354,21 @@ def us_industry_result(symbol: str, *, cache: CacheManager | None = None, refres
         value._target_pe = target.get("pe")
         value._target_pb = target.get("pb")
         value._data_source = SOURCE
-        return ValueResult(value, make_record(
+        record = make_record(
             SOURCE, "partial", collected_at=collected_at, cache_status=cache_status, error_kind="unverified_basis", error_message=reason,
-        ), errors)
+        )
+        record.sources = [
+            {"source": item["source"], "status": item["status"], "symbol": item.get("symbol")}
+            for item in value.comparison_snapshot["attempts"]
+        ]
+        record.sources.extend({
+            "source": "东财 F10 美股经营数据", "symbol": code,
+            "status": "ok" if results else "unavailable",
+            "as_of": (results or {}).get("end"),
+        } for code, results in operating.items())
+        return ValueResult(value, record, errors)
     except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
         logger.warning("美股行业采集失败 %s: %s", symbol, exc)
         return ValueResult(None, make_record(
-            SOURCE, "failed", collected_at=stamp, error_kind=type(exc).__name__, error_message=str(exc),
-        ), [str(exc)])
+            SOURCE, "failed", error_kind=type(exc).__name__, error_message="美股同行来源未取得或校验失败",
+        ), ["美股同行来源未取得或校验失败"])

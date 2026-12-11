@@ -29,6 +29,7 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 
 | 任务 | 必须读取 |
 |---|---|
+| 新增或更换数据源（含备源） | [数据源接入规范](docs/开发与维护.md#接入新的数据源)。涉及下载文件时，同时读取 [采集原件规则](docs/references/python.md#采集原件) |
 | 修改 Python 源码或测试 | [Python 编码约定](docs/references/python.md) |
 | 运行检查/测试、修改测试资源、依赖/配置变化或提交 | [验证与提交检查](docs/references/verification.md) |
 | 新功能、业务变化、跨模块/高风险改动、复杂任务实施或安排审查 | [实施与审查约定](docs/references/workflow.md) |

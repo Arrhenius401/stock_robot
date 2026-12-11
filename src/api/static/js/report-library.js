@@ -1,8 +1,8 @@
-import { api } from "./api.js?v=h2-web-login";
-import { el, errorCard, skeleton } from "./components.js?v=20261127-task19-final";
-import { renderMarkdown } from "./markdown.js?v=20261127-task19-final";
-import { bus } from "./state.js?v=20261127-task19-final";
-import { localizeReportMarkdown, renderStockMarkdownReport, renderStockReport } from "./report-renderer.js?v=20261207-margin-units";
+import { api } from "./api.js";
+import { el, errorCard, skeleton } from "./components.js";
+import { renderMarkdown } from "./markdown.js";
+import { bus } from "./state.js";
+import { localizeReportMarkdown, renderStockMarkdownReport, renderStockReport } from "./report-renderer.js";
 
 const TYPE_LABELS = {
   stock: "个股",
@@ -80,29 +80,14 @@ function renderHeader() {
   copy.appendChild(el("div", "report-library-subtitle", `共 ${state.total} 份 · 按生成时间倒序展示`));
 
   const tools = el("div", "report-library-heading-tools");
-  tools.appendChild(el("span", "pill", "个股分析"));
-  tools.appendChild(el("span", "pill", "指数分析"));
-  tools.appendChild(el("span", "pill", "黄金研报"));
-  tools.appendChild(el("span", "pill", "回测复盘"));
+  tools.appendChild(renderFilters());
 
   heading.appendChild(copy);
   heading.appendChild(tools);
   return heading;
 }
 
-function renderToolbar() {
-  const toolbar = el("section", "report-library-toolbar");
-  const input = el("input");
-  input.type = "search";
-  input.placeholder = "搜索股票、指数、黄金、策略或文件名";
-  input.value = state.query;
-  input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") {
-      state.query = input.value.trim();
-      loadReports();
-    }
-  });
-
+function renderFilters() {
   const filters = el("div", "report-library-filters");
   [
     ["", "全部"],
@@ -115,10 +100,27 @@ function renderToolbar() {
     button.type = "button";
     button.addEventListener("click", () => {
       state.type = value;
-      state.query = input.value.trim();
+      state.query = document.getElementById("reportLibrarySearch").value.trim();
       loadReports();
     });
     filters.appendChild(button);
+  });
+
+  return filters;
+}
+
+function renderToolbar() {
+  const toolbar = el("section", "report-library-toolbar");
+  const input = el("input");
+  input.id = "reportLibrarySearch";
+  input.type = "search";
+  input.placeholder = "搜索股票、指数、黄金、策略或文件名";
+  input.value = state.query;
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      state.query = input.value.trim();
+      loadReports();
+    }
   });
 
   const refresh = el("button", "primary-btn", "刷新");
@@ -129,7 +131,6 @@ function renderToolbar() {
   });
 
   toolbar.appendChild(input);
-  toolbar.appendChild(filters);
   toolbar.appendChild(refresh);
   return toolbar;
 }
@@ -380,6 +381,11 @@ function renderDetail() {
   actions.appendChild(renderBadge(report));
   const download = el("a", "btn-sm", "下载 Markdown");
   download.href = api.downloadReportUrl(report.id);
+  if (globalThis.StockRobotTransport) download.addEventListener("click", async (event) => {
+    event.preventDefault();
+    try { await api.downloadReport(report.id); }
+    catch (error) { download.textContent = `下载失败：${error.message}`; }
+  });
   download.target = "_blank";
   download.rel = "noopener";
   actions.appendChild(download);

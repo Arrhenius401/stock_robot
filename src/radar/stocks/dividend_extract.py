@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 from pypdf import PdfReader
 
+from radar.stocks.source_archive import read_archived_pdf
+
 logger = logging.getLogger(__name__)
 _NUMBER = r'([0-9][0-9,]*(?:\.[0-9]+)?)'
 _UNIT = r'(百万元|万元|元)'
@@ -195,19 +197,7 @@ def extract_archived_documents(archive_result: dict[str, Any], archive_dir: Path
         try:
             if item.get('discovery_status') == 'pending_review':
                 raise ValueError('公告发现结果尚待人工确认')
-            expected = hashlib.sha256(url.encode('utf-8')).hexdigest() + '.pdf'
-            path = root / expected
-            if item.get('file') != expected or path.is_symlink() or path.resolve().parent != root:
-                raise ValueError('公告文件名或路径不安全')
-            if item.get('status') not in {'downloaded', 'cached'}:
-                raise ValueError('公告未成功归档')
-            if path.stat().st_size > 25 * 1024 * 1024:
-                raise ValueError('PDF 超过文本提取大小上限')
-            payload = path.read_bytes()
-            if not payload.startswith(b'%PDF-') or hashlib.sha256(payload).hexdigest() != item.get('sha256'):
-                raise ValueError('PDF 文件头或 SHA 校验失败')
-            if len(payload) != item.get('bytes'):
-                raise ValueError('PDF 长度校验失败')
+            payload = read_archived_pdf(root, item, max_bytes=25 * 1024 * 1024)
             reader = PdfReader(BytesIO(payload))
             if len(reader.pages) > 30:
                 raise ValueError('PDF 页数超出实施公告模板范围')

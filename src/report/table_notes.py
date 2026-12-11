@@ -9,13 +9,16 @@ from report.formatter import (
     metric_display_name,
 )
 
+# 纯文本使用 AstrBot 中文字体支持的高位斜点，网页将整组排成上标。
+NOTE_SEPARATOR = "ˋ"
+
 _FINANCIAL_DETAILS = {
     "revenue_period", "net_profit_period",
     "roe_basis", "amount_basis", "amount_currency_reason", "gross_margin_basis", "net_margin_basis",
     "dividend_yield_basis", "cash_flow_source", "cash_flow_period", "cash_flow_limitation",
     "yoy_basis", "trend_note", "annual_roe", "scoring_basis", "roe_trend", "operating_trends",
     "revenue_basis", "reported_revenue_basis", "reported_revenue_source",
-    "reported_revenue_period",
+    "reported_revenue_period", "cash_flow_latest_period",
 }
 
 
@@ -36,7 +39,7 @@ def number_table_notes(values: dict[str, Any], groups: dict[tuple[str, ...], lis
                 if body not in assigned:
                     assigned[body] = len(assigned) + 1
                 markers.append(assigned[body])
-        shown[label + "、".join(str(number).translate(superscripts) for number in sorted(markers))] = value
+        shown[label + NOTE_SEPARATOR.join(str(number).translate(superscripts) for number in sorted(markers))] = value
     return {"metrics": shown, "notes": [f"{str(number).translate(superscripts)} {body}" for body, number in assigned.items()]}
 
 
@@ -46,7 +49,8 @@ def stock_table_view(dimension: str, metrics: dict[str, Any],
     """Markdown 与结构化报告共用同一份展示副本，原始指标保持不变。"""
     if dimension == "valuation" and display:
         values = {**display["metrics"], "valuation_notes": metrics.get("valuation_notes", [])}
-        return prepare_table(dimension, values, details=display.get("details", []), cutoff=display.get("cutoff", ""))
+        return prepare_table(dimension, values, details=display.get("details", []), cutoff=display.get("cutoff", ""),
+                             currency_in_overview=True)
     if dimension == "financial" and currency_conversion:
         period = str(metrics.get("report_period") or metrics.get("latest_quarter") or "")[:10]
         for evidence in currency_conversion.get("financial", []):
@@ -59,7 +63,7 @@ def stock_table_view(dimension: str, metrics: dict[str, Any],
                 difference = f"；原接口曾标为{original_currency}" if original_currency and original_currency != currency else ""
                 metrics = {**metrics, "_verified_currency_note": f"金额按已有核验记录采用{currency}{difference}"}
                 break
-    return prepare_table(dimension, metrics)
+    return prepare_table(dimension, metrics, currency_in_overview=True)
 
 
 def readable_note(text: str) -> str:
@@ -185,7 +189,7 @@ def compact_valuation_notes(details: list[str]) -> list[str]:
 
 
 def prepare_table(dimension: str, metrics: dict[str, Any], *,
-                  details: list[str] | None = None, cutoff: str = "") -> dict[str, Any]:
+                  details: list[str] | None = None, cutoff: str = "", currency_in_overview: bool = False) -> dict[str, Any]:
     """统一数值表与短注；格式化后再加角标，避免比例单位丢失。"""
     shown = {}
     notes = []
@@ -197,12 +201,15 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
             continue
         if key in {"valuation_applicability", "historical_valuation_applicability"}:
             continue
+        if dimension == "valuation" and key == "dividend_yield":
+            continue
+        if currency_in_overview and key == "display_currency" and value in {"CNY", "USD", "人民币", "美元"}:
+            continue
         # 新增元数据必须显式声明展示名称，不能自动泄漏内部英文键。
         if key not in METRIC_DISPLAY_NAMES:
             continue
         label = metric_display_name(key)
-        shown[label] = (str(value).split("；")[0] + "；展示 CNY" if key == "cash_flow_latest_period" and "展示 CNY" in str(value)
-                        else format_metric_value(key, value))
+        shown[label] = format_metric_value(key, value)
     if dimension == "financial":
         if metrics.get("revenue_period"):
             notes.append(f"营业收入、净利润为单季数据（截至{metrics['revenue_period']}）。")
@@ -246,7 +253,16 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
             limitation = str(metrics.get("cash_flow_limitation") or "")
             if limitation:
                 notes.append(limitation)
-        if metrics.get("yoy_basis"):
+        if metrics.get("cash_flow_latest_period"):
+            raw_period = str(metrics["cash_flow_latest_period"])
+            period = raw_period.split("；", 1)[0]
+            currency = re.search(r"(?<![A-Z])(CNY|HKD|USD|EUR|JPY|GBP)(?![A-Z])", raw_period)
+            if currency and not (currency_in_overview and ("展示 CNY" in raw_period or currency[1] == "CNY")):
+                period += f"；金额币种 {currency[1]}"
+            if "汇率未核实" in raw_period:
+                period += "；汇率未核实"
+            notes.append(f"年度现金流期间：{period}。")
+        if metrics.get("yoy_basis") and not currency_in_overview:
             text = str(metrics["yoy_basis"])
             methods = [method for method in ("源披露", "精确金额复算") if method in text]
             notes.append("同比" + ("沿用来源披露值" if methods == ["源披露"] else "由可比金额计算" if methods == ["精确金额复算"]
@@ -263,7 +279,7 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
                 notes.append("金额币种未核实，不能仅凭财报目录判断。")
             elif currency and ("利润表" in amount or "不代表其他报表" in amount):
                 notes.append(f"利润表金额为{currency[1]}；不能据此判断其他报表币种。")
-            else:
+            elif not currency_in_overview:
                 notes.append(f"金额币种：{currency[1]}。" if currency else "金额沿用源币种。")
         reason = str(metrics.get("amount_currency_reason") or "")
         if reason:
@@ -325,6 +341,7 @@ def _note_fields(text: str, dimension: str) -> list[str]:
             return ["market_cap"]
         return ["pe_ttm", "pb", "ps_ttm"]
     groups = [
+        (("年度现金流期间",), ["capital_expenditure_latest", "free_cash_flow_latest"]),
         (("普通权益",), ["common_equity"]),
         (("ROE",), ["roe"]),
         (("毛利率",), ["gross_margin"]),
@@ -346,7 +363,8 @@ def _note_fields(text: str, dimension: str) -> list[str]:
 
 def _linked_notes(dimension: str, shown: dict[str, Any], notes: list[str]) -> dict[str, Any]:
     """唯一的表注出口：先绑定表内字段，再统一编号、合并和去重。"""
-    values = {re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+$", "", key): value for key, value in shown.items()}
+    values = {re.sub(r"(?:[⁰¹²³⁴⁵⁶⁷⁸⁹]+[、⸴ˋ])*[⁰¹²³⁴⁵⁶⁷⁸⁹]+$", "", key): value
+              for key, value in shown.items()}
     groups: dict[tuple[str, ...], list[str]] = {}
     for note in dict.fromkeys(notes):
         text = str(note).strip()

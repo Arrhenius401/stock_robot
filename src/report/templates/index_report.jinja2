@@ -1,9 +1,10 @@
 {# 指数报告与网页共用的展示副本，原始metrics保留追溯。 #}
 {% macro rows(section) -%}
-{% if section and section.display and section.display.rows %}
-{{ section.display.rows | md_table({("指标" ~ (section.display.table_note_marker or "")):"label", "数值":"value", "解读标注":"note"}) }}
-{% for note in section.display.table_notes or [] %}
-{{ note }}
+{% if section and section.display and section.display.table and section.display.table.rows %}
+{{ section.display.table | report_table }}
+{{ '\n' }}
+{% for note in section.display.table.notes or [] %}
+{{ note }}{{ '\n' }}
 {% endfor %}
 {% endif %}
 {%- endmacro %}
@@ -23,15 +24,20 @@
 
 ## 一、概览
 
-{{ overview.display_rows | md_table({"指标":"label", "数值":"value", "说明":"note"}) }}
+{{ overview.price_table | report_table }}
+{% for note in overview.price_table.notes or [] %}
+
+{{ note }}
+{% endfor %}
 
 ## 二、历史表现与技术面
 
-### 历史表现
+### 1. 历史表现
 {% if section_performance %}
-{{ section_performance.summary }}
 {% if section_performance.metrics.windows %}
-{{ section_performance.metrics.windows | md_table({"区间":"label", "起始日期":"start_date", "截止日期":"end_date", "交易日":"sample_count", "区间收益率":"return_pct", "最大回撤":"max_drawdown_pct", "年化波动率":"annualized_volatility_pct"}) }}
+{{ section_performance.metrics.windows | md_table({"区间":"label", "起始日期":"start_date", "截止日期":"end_date", "交易日":"sample_count", "区间收益率":"return_pct", "最大回撤":"max_drawdown_pct", "年化波动率¹":"annualized_volatility_pct"}) }}
+
+{{ section_performance.display.method_note }}
 {% for window in section_performance.metrics.windows if "历史不足完整窗口" in (window.notes or []) %}
 > {{ window.label }}历史不足完整窗口，按可得 {{ window.sample_count }} 个交易日计算（{{ window.start_date }} 至 {{ window.end_date }}）。
 {% endfor %}
@@ -47,17 +53,17 @@
 {% endif %}
 {% endif %}
 
-### 技术状态
+### 2. 技术状态
 
 {% if section_technical.summary %}
-{{ section_technical.summary }}
+{{ section_technical.display.summary or section_technical.summary }}
 {% elif section_technical.status == "unavailable" %}
 行情数据不可用，暂不判断技术状态。
 {% endif %}
 {{ rows(section_technical) }}
 
 {% if section_strategy %}
-### 策略专项分析
+### 3. 策略专项分析
 
 {{ section_strategy.summary }}
 {{ rows(section_strategy) }}
@@ -65,21 +71,25 @@
 
 ## 三、估值面
 
+{% if not section_valuation.display.table.rows %}
 {{ section_valuation.summary or "估值数据不可用。" }}
+{% endif %}
 {{ rows(section_valuation) }}
 
 ## 四、资金、宏观与新闻
 {% set placeholders = (report.index_profile or {}).get("placeholders", {}) %}
 
-### 资金流向
+### 1. 资金流向
 {% if "capital" in visible_sections %}
+{% if not section_capital.display.table.rows %}
 {{ section_capital.summary or placeholders.get("capital", {}).get("unavailable", "资金数据不可用。") }}
+{% endif %}
 {{ rows(section_capital) }}
 {% else %}
 {{ placeholders.get("capital", {}).get("markdown", "当前指数不适用已接入的资金背景指标。") }}
 {% endif %}
 
-### 宏观环境
+### 2. 宏观环境
 {% if section_macro and "macro" in visible_sections %}
 {% if section_macro.summary or not section_macro.display["rows"] %}
 {{ section_macro.summary or placeholders.get("macro", {}).get("unavailable", "宏观数据不可用。") }}
@@ -89,16 +99,15 @@
 {{ placeholders.get("macro", {}).get("markdown", "当前指数没有已适配的宏观指标，不以国内环境代替海外环境。") }}
 {% endif %}
 
-### 相关新闻
+### 3. 市场新闻
 {% if "sentiment" in visible_sections %}
-{{ section_sentiment.summary or placeholders.get("sentiment", {}).get("unavailable", "暂无可核实的新闻。") }}
-{% for item in section_sentiment.display["items"] or [] %}
-{% set link = item.url | default("") | news_url %}
-{% set source = item.source | default("", true) | news_text %}
-{% set published = item.published_at | default("", true) | news_text %}
-{% if source == "未记录" %}{% set source = "" %}{% endif %}
-- {{ item.title | news_text }}{% if source or published %}（{{ source }}{% if source and published %}；{% endif %}{{ published }}）{% endif %}{% if link %} [来源](<{{ link }}>){% endif %}{{ '\n' }}
-{% endfor %}
+{% if section_sentiment.display.table.rows %}
+{{ section_sentiment.display.table | report_table }}
+
+¹ {{ section_sentiment.display.note }}
+{% else %}
+{{ section_sentiment.display.empty_message }}
+{% endif %}
 {% else %}
 {{ placeholders.get("sentiment", {}).get("markdown", "未接入适用新闻源。") }}
 {% endif %}
@@ -115,10 +124,7 @@
 
 {{ report.data_quality.summary_rows | quality_table }}
 {% if report.data_quality.limitations %}
-**数据限制：**
-{% for item in report.data_quality.limitations %}
-- {{ item.dimension }} · {{ item.label }}：{{ item.value }}
-{% endfor %}
+{{ report.data_quality.limitations | quality_notes }}
 {% endif %}
 {% for risk in report.risk_list %}
 - 风险提示：{{ risk }}

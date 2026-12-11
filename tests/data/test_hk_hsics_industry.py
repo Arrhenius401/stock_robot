@@ -422,6 +422,32 @@ def test_refresh_result_does_not_claim_rollback_success_when_rollback_fails(tmp_
     assert "保留旧快照" not in record.error_message
 
 
+def test_interrupted_pair_publish_keeps_previous_snapshot_readable(tmp_path, monkeypatch):
+    rows = rows_for_test()
+    crosswalk = {row.sector: row.industry for row in rows}
+    snapshot = hsics.build_snapshot(rows, crosswalk, data_date=date(2026, 10, 23),
+                                    fetched_at=FETCHED_AT, source_urls={"f10": "x", "hsci": "y"})
+    csv_path, json_path = tmp_path / "industry.csv", tmp_path / "industry.json"
+    hsics.publish_snapshot(snapshot, rows, csv_path, json_path)
+    first = hsics.load_members(csv_path, json_path)
+    atomic = hsics._atomic_write
+
+    def interrupted(path, data):
+        if path == json_path:
+            raise KeyboardInterrupt
+        atomic(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(hsics, "_atomic_write", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            hsics.publish_snapshot(snapshot, rows[:-1], csv_path, json_path)
+    assert hsics.load_members(csv_path, json_path) == first
+
+    hsics.publish_snapshot(snapshot, rows[:-1], csv_path, json_path)
+    assert len(hsics.load_members(csv_path, json_path)) == len(first) - 1
+    assert not (tmp_path / "industry.json.previous").exists()
+
+
 def test_production_hsics_snapshot_has_expected_shape():
     members = hsics.load_hsics_members()
 

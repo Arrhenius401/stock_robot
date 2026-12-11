@@ -1,5 +1,6 @@
 """最新报价的身份、时点与顺序降级，真实响应字段布局来自2026-11-14探测。"""
 from datetime import datetime
+from html import unescape
 from unittest.mock import Mock
 
 import pytest
@@ -118,7 +119,8 @@ def test_quote_display_never_changes_daily_indicators():
     assert payload["overview"]["current_price"]["value"] == 19.15
     assert payload["overview"]["latest_close"] == 18.75
     assert payload["overview"]["change_pct"] == -3.28
-    assert "19.15（交易中；2026-11-16 10:00 UTC+8；人民币）" in report
+    assert "| 当前价格¹ | 19.15 |" in report
+    assert "¹ 交易中；2026-11-16 10:00 UTC+8。" in unescape(report)
     assert "| 展示币种 | 人民币 |" in report
     ctx.current_quote = {"status": "unavailable"}
     fallback = build_stock_payload(ctx.symbol, ctx.name, [], {}, ctx)

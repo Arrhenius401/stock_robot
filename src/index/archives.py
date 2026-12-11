@@ -34,6 +34,10 @@ def index_archive_symbol(component: str) -> str:
 
 def write_snapshot(report: IndexReport, path: Path, markdown: str) -> None:
     payload = report.model_dump(mode="json")
+    from report.content import ReportText
+
+    if isinstance(markdown, ReportText):
+        payload["objective_report"] = markdown.document
     wrapper = {"schema_version": 1, "markdown_sha256": hashlib.sha256(markdown.encode()).hexdigest(), "payload": payload}
     snapshot = path.with_suffix(".report.json")
     from report.formatter import _atomic_write
@@ -113,6 +117,9 @@ def load_index_snapshot(path: Path, markdown: str, symbol: str) -> dict | None:
         payload = wrapper.get("payload")
         if not isinstance(payload, dict) or payload.get("code") != symbol or payload.get("report_version") != 2:
             raise ValueError("指数代码或版本不匹配")
+        if payload.get("objective_report") is not None:
+            from report.content import validate_content
+            validate_content(payload["objective_report"])
         json.dumps(payload, allow_nan=False)
         return IndexReport.model_validate(payload).model_dump(mode="json")
     except (OSError, ValueError, TypeError) as exc:

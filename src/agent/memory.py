@@ -1,10 +1,8 @@
-"""Agent Memory — 对话记忆、计划历史、事实持久化"""
+"""Agent Memory — 对话记忆与事实持久化"""
 import json
 import threading
-from dataclasses import dataclass, field
-from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from agent.tools import model_tool_message
 from utils.paths import project_state_dir
@@ -21,65 +19,8 @@ class MemoryMessage(TypedDict):
 TURN_MESSAGE_LIMIT = 10
 
 
-class TaskStatus(StrEnum):
-    PENDING = "pending"
-    RUNNING = "running"
-    DONE = "done"
-    FAILED = "failed"
-    SKIPPED = "skipped"
-
-
-@dataclass
-class TaskStep:
-    id: str                           # 如 "step-1"
-    description: str                  # 如 "筛选新能源龙头股"
-    tool_name: str | None = None      # 计划阶段可为空，执行时由 Executor 匹配填充
-    tool_args: dict | None = None
-    depends_on: list[str] = field(default_factory=list)
-    status: TaskStatus = TaskStatus.PENDING
-
-
-@dataclass
-class Plan:
-    goal: str                          # 原始用户意图
-    steps: list[TaskStep]
-    context_summary: str = ""          # 从 Memory 提取的相关历史摘要
-    mode: Literal["plan", "agent", "chat"] = "plan"  # plan=拆计划执行；agent=自主循环；chat=普通会话
-
-    def get_pending_steps(self) -> list[TaskStep]:
-        """返回当前可执行的步骤（依赖已满足且状态为 pending）"""
-        done_or_skipped = {
-            s.id for s in self.steps
-            if s.status in (TaskStatus.DONE, TaskStatus.SKIPPED)
-        }
-        ready = []
-        for s in self.steps:
-            if s.status != TaskStatus.PENDING:
-                continue
-            if all(dep in done_or_skipped for dep in s.depends_on):
-                ready.append(s)
-        return ready
-
-    def mark_dependents_skipped(self, failed_step_id: str) -> None:
-        """将依赖失败步骤的所有步骤标记为 skipped"""
-        for s in self.steps:
-            if s.status != TaskStatus.PENDING:
-                continue
-            if failed_step_id in s.depends_on:
-                s.status = TaskStatus.SKIPPED
-                # 递归标记间接依赖
-                self.mark_dependents_skipped(s.id)
-
-    def all_done(self) -> bool:
-        """所有步骤是否已终态（done/skipped/failed）"""
-        return all(
-            s.status in (TaskStatus.DONE, TaskStatus.SKIPPED, TaskStatus.FAILED)
-            for s in self.steps
-        )
-
-
 class Memory:
-    """Agent 记忆 —— 三层存储：会话消息 / 计划历史 / 持久化 facts"""
+    """Agent 记忆 —— 会话消息与持久化 facts"""
 
     def __init__(self, max_messages: int = 30, facts_path: Path | None = None,
                  session_id: str | None = None, message_store=None):
@@ -87,7 +28,6 @@ class Memory:
         self._state_lock = threading.RLock()
         self._active = True
         self.messages: list[MemoryMessage] = []
-        self.plan_history: list[Plan] = []
         self.facts: dict[str, Any] = {}
         self.session_id = session_id
         self._message_store = message_store
@@ -138,12 +78,6 @@ class Memory:
         with self._state_lock:
             return self._active
 
-    def add_plan(self, plan: Plan) -> None:
-        self.plan_history.append(plan)
-
-    def get_last_plan(self) -> Plan | None:
-        return self.plan_history[-1] if self.plan_history else None
-
     def get_context_window(self, n: int = 20) -> list[MemoryMessage]:
         """返回最近 N 轮对话，供 Planner 使用"""
         with self._state_lock:
@@ -162,7 +96,6 @@ class Memory:
         """清空会话上下文，保留 facts"""
         with self._state_lock:
             self.messages = []
-            self.plan_history = []
 
     def _load_facts(self) -> None:
         if self._facts_path.exists():

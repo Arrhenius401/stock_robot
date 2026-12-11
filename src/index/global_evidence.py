@@ -3,8 +3,10 @@ import csv
 import json
 import logging
 import re
+import sqlite3
 import time
 from calendar import monthrange
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from io import BytesIO, StringIO
 from typing import Any
@@ -17,8 +19,10 @@ from pypdf.errors import PdfReadError
 
 from data.base import CollectionResult
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import make_record
 from data.schemas import IndexValuationData, MacroContext
+from data.source_files import SourceFileReceipt, ingest_source_file
 from index.enricher import compute_percentile
 from utils.config import Config
 from utils.numbers import is_finite_number, is_positive_finite
@@ -46,7 +50,7 @@ Observation = tuple[float, date, str]
 
 
 def _get(url: str, params: dict[str, str] | None = None, *, timeout: tuple[int, int] = (4, 7)) -> requests.Response:
-    response = requests.get(url, params=params, timeout=timeout)
+    response = collection_get(url, params=params, timeout=timeout)
     response.raise_for_status()
     return response
 
@@ -55,8 +59,23 @@ def _table(html: str, label: str) -> pd.DataFrame:
     return pd.read_html(StringIO(html), match=label)[0]
 
 
-def _pdf(url: str) -> str:
-    return "\n".join(page.extract_text() for page in PdfReader(BytesIO(_get(url).content)).pages)
+def _pdf_observations(url: str, parse_text: Callable[[str], dict[str, Observation]]) -> dict[str, Observation]:
+    fetched = time.time()
+
+    def parse(raw: bytes, _: SourceFileReceipt) -> dict[str, Observation]:
+        text = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(raw)).pages)
+        return parse_text(text)
+
+    def publish(values: dict[str, Observation], receipt: SourceFileReceipt) -> SourceFileReceipt:
+        if values:
+            day = max(item[1] for item in values.values())
+            payload = {"source_url": url, "sha256": receipt.sha256, "parser_version": 1, "values": values}
+            evidence_cache().publish_source_snapshot(
+                "public_index_pdf", url, day.isoformat(), json.dumps(payload, default=str), fetched, -1,
+            )
+        return receipt
+
+    return ingest_source_file(_get(url).content, parse=parse, publish=publish)
 
 
 def _day(value: str) -> date:
@@ -165,7 +184,10 @@ def _nikkei_month_ends(value: IndexValuationData, today: date) -> None:
 
 
 def _vanguard_spx() -> dict[str, Observation]:
-    text = _pdf(SPX)
+    return _pdf_observations(SPX, _parse_vanguard_spx)
+
+
+def _parse_vanguard_spx(text: str) -> dict[str, Observation]:
     dated = re.search(r"As of ([A-Za-z]+ \d{1,2}, \d{4})", text)
     if not dated or "Benchmark S&P 500 Index" not in text:
         raise ValueError("标普500基准或观察日未核实")
@@ -193,29 +215,45 @@ def spx_factsheet_yield(content: bytes, source: str) -> Observation:
 
 def _spx_yield(today: date) -> Observation:
     cache = evidence_cache()
+
+    def parse(raw: bytes, _: SourceFileReceipt) -> Observation:
+        result = spx_factsheet_yield(raw, SPX_FACTSHEET)
+        if not 0 <= (today - result[1]).days <= 120:
+            raise ValueError("标普500股息率日期无效或距当前超过120天")
+        return result
+
+    def publish(result: Observation, receipt: SourceFileReceipt) -> SourceFileReceipt:
+        value, day, source = result
+        payload = [value, str(day), source, {"sha256": receipt.sha256, "parser_version": 1}]
+        cache.publish_source_snapshot("spx_index_dividend_yield", "SPX", "last-success", json.dumps(payload), fetched, -1)
+        return receipt
+
+    fetched = time.time()
     try:
-        value, day, source = spx_factsheet_yield(_get(SPX_FACTSHEET, timeout=(2, 4)).content, SPX_FACTSHEET)
-    except (requests.RequestException, ValueError, PdfReadError):
+        value, day, source = ingest_source_file(
+            _get(SPX_FACTSHEET, timeout=(2, 4)).content, parse=parse, publish=publish,
+        )
+    except (requests.RequestException, ValueError, PdfReadError, sqlite3.Error):
         saved = cache.get("spx_index_dividend_yield", "SPX", "last-success")
         if not saved:
             raise
-        value, raw_day, source = json.loads(saved)
+        value, raw_day, source = json.loads(saved)[:3]
         day = date.fromisoformat(raw_day)
-    else:
-        if 0 <= (today - day).days <= 120:
-            cache.put("spx_index_dividend_yield", "SPX", "last-success", json.dumps([value, str(day), source]), ttl_seconds=-1)
     if not 0 <= (today - day).days <= 120:
         raise ValueError("标普500股息率日期无效或距当前超过120天")
     return value, day, source
 
 
 def _ftse_yield() -> Observation:
-    text = _pdf(FTSE_YIELD)
+    return _pdf_observations(FTSE_YIELD, _parse_ftse_yield)["dy"]
+
+
+def _parse_ftse_yield(text: str) -> dict[str, Observation]:
     day = re.search(r"Data as at:\s*(\d{1,2} [A-Za-z]+ \d{4})", text)
     value = re.search(r"Dividend Yield\s*%\s+([0-9.]+)", text)
     if not day or not value or "FTSE 100 Index" not in text:
         raise ValueError("富时单张缺少可核验的基准、日期或股息")
-    return float(value[1]), _day(day[1]), FTSE_YIELD
+    return {"dy": (float(value[1]), _day(day[1]), FTSE_YIELD)}
 
 
 def _vanguard_ftse() -> dict[str, Observation]:
@@ -305,11 +343,16 @@ def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
         try:
             text = cache.get("nasdaq_dashboard", "us", str(issue))
             cached = text is not None
+            receipt = None
+            fetched = time.time()
             if text is None:
-                response = curl_requests.get(url, timeout=5)
+                response = collection_get(url, timeout=5, transport=curl_requests.get)
                 if response.status_code != 200 or not response.content.startswith(b"%PDF"):
                     continue
-                text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
+                receipt = SourceFileReceipt.from_content(response.content)
+                text = PdfReader(BytesIO(response.content)).pages[0].extract_text() or ""
+            elif text.startswith("{"):
+                text = json.loads(text)["text"]
             stamp = re.search(r"Data as of (\d{1,2}/\d{1,2}/\d{4})", text)
             if not stamp or "Dividend Yield NTM P/E" not in " ".join(text.split()):
                 continue
@@ -321,10 +364,13 @@ def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
             if match and day <= issue and (issue - day).days <= 10:
                 dy, ntm = (float(v.replace(" ", "")) for v in match.groups())
                 if 0 <= dy <= 100 and is_positive_finite(ntm):
-                    if not cached:
-                        cache.put("nasdaq_dashboard", "us", str(issue), text, ttl_seconds=86400)
+                    if not cached and receipt is not None:
+                        payload = {"text": text, "source_url": url, "date": str(day),
+                                   "sha256": receipt.sha256, "parser_version": 1}
+                        cache.publish_source_snapshot("nasdaq_dashboard", "us", str(issue),
+                                                      json.dumps(payload), fetched, 86400)
                     return {"dy": (dy, day, url), "ntm": (ntm, day, url)}
-        except (curl_requests.exceptions.RequestException, PdfReadError, ValueError, IndexError) as error:
+        except (curl_requests.exceptions.RequestException, PdfReadError, ValueError, IndexError, KeyError, sqlite3.Error) as error:
             logger.debug("Nasdaq 看板 %s 未取得：%s", issue, error)
     raise ValueError("近期 Nasdaq 看板未取得可核验的指数行")
 
@@ -334,7 +380,7 @@ def _dow_benchmark() -> dict[str, Observation]:
     from curl_cffi import requests as curl_requests
 
     url = "https://www.ssga.com/us/en/intermediary/etfs/spdr-dow-jones-industrial-average-etf-trust-dia"
-    response = curl_requests.get(url, timeout=7)
+    response = collection_get(url, timeout=7, transport=curl_requests.get)
     response.raise_for_status()
     doc = BeautifulSoup(response.content, "html.parser")
     if not any([c.get_text(" ", strip=True) for c in row.select("th, td")] ==

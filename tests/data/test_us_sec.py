@@ -40,9 +40,64 @@ def test_failed_sec_refresh_keeps_success_with_stale_marker(mocker):
     from data.us_sec import load_brk_revenue
     response = mocker.Mock()
     response.json.return_value = payload()
-    mocker.patch("data.us_sec.requests.get", return_value=response)
+    mocker.patch("data.us_sec.get", return_value=response)
     first = load_brk_revenue()
-    mocker.patch("data.us_sec.requests.get", side_effect=ConnectionError("SEC失败"))
+    mocker.patch("data.us_sec.get", side_effect=ConnectionError("SEC失败"))
     stale = load_brk_revenue(refresh=True)
     assert stale[-1].value == first[-1].value and stale[-1].filed == first[-1].filed
     assert stale[-1].cache_stale
+
+
+def test_companyfacts_fallback_preserves_usd_and_cash_flow_period(mocker, tmp_path):
+    from core.pipeline import Pipeline
+    from core.registry import Registry
+    from data.akshare import AkShareAdapter
+    from utils.config import Config
+
+    def fact(start, end, amount, accession, filed):
+        return {"start": start, "end": end, "val": amount, "form": "10-Q", "filed": filed, "accn": accession}
+
+    first = "0000019617-26-000001"
+    second = "0000019617-26-000002"
+    end = "2026-09-30"
+    filed = "2026-11-03"
+
+    def usd(*rows):
+        return {"units": {"USD": rows}}
+
+    concepts = {
+        "NetIncomeLoss": usd(fact("2026-07-01", end, 15305, second, filed)),
+        "NetCashProvidedByUsedInOperatingActivities": usd(
+            fact("2026-01-01", "2026-06-30", -237044, first, "2026-08-04"),
+            fact("2026-01-01", end, -203883, second, filed),
+        ),
+        "Assets": usd(fact(None, end, 5091545, second, filed)),
+        "StockholdersEquity": usd(fact(None, end, 372368, second, filed)),
+        "RevenuesNetOfInterestExpense": usd(fact("2026-07-01", end, 50172, second, filed)),
+    }
+    response = mocker.Mock()
+    response.json.return_value = {"cik": 19617, "facts": {"us-gaap": concepts}}
+    mocker.patch("data.us_stock.us_financials", side_effect=TimeoutError)
+    request = mocker.patch("data.us_sec.get", return_value=response)
+    registry = Registry()
+    registry.register_data_source(AkShareAdapter())
+    pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
+    first_result = pipeline.collect("JPM", "摩根大通", market="us", data_types=["financial"])
+    assert first_result.financial_data
+    row = first_result.financial_data[-1]
+    assert row.report_currency == "USD" and row.fiscal_quarter == date(2026, 9, 30)
+    assert row.operating_cash_flow == 33161 and row.cash_flow_period_start == date(2026, 7, 1)
+    assert row.total_assets == 5091545 and row.parent_equity == 372368
+    assert row.revenue is None and row.total_equity is None
+    assert row.disclosed_on == date(2026, 11, 3)
+    assert f"{second} 减 {first}" in row.field_sources["operating_cash_flow"]
+    first_record = first_result.collection_records["financial"]
+    assert first_record.source == "SEC XBRL" and first_record.result_state == "partial"
+    cached = pipeline.collect("JPM", "摩根大通", market="us", data_types=["financial"])
+    assert cached.collection_records["financial"].cache_status == "cache"
+    assert cached.collection_records["financial"].collected_at == first_record.collected_at
+    concepts["NetIncomeLoss"]["units"]["USD"][0]["val"] = 15500
+    refreshed = pipeline.collect("JPM", "摩根大通", market="us", data_types=["financial"], refresh_cache=True)
+    assert refreshed.financial_data and refreshed.financial_data[-1].net_profit == 15500
+    assert refreshed.collection_records["financial"].cache_status == "live"
+    assert request.call_count == 2

@@ -1,5 +1,8 @@
 """交易所公开日终 CSV 兜底的数据边界测试。"""
 
+import hashlib
+import sqlite3
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,6 +51,27 @@ def test_official_exchange_rejects_non_official_download_host():
 
         with pytest.raises(RadarDataError, match="必须为上交所或深交所"):
             provider.fetch_daily("510300", date(2024, 1, 1), date(2024, 1, 3))
+
+
+def test_official_csv_receipt_is_committed_with_history(tmp_path):
+    from radar.data import FallbackETFDataProvider
+    from radar.history import HistoryStore, HistorySynchronizer
+
+    source_url = "https://query.sse.com.cn/etf"
+    config = tmp_path / "sources.yaml"
+    _config(config, source_url)
+    raw = b"date,open,high,low,close,amount\n2024-01-02,1,2,0.5,1.5,100\n"
+    provider = OfficialExchangeETFDataProvider(config_path=config, downloader=lambda _: raw)
+    store = HistoryStore(tmp_path / "radar.db")
+    sync = HistorySynchronizer(store, FallbackETFDataProvider([provider]))
+    day = date(2024, 1, 2)
+    frame, _, record = sync.prepare_result("510300", "sse", day, day)
+    assert len(frame) == 1 and frame.iloc[0].close == 1.5
+    assert record.sources[0]["source_url"] == source_url
+    with closing(sqlite3.connect(store.db_path)) as conn:
+        assert conn.execute("SELECT sha256, first_date, last_date, observations FROM daily_file_receipts").fetchone() == (
+            hashlib.sha256(raw).hexdigest(), day.isoformat(), day.isoformat(), 1,
+        )
 
 
 def test_official_exchange_skips_disabled_source_without_network_request():

@@ -1,11 +1,110 @@
 """指数报告展示副本与个股共用的数据质量汇总。"""
+import re
 from typing import Any
 
-from data.schemas import IndexAnalysisContext
+from data.schemas import IndexAnalysisContext, IndexReport
 from index.profile import IndexProfile, profile_for
 from report.formatter import format_metric_value
 from report.presentation import compact_quality
 from utils.numbers import is_finite_number, is_positive_finite, is_valid_percentile
+
+INDEX_NEWS_DISPLAY_LIMIT = 5
+
+
+def prepare_index_report(report: IndexReport) -> IndexReport:
+    """共用表格和短注；网页、Markdown 和旧快照重渲染保持同一展示。"""
+    from report.formatter import news_table_view, stock_news_rows
+    from report.table_notes import number_table_notes
+
+    aliases = {"PE历史分位": "PE日频历史分位", "PE月频历史": "PE月末值", "PB月频历史": "PB月末值",
+               "PE月频分位": "PE月末历史分位", "PB月频分位": "PB月末历史分位"}
+    for key in ("performance", "technical", "valuation", "capital", "macro", "strategy"):
+        section = getattr(report, f"section_{key}")
+        if section is None or (key == "strategy" and not section):
+            continue
+        section.setdefault("metrics", {})
+        display = section.setdefault("display", {})
+        values, groups = {}, {}
+        for row in display.get("rows") or []:
+            label = aliases.get(row["label"], row["label"])
+            values[label] = row["value"]
+            if row.get("note"):
+                groups[(label,)] = [row["note"].split(" · https://", 1)[0]]
+        if key in {"technical", "strategy"}:
+            notes = display.get("table_notes") or []
+            if notes:
+                groups[tuple(values)] = [str(note).lstrip("⁰¹²³⁴⁵⁶⁷⁸⁹ ") for note in notes]
+        if key == "valuation":
+            primary = ("PE（TTM）", "PB", "股息率")
+            primary_notes = [groups.get((label,), [""])[0] for label in primary]
+            if (all(label in values for label in primary)
+                    and all(re.match(r"\d{4}-\d{2}-\d{2}；", note) for note in primary_notes)
+                    and len({note[:10] for note in primary_notes}) == 1
+                    and "官方滚动PE" in primary_notes[0] and "官方每日估值" in primary_notes[1]):
+                for label in primary:
+                    groups.pop((label,))
+                groups[primary] = [f"截至 {primary_notes[0][:10]}；PE采用官方滚动市盈率，PB采用官方每日估值，股息率按来源披露口径展示"]
+            monthly = ("PE月末值", "PB月末值")
+            samples = [re.search(r"最新值，(\d{4}-\d{2})至(\d{4}-\d{2})，(\d+)个月末样本，(.+)",
+                                 groups.get((label,), [""])[0]) for label in monthly]
+            if all(samples) and samples[0] is not None and samples[1] is not None and samples[0].groups() == samples[1].groups():
+                _start, end, count, source = samples[0].groups()
+                for label in monthly:
+                    groups.pop((label,))
+                groups[monthly] = [f"月末值截至 {end}；PE、PB各有 {count} 个月末样本，来源为{source}"]
+        if key == "capital" and values:
+            metrics = section.get("metrics") or {}
+            if metrics.get("margin_date"):
+                groups[tuple(values)] = [f"截至 {metrics['margin_date']}；沪深两市融资余额仅作全市场背景，不代表指数净流入或行业资金流"]
+            elif section.get("summary"):
+                groups[tuple(values)] = [section["summary"]]
+        numbered = number_table_notes(values, groups)
+        shared = len(numbered["notes"]) == 1 and all(label.endswith("¹") for label in numbered["metrics"])
+        display["table"] = {"columns": ["指标¹" if shared else "指标", "数值"],
+                            "rows": list(map(list, (values if shared else numbered["metrics"]).items())),
+                            "notes": numbered["notes"]}
+    technical = report.section_technical
+    metrics = technical.get("metrics") or {}
+    close = metrics.get("latest_close")
+    if is_finite_number(close):
+        parts = []
+        for relation, test in (("高于", lambda avg: close > avg), ("低于", lambda avg: close < avg),
+                               ("等于", lambda avg: close == avg)):
+            days = [str(day) for day in (5, 20, 60)
+                    if is_finite_number(avg := metrics.get(f"ma_{day}")) and test(avg)]
+            if days:
+                parts.append(relation + " " + " 日和 ".join(days) + " 日均线")
+        technical["display"]["summary"] = "收盘" + "，".join(parts) + "。" if parts else ""
+    overview = report.overview
+    price, change = overview.get("latest_close"), overview.get("change_pct")
+    overview["price_table"] = {"columns": ["最新点位", "日涨跌幅", "行情日期"], "rows": [[
+        f"{price:,.2f} 点" if is_finite_number(price) else "暂无数据",
+        f"{change:+.2f}%" if is_finite_number(change) else "暂无数据", overview.get("price_date") or "未记录"]]}
+    basis = [row for row in overview.get("display_rows", []) if row["label"] == "计价与收益口径"]
+    if basis:
+        overview["price_table"]["columns"][-1] += "¹"
+        overview["price_table"]["notes"] = ["¹ " + "；".join(
+            f"{row['value']}；{row.get('note', '')}".rstrip("；") for row in basis)]
+    performance = report.section_performance or {}
+    return_basis = (performance.get("metrics") or {}).get("return_basis") or ""
+    return_basis = str(return_basis).split("；年化波动", 1)[0]
+    performance.setdefault("display", {})["method_note"] = (
+        f"¹ 区间收益采用{return_basis or '本报告注明的指数收益口径'}；年化波动率按252个交易日折算，以已取得的相邻样本计算。")
+    sentiment = report.section_sentiment
+    display = sentiment.setdefault("display", {})
+    items = display.get("items") or (sentiment.get("metrics") or {}).get("items") or []
+    source = next((row.get("source", "") for row in report.data_quality.get("summary_rows", [])
+                   if row.get("key") == "sentiment"), "")
+    source = "财新" if "财新" in source else source
+    news = stock_news_rows({"items": items}, limit=INDEX_NEWS_DISPLAY_LIMIT, source=source)
+    display["news_rows"] = news
+    display["table"] = news_table_view(news)
+    if news:
+        display["table"]["columns"][-1] += "¹"
+    display["note"] = (f"本次采集 {len(items)} 条新闻，正文展示 {len(news)} 条，作为市场背景。"
+                       + ("来源未提供日期的条目不作为当日新闻。" if any(row["date"] == "日期未记录" for row in news) else ""))
+    display["empty_message"] = "本次暂无可展示新闻。"
+    return report
 
 LABELS = {
     "latest_close": "最新点位", "change_pct": "日涨跌幅", "ma_5": "5日均线", "ma_20": "20日均线", "ma_60": "60日均线",
@@ -25,12 +124,10 @@ def display_rows(metrics: dict[str, Any], keys: tuple[str, ...]) -> list[dict[st
 
 
 def _indicator_note(metrics: dict[str, Any], key: str) -> str:
-    if key not in {"us_cpi_yoy", "us_10y_yield"}:
-        return ""
     dates = metrics.get("indicator_dates", {})
     release = dates.get(f"{key}_release")
     day = dates.get(key, "")
-    if key == "us_cpi_yoy":
+    if key in {"us_cpi_yoy", "pmi", "cpi_yoy"}:
         return f"{day[:7]}；发布日期 {release}" if release else day[:7]
     return day
 
@@ -93,26 +190,36 @@ def build_quality(
             val = ctx.valuation_data
             sample = (f"PE 日频样本 {val.pe_sample_count} 个" if val.pe_sample_count
                       else "PE 无日频样本")
-            sample += (f"；PB 日频样本 {val.pb_sample_count} 个" if val.pb_sample_count
-                       else "；PB 无日频样本")
+            if val.pb_sample_count:
+                sample += f"；PB 日频样本 {val.pb_sample_count} 个"
+            if (val.monthly_pe and val.monthly_pb and len(val.monthly_pe) == len(val.monthly_pb)
+                    and max(val.monthly_pe) == max(val.monthly_pb)):
+                sample += f"；PE/PB月末各 {len(val.monthly_pe)} 个样本（截至 {max(val.monthly_pe):%Y-%m}）"
+            else:
+                for label, series in (("PE", val.monthly_pe), ("PB", val.monthly_pb)):
+                    if series:
+                        sample += f"；{label}月末 {len(series)} 个样本（截至 {max(series):%Y-%m}）"
             if val.pe_snapshot is not None and is_finite_number(val.pe_snapshot) and val.pe_sample_count == 0:
                 sample += f"；PE 快照 {float(val.pe_snapshot):.2f}"
-            if val.percentile_sample_start and val.percentile_sample_end:
+            if val.percentile_sample_start and val.percentile_sample_end and not (val.monthly_pe or val.monthly_pb):
                 sample += f"；分位区间 {val.percentile_sample_start} 至 {val.percentile_sample_end}"
             snapshot_date = val.pe_snapshot_period or val.pe_snapshot_as_of
             cutoff_parts = []
             if val.pe_as_of:
                 cutoff_parts.append(f"{val.pe_as_of}（PE）")
             if snapshot_date:
-                label = "PE 快照" if val.external_evidence else (
-                    "日频快照" if val.pe_snapshot_basis == "申万指数日报" else "月末快照"
-                )
+                label = "月末快照" if val.pe_snapshot_period else "PE 快照"
                 cutoff_parts.append(f"{snapshot_date}（{label}）")
             if val.pb_as_of:
                 cutoff_parts.append(f"{val.pb_as_of}（PB）")
             cutoff = "；".join(dict.fromkeys(cutoff_parts)) or str(val.date)
+            observation_dates = {day for day in (val.pe_as_of, val.pe_snapshot_as_of, val.pb_as_of) if day}
+            if len(observation_dates) == 1 and not val.pe_snapshot_period:
+                cutoff = str(next(iter(observation_dates)))
             source = _valuation_source_names(
                 val.pe_source_url, val.pe_snapshot_source_url, val.pb_source_url, fallback=source)
+            if val.monthly_valuation_source:
+                source += "；" + val.monthly_valuation_source
         elif key == "capital" and ctx.capital_flow:
             cutoff = str(ctx.capital_flow.date)
         elif key == "macro" and ctx.macro:
@@ -213,7 +320,7 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
     elif val.monthly_pe and not include_monthly:
         latest = max(val.monthly_pe)
         rows.append({"label": "PE（月末）", "value": f"{val.monthly_pe[latest]:.2f}",
-                     "note": f"{latest:%Y-%m}；{val.pe_snapshot_basis or '月末市盈率'}"})
+                     "note": f"{latest:%Y-%m}；{val.monthly_pe_source or val.monthly_valuation_source or '月末市盈率'}"})
     elif not val.monthly_pe and val.pe_snapshot is not None and is_finite_number(val.pe_snapshot):
         sampled = val.pe_snapshot_period or val.pe_snapshot_as_of or val.date
         rows.append({"label": "PE（快照）", "value": f"{val.pe_snapshot:.2f}",
@@ -240,8 +347,9 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
             first, latest = days[0], days[-1]
             count = len(days)
             basis = ("滚动PE" if label == "PE" else "市净率") if val.symbol == "000300" else "月末加权平均PE"
+            source = val.monthly_pe_source if label == "PE" and val.monthly_pe_source else val.monthly_valuation_source
             rows.append({"label": f"{label}月频历史", "value": f"{monthly[latest]:.2f}",
-                         "note": f"{basis}最新值，{first:%Y-%m}至{latest:%Y-%m}，{count}个月末样本，{val.monthly_valuation_source}"})
+                         "note": f"{basis}最新值，{first:%Y-%m}至{latest:%Y-%m}，{count}个月末样本，{source}"})
             if val.symbol == "000300" and count >= 60:
                 window = days[-60:]
                 offsets = [day.year * 12 + day.month for day in window]

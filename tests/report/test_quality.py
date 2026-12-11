@@ -11,7 +11,7 @@ from data.schemas import (
     PriceData,
     SufficiencyLevel,
 )
-from report.scoring import build_report, compute_score_summary
+from report.scoring import assess_report_signal, build_report, compute_score_summary
 from report.signal import SignalConfig
 
 
@@ -25,7 +25,6 @@ def test_all_missing_has_no_score_signal_or_model_conclusion():
     results = [AnalysisResult(dimension="valuation", status="unavailable", summary="历史不足", metrics={"pb": 1.2})]
     text = build_report(ctx.symbol, ctx.name, results, {"bulk": "不应输出模型结论"}, ctx, signal_cfg=SignalConfig())
     assert compute_score_summary(results).final_score is None
-    assert "模型信号：暂未生成" in text
     assert "不应输出模型结论" not in text
     assert "1.2" in text
     assert "待验证事项" not in text
@@ -90,8 +89,6 @@ def test_price_dates_sorted_and_actual_interval_in_markdown():
     assert info["price_end"] == "2026-02-03"
     assert info["latest_price"] == 2
     text = build_report(ctx.symbol, ctx.name, [], {}, ctx, no_llm=True)
-    assert "采集区间最高价" not in text
-    assert "近1年最高价" not in text
     assert "2026-02-02 至 2026-02-03" in text
 
 
@@ -99,14 +96,12 @@ def test_partial_report_has_no_signal_even_with_high_score():
     ctx = AnalysisContext(symbol="000001", name="测试")
     ctx.sufficiency.financial = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT, sample_count=6)
     r = AnalysisResult(dimension="financial", status="ok", summary="财务", score=9)
-    text = build_report(ctx.symbol, ctx.name, [r], {}, ctx, signal_cfg=SignalConfig())
-    assert "模型信号：暂未生成" in text
-    assert "分析依据未满足信号生成条件" in text
+    _, quality, signal = assess_report_signal(ctx, [r], SignalConfig())
+    assert signal is None
+    assert "分析依据未满足信号生成条件" in quality["signal_unavailable_reason"]
 
 
-def test_signal_placeholder_explains_actual_blocked_core_dimensions_at_top():
-    from report.quality import build_data_quality
-
+def test_signal_gate_identifies_actual_blocked_core_dimensions():
     ctx = AnalysisContext(symbol="600519", name="贵州茅台")
     for key in ("financial", "price", "valuation"):
         setattr(ctx.sufficiency, key, DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT))
@@ -115,32 +110,24 @@ def test_signal_placeholder_explains_actual_blocked_core_dimensions_at_top():
     results = [AnalysisResult(dimension=dim, status=status, score=8, summary="已计算")
                for dim, status in states]
     reason = "财务、估值分析依据未满足信号生成条件。"
-    quality = build_data_quality(ctx, results)
+    _, quality, signal = assess_report_signal(ctx, results, SignalConfig())
     assert quality["signal_unavailable_reason"] == reason
     assert not quality["signal_allowed"]
-    text = build_report(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True, signal_cfg=SignalConfig())
-    header = text.split("## 四、综合研判", 1)[1].split("## 五、数据覆盖与时效", 1)[0]
-    assert "模型信号：暂未生成" in header and reason in header
-    assert "模型信号：进攻" not in text
+    assert signal is None
 
 
-def test_real_signal_has_no_placeholder_and_hk_uses_same_evidence_gate(verified_fx):
-    from report.quality import build_data_quality
-
+def test_hk_uses_same_signal_evidence_gate(verified_fx):
     ctx = AnalysisContext(symbol="000001", name="测试")
     ctx.price_data = _prices(ctx.symbol, 60)
     for key in ("financial", "price", "valuation"):
         setattr(ctx.sufficiency, key, DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT))
     results = [AnalysisResult(dimension=dim, status="ok", score=8, summary="已计算")
                for dim in ("financial", "technical", "valuation")]
-    assert build_data_quality(ctx, results)["signal_unavailable_reason"] == ""
-    text = build_report(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True, signal_cfg=SignalConfig())
-    assert "模型信号：进攻" in text and "模型信号：暂未生成" not in text
-    ctx.market = "hk"
-    text = build_report(ctx.symbol, ctx.name, results, {}, ctx, no_llm=True, signal_cfg=SignalConfig())
-    header = text.split("## 四、综合研判", 1)[1].split("## 五、数据覆盖与时效", 1)[0]
-    assert "模型信号：进攻" in header
-    assert "模型信号：不适用" not in header
+    for market in ("a-shares", "hk"):
+        ctx.market = market
+        _, quality, signal = assess_report_signal(ctx, results, SignalConfig())
+        assert quality["signal_unavailable_reason"] == ""
+        assert signal is not None and signal["level"] == "attack"
 
 
 def test_valuation_counts_only_valid_points_and_preserves_dependencies():

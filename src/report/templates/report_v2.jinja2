@@ -12,55 +12,29 @@
 
 ## 一、标的基础概况
 
-| 项目 | 内容 |
-|------|------|
-| 股票名称 | {{ name }} |
-| 股票代码 | {{ symbol }} |
-| 所属行业 | {{ industry }} |
-| 当前价格 | {% if current_price %}{{ current_price.value | metric_value("latest_close") }}（{{ current_price.note }}）{% else %}{{ latest_close | metric_value("latest_close") }}{% if latest_close is not none and price_end %}（截至 {{ price_end }}）{% endif %}{% endif %} |
-{% if data_quality.report_scope != "facts_only" %}
-| 采集区间最高价 | {{ year_high }} |
-| 采集区间最低价 | {{ year_low }} |
-| 采集区间价格位置 | {{ price_position }} |
-| 行情区间 | {{ price_start or "未记录" }} 至 {{ price_end or "未记录" }}（{{ price_bars if price_bars is not none else "未记录" }} 个交易日） |
+{{ overview.rows | overview_table }}
+
+{% if overview.note %}
+{{ overview.note | table_note }}
 {% endif %}
-| 展示币种 | {{ "美元" if market == "美股" else "人民币" }} |
 
 ---
 
-## 二、五大维度量化数据
+## 二、五维度数据
 
 {% for dim in ["financial", "technical", "valuation", "industry", "sentiment"] if not (data_quality.report_scope == "facts_only" and dim == "technical") %}
 
-### {{ "5. 相关新闻" if not extra_analysis_enabled and dim == "sentiment" else "5. 相关新闻检索" if market == "港股" and dim == "sentiment" and not five_dimension else {"financial": "1. 财务量化数据", "technical": "2. 技术面量化数据", "valuation": "3. 估值量化数据", "industry": "4. 行业对比量化数据", "sentiment": "5. 舆情量化数据"}[dim] }}
+### {{ loop.index }}. {{ "相关新闻" if not extra_analysis_enabled and dim == "sentiment" else "相关新闻检索" if market == "港股" and dim == "sentiment" and not five_dimension else {"financial": "财务数据", "technical": "技术面数据", "valuation": "估值数据", "industry": "行业对比数据", "sentiment": "舆情数据"}[dim] }}
 
 {% set r = results_map.get(dim) %}
-{% if not extra_analysis_enabled and dim == "sentiment" and r %}
-{{ r.metrics | news_facts_markdown }}
-{% elif extra_analysis_enabled and five_dimension and dim == "sentiment" and profile.sentiment_policy == "not_collected" %}
-{% if r %}
-{{ r.metrics | news_facts_markdown }}
-{% endif %}
-{% elif extra_analysis_enabled and five_dimension and dim == "sentiment" and r %}
-{{ r.metrics | sentiment_risk_markdown }}
-{% elif market == "港股" and dim == "sentiment" %}
-{% if r %}
-{{ r.metrics | hk_news_markdown }}
-{% if not r.metrics.get("news_items") %}
-> {{ r.summary }}
-{% endif %}
-{% else %}
-> 新闻暂时获取失败。
-{% endif %}
+{% if dim == "sentiment" %}
+{{ (r.metrics if r else {}) | news_facts_markdown(r.summary if r else "") }}
 {% elif dim == "industry" and r and r.metrics.get("comparison") %}
 {% if five_dimension and extra_analysis_enabled %}
 **行业得分：** {{ (r.score | metric_value("score")) ~ "/10" if r.score is not none else "暂无" }}
 
 {% endif %}
-{% if profile.industry_note and r.industry_note %}
-> {{ profile.industry_note }}
-{% endif %}
-{{ r.metrics["comparison"] | peer_comparison_markdown(scoring_method) }}
+{{ peer_markdown }}
 {% elif r and r.metrics %}
 {% if dim == "industry" and not five_dimension %}
 > 行业对比不计分。
@@ -68,9 +42,6 @@
 {% if r.status != "ok" %}
 > {{ valuation_display.summary if dim == "valuation" and valuation_display else r.summary }}（保留可用指标快照）
 {{ "\n" }}
-{% endif %}
-{% if dim == "industry" and r.industry_note %}
-> {{ r.industry_note }}
 {% endif %}
 {% if dim == "valuation" and valuation_display %}
 {{ table_views[dim].metrics | md_table }}
@@ -81,14 +52,6 @@
 
 {{ note | table_note }}
 {% endfor %}
-{% if r.metrics.get("operating_trends") %}
-
-**经营趋势：**
-
-{% for trend in r.metrics["operating_trends"] %}
-- {{ trend }}
-{% endfor %}
-{% endif %}
 {% if r.metrics.get("headlines") %}
 {% for headline in r.metrics["headlines"][:stock_news_display_limit] %}
 - {{ headline }}
@@ -98,7 +61,7 @@
 > 该维度数据不足，已跳过（暂无可用指标）
 {% endif %}
 
-{% if r and r.risk_flags %}
+{% if dim != "sentiment" and r and r.risk_flags %}
 > 风险提示：{{ r.risk_flags | risk_labels | join("；") | plain_text }}
 {% endif %}
 
@@ -113,38 +76,30 @@
 > 不适用：港股不套用 A 股综合评分或交易信号；行业对比使用恒生 HSICS 口径。
 {% elif data_quality.report_scope == "facts_only" %}
 {% else %}
-{% if five_dimension %}
-{{ score_rows | md_table({"维度": "label", "综合参与分": "score", "配置权重": "weight", "充足状态": "sufficiency"}) }}
+**{{ data_quality.score_label or "最终综合得分" }}：{{ (final_score | metric_value("final_score")) ~ "/10" if final_score is not none else "暂无" }}**
 
-{% else %}
-{{ score_rows | md_table({"维度": "label", "得分": "score", "权重": "weight", "充足状态": "sufficiency"}) }}
+{{ score_view.rows | score_table(score_view.note) }}
+
+{% if score_view.note %}
+{{ score_view.note | table_note }}
+
 {% endif %}
-
-{% if not five_dimension %}
-**综合得分（扣风险前）：** {{ (base_score | metric_value("base_score")) ~ "/10" if base_score is not none else "暂无" }}
 {% if risk_deduction > 0 %}
 **风险扣分：** -{{ risk_deduction | metric_value("risk_deduction") }}
 {% endif %}
-{% endif %}
-**{{ data_quality.score_label or "最终综合得分" }}：** {{ (final_score | metric_value("final_score")) ~ "/10" if final_score is not none else "暂无" }}
-
-{% for dim in score_rows %}
-{% if dim.detail %}
-**{{ dim.label }}**：{{ dim.detail | compact_score_detail }}
-{% endif %}
-{% endfor %}
 {% endif %}
 
 ---
 
 ## 四、综合研判
 
+{% filter commentary_section %}
 {% if commentary.get("structured_version") == "2" %}
-{{ commentary["bulk"] | commentary_section }}
+{{ commentary["bulk"] }}
 {% elif data_quality and not data_quality.has_analysis_data %}
 > 主要分析数据不可用，暂不生成 AI 结论。
 {% elif commentary.get("bulk") %}
-{{ commentary["bulk"] | commentary_section }}
+{{ commentary["bulk"] }}
 {% else %}
 > {{ "纯量化模式，未启用 AI 解读。" if no_llm else "AI 解读不可用。" }}以下为量化摘要。
 
@@ -154,18 +109,19 @@
 ### 模型信号
 
 {% if signal %}
-**模型信号：{{ signal.label }}**
+**当前信号：{{ signal.label }}**
 
-生成依据：{{ signal.basis or "信号生成依据未记录。" }}
+> 生成依据：{{ signal.basis or "信号生成依据未记录。" }}
 {% elif market == "港股" and not five_dimension %}
-**模型信号：不适用**
+**当前信号：不适用**
 
-生成依据：本期港股不提供交易信号。
+> 生成依据：本期港股不提供交易信号。
 {% else %}
-**模型信号：暂未生成**
+**当前信号：暂未生成**
 
-生成依据：{{ (data_quality.get("signal_unavailable_reason") if data_quality else "") or "当前报告未生成模型信号，请核对数据覆盖与评分条件。" }}
+> 生成依据：{{ (data_quality.get("signal_unavailable_reason") if data_quality else "") or "当前报告未生成模型信号，请核对数据覆盖与评分条件。" }}
 {% endif %}
+{% endfilter %}
 
 ---
 
@@ -175,14 +131,12 @@
 {% if data_quality %}
 {{ data_quality.summary_rows | quality_table }}
 
-{{ "计分维度覆盖" if extra_analysis_enabled else "数据覆盖" }}：{{ data_quality.coverage }}%。{{ data_quality.coverage_basis or "不表示字段完整度。" }}
+**{{ "计分维度覆盖" if extra_analysis_enabled else "数据覆盖" }}：{{ data_quality.coverage }}%¹**
+
+¹ {{ data_quality.coverage_basis or "不表示字段完整度。" }}
 
 {% if data_quality.limitations %}
-**本次数据限制：**
-
-{% for item in data_quality.limitations %}
-- {{ item.dimension | plain_text }} · {{ item.label | plain_text }}：{{ item.value | plain_text }}
-{% endfor %}
+{{ data_quality.limitations | quality_limitations }}
 {% endif %}
 {% else %}
 > 数据来源、样本范围与截止日未记录。

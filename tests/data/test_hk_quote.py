@@ -22,7 +22,7 @@ def test_tencent_snapshot_parses_fields(mocker):
     fields[0], fields[1], fields[2] = "100", "腾讯控股", "00700"
     fields[3], fields[4], fields[30], fields[32] = "386.600", "398.800", "2026/11/13 16:08:22", "-3.06"
     body = 'v_hk00700="' + "~".join(fields) + '";'
-    mocker.patch("data.hk_alternatives.requests.get", return_value=_Response(body))
+    mocker.patch("data.hk_alternatives.collection_get", return_value=_Response(body))
     snapshot = tencent_snapshot("00700")
     assert snapshot["name"] == "腾讯控股"
     assert snapshot["price"] == pytest.approx(386.6)

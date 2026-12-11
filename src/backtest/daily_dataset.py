@@ -65,7 +65,7 @@ def load_samples(database: Path, *, end: str) -> pd.DataFrame:
     """回放包含不入训练的行；本入口不读收益标签，避免误用未来筛选。"""
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         return pd.read_sql_query("""
-            SELECT s.code,s.day,s.can_open_position,s.split,s.pb_mrq,
+            SELECT s.code,s.day,s.can_open_position,s.pb_mrq,
                    v.financial,v.technical,v.valuation,v.final,v.signal,v.fingerprint,
                    t.has_unknown_update,t.latest_update
             FROM daily_samples s LEFT JOIN verified_daily_scores v USING(code,day)
@@ -75,18 +75,62 @@ def load_samples(database: Path, *, end: str) -> pd.DataFrame:
         """, db, params=[end])
 
 
-def load_training(database: Path, *, boundary: str) -> tuple[pd.DataFrame, int]:
-    """所有标签严格早于验证起点，等于起点的记录也剔除。"""
+RESEARCH_HORIZONS = (20, 40, 60)
+
+
+def load_model_samples(
+    database: Path, *, start: str | None = None, stop: str | None = None,
+    horizons: tuple[int, ...] = RESEARCH_HORIZONS, labels_before: str | None = None,
+) -> pd.DataFrame:
+    """按观察日期和所需收益期限读取样本，直接应用数据质量要求。"""
+    if not horizons or any(type(horizon) is not int or horizon <= 0 for horizon in horizons):
+        raise ValueError("收益期限须为正整数")
+    for day in (start, stop, labels_before):
+        if day is not None and date.fromisoformat(day).isoformat() != day:
+            raise ValueError(f"日期须为 YYYY-MM-DD：{day}")
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        data = pd.read_sql_query("""
-            SELECT m.*,p.point_in_time_status
+        columns = {row[1] for row in db.execute("PRAGMA table_info(daily_model_eligibility)")}
+        conditions = ["m.can_open_position", "m.signal_close IS NOT NULL", "m.next_open IS NOT NULL",
+                      "NOT m.missing_scores", "m.final IS NOT NULL", "m.signal IS NOT NULL",
+                      "m.dividend_yield IS NOT NULL"]
+        params: list[str] = []
+        for horizon in horizons:
+            label = next((f"{basis}_{horizon}" for basis in ("return", "excess")
+                          if f"{basis}_{horizon}" in columns), None)
+            if label is None or f"end_{horizon}" not in columns:
+                raise ValueError(f"数据库缺少 {horizon} 日收益期限")
+            conditions.extend((f"m.{label} IS NOT NULL", f"m.end_{horizon} > m.day"))
+            if labels_before is not None:
+                conditions.append(f"m.end_{horizon} < ?")
+                params.append(labels_before)
+        if start is not None:
+            conditions.append("m.day >= ?")
+            params.append(start)
+        if stop is not None:
+            conditions.append("m.day < ?")
+            params.append(stop)
+        # 旧快照的状态可能已按原分界日筛选，直接按财报时间戳判断历史版本。
+        data = pd.read_sql_query(f"""
+            SELECT m.*, CASE WHEN t.snapshot_id IS NULL OR t.has_unknown_update
+                               OR t.latest_update IS NULL OR t.latest_update >= m.day
+                             THEN 'financial_version_unavailable'
+                             ELSE 'eligible' END AS point_in_time_status
             FROM daily_model_eligibility m
-            LEFT JOIN daily_point_in_time_eligibility p USING(code,day,split)
-            WHERE m.model_status='eligible' AND m.split='development' AND m.day<?
+            LEFT JOIN interface_financial_days f USING(code,day)
+            LEFT JOIN financial_snapshot_timing t ON t.snapshot_id=f.snapshot_id
+            WHERE {" AND ".join(conditions)}
             ORDER BY m.day,m.code
-        """, db, params=[boundary])
-    valid = cast(pd.DataFrame, data[["end_20", "end_40", "end_60"]]).notna().all(axis=1)
-    for horizon in (20, 40, 60):
+        """, db, params=params)
+    return data.drop(columns=["split"], errors="ignore")
+
+
+def load_training(
+    database: Path, *, boundary: str, horizons: tuple[int, ...] = RESEARCH_HORIZONS,
+) -> tuple[pd.DataFrame, int]:
+    """训练样本的所有指定标签须在留出起点之前结束。"""
+    data = load_model_samples(database, stop=boundary, horizons=horizons)
+    valid = cast(pd.DataFrame, data[[f"end_{horizon}" for horizon in horizons]]).notna().all(axis=1)
+    for horizon in horizons:
         valid &= data[f"end_{horizon}"] < boundary
     return data.loc[valid].reset_index(drop=True), int((~valid).sum())
 

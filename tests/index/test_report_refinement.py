@@ -23,22 +23,7 @@ def test_news_text_and_url_are_safe_and_timestamp_not_invented():
     text = render_index_report_markdown(IndexReportBuilder().build(ctx, [result]))
     assert "<script>" not in text
     assert "javascript:" not in text
-    assert "（来源）" in text
-    assert "发布时间未记录" not in text
     assert "\n## 假章节" not in text
-
-
-def test_pb_percentile_survives_missing_pe_in_display_and_markdown():
-    from datetime import date
-
-    from data.schemas import IndexValuationData
-    ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad"))
-    ctx.valuation_data = IndexValuationData(symbol="000300", date=date(2026, 10, 28), pb=1.3, pb_percentile=25, pb_sample_count=300, valuation_valid=False)
-    report = IndexReportBuilder().build(ctx, [])
-    rows = report.section_valuation["display"]["rows"]
-    assert any(row["label"] == "PB历史分位" and row["value"] == "25.0%" for row in rows)
-    assert "PB历史分位" in render_index_report_markdown(report)
-    assert not any(row["label"] == "PE历史分位" for row in rows)
 
 
 import pytest
@@ -72,23 +57,6 @@ def test_daily_pe_summary_does_not_call_it_a_monthly_factsheet():
     result = IndexValuationAnalyzer().analyze(ctx)
     assert "日频PE 12.76" in result.summary
     assert "单张PE" not in result.summary
-    assert "日频PE 12.76" in render_index_report_markdown(IndexReportBuilder().build(ctx, [result]))
-
-
-def test_report_prefers_ttm_pe_over_snapshot():
-    from datetime import date
-
-    from data.schemas import IndexValuationData
-
-    ctx = IndexAnalysisContext(
-        target=AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad"),
-        valuation_data=IndexValuationData(
-            symbol="000300", date=date(2026, 11, 26), pe_ttm=12.94, pe_as_of=date(2026, 11, 26),
-            pe_snapshot=13.61, pe_snapshot_as_of=date(2026, 11, 26),
-            pe_snapshot_basis="官方当前PE（来源字段pe，口径未声明）"),
-    )
-    labels = [row["label"] for row in IndexReportBuilder().build(ctx, []).overview["display_rows"]]
-    assert [label for label in labels if label.startswith("PE")] == ["PE（TTM）"]
 
 
 def test_global_evidence_uses_benchmark_column_and_preserves_observation_dates():

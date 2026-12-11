@@ -49,9 +49,9 @@ async def test_stream_persists_report_and_recoverable_messages(connected_app):
         response = await client.post("/api/v1/chat/stream", json={"message": "请分析一下黄金"})
         events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
         assert events[0]["type"] == "start"
-        plan = next(event for event in events if event["type"] == "plan")
-        assert plan["mode"] == "gold"
-        sid = plan["session_id"]
+        session = next(event for event in events if event["type"] == "session")
+        assert any(event.get("stage") == "gold" for event in events)
+        sid = session["session_id"]
         assert any(event["type"] == "text" and "看多" in event["content"] for event in events)
         assert next(event for event in events if event["type"] == "artifact")["artifact"]["kind"] == "gold_report"
         assert events[-1]["type"] == "done"
