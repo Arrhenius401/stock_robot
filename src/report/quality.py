@@ -278,6 +278,8 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 fields.append({"label": "财务证据限制", "value": "会计准则未记录；双方为空仅允许现金流比较，不表示已核实准则。"})
             if latest.financial_source and not getattr(record, "source", ""):
                 fields[1]["value"] = latest.financial_source
+            if result and (filing_source := result.metrics.get("capital_expenditure_source")):
+                fields[1]["value"] = "＋".join(dict.fromkeys((fields[1]["value"], filing_source)))
             for name, label in (("capital_expenditure", "资本开支"), ("free_cash_flow", "自由现金流")):
                 from data.financial_ttm import financial_ttm
 
@@ -365,6 +367,13 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
         if reference is not None and reference.data_type == source_key:
             fields.extend(_reference_fields(reference))
         display_status = _STATUS[level]
+        if key == "financial" and ctx.market == "hk" and level > 0 and result is not None:
+            missing = [label for metric, label in (
+                ("capital_expenditure", "资本开支"), ("free_cash_flow", "自由现金流"), ("dividend_yield", "股息率"),
+            ) if metric in result.metrics and result.metrics[metric] is None]
+            if missing:
+                display_status = "partial"
+                fields.append({"label": "分析限制", "value": f"基础财务数据可用，缺少{'、'.join(missing)}。"})
         state = dimension_state(profile, result, ctx, dimension=key)
         if us and not state.applicable:
             display_status = state.status

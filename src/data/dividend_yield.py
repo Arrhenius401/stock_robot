@@ -275,7 +275,7 @@ def hk_dividend_yield(code: str) -> DividendYield:
                     and closes.setdefault(day, close) != close):
                 raise ValueError("腾讯同日港股收盘价冲突")
         if not closes:
-            raise ValueError("港股缺少近期不复权收盘")
+            return DividendYield(None, None, primary.source, "", "缺少近期有效的不复权收盘价，暂无法计算股息率")
         as_of = max(closes)
         amount = _hk_sina_dividend_amount(code, as_of)
     except Exception as error:  # noqa: BLE001 — 第三方分红页面及行情接口独立降级

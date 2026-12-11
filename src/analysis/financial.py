@@ -80,6 +80,8 @@ class FinancialAnalyzer(AnalysisModule):
                 f"（{dividend.dividend_yield_as_of or '日期未记录'}）；"
                 f"{dividend.dividend_yield_basis or '口径未记录'}"
             )
+        elif context.market == "hk" and dividend is not None and dividend.dividend_yield_missing_reason:
+            metrics["dividend_yield_missing_reason"] = dividend.dividend_yield_missing_reason
         metrics["amount_currency_reason"] = latest.amount_currency_reason
         if context.market == "us" and latest.gross_margin_basis == "银行/保险不适用":
             metrics["used_in_score"] = False
@@ -143,6 +145,11 @@ class FinancialAnalyzer(AnalysisModule):
             metrics["reported_annual_roe_source"] = latest.reported_annual_roe_source
 
         metrics["cash_flow_source"] = latest.financial_source or latest.reporting_basis or "来源未记录"
+        if context.market == "hk" and metrics.get("capital_expenditure") is not None:
+            from data.hk_cashflow_filings import SOURCE_LABEL
+
+            if any(row.field_sources.get("capital_expenditure") == SOURCE_LABEL for row in sorted_data):
+                metrics["capital_expenditure_source"] = SOURCE_LABEL
         metrics["cash_flow_period"] = f"TTM，截至 {latest.fiscal_quarter.isoformat()}；自由现金流 = 经营活动现金流 − 资本开支；缺失不填零"
 
         if context.market == "hk" and latest.capital_expenditure is None and latest.free_cash_flow is None:

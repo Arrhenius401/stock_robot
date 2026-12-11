@@ -87,6 +87,7 @@ DIRECT_HTTP_BOUNDARIES: dict[tuple[str, str, str], str] = {
     ("src/radar/stocks/risk_warning.py", "_download_page", "requests.get"): "风险警示隔离进程内流式读取",
     ("src/radar/stocks/structured_collect.py", "_http", "requests.get"): "结构化财务资料隔离进程内流式读取",
     ("src/radar/stocks/source_archive.py", "collect_documents", "requests.get"): "公告归档保留流式落盘和逐跳校验",
+    ("src/data/hk_financial_filings.py", "download_pdf", "requests.get"): "港交所财报流式读取，限制下载大小并校验原件地址",
     ("src/index/source_probe.py", "_read_response_bytes", "requests.get"): "独立来源探测命令的子进程",
     ("src/push/backends/wecom.py", "WeComBackend._get_token", "requests.get"): "推送凭据请求",
     ("src/push/backends/wecom.py", "WeComBackend._post", "requests.post"): "推送报告",

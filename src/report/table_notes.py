@@ -15,7 +15,8 @@ NOTE_SEPARATOR = "ˋ"
 _FINANCIAL_DETAILS = {
     "revenue_period", "net_profit_period",
     "roe_basis", "amount_basis", "amount_currency_reason", "gross_margin_basis", "net_margin_basis",
-    "dividend_yield_basis", "cash_flow_source", "cash_flow_period", "cash_flow_limitation",
+    "dividend_yield_basis", "dividend_yield_missing_reason", "cash_flow_source", "cash_flow_period", "cash_flow_limitation",
+    "capital_expenditure_source",
     "yoy_basis", "trend_note", "annual_roe", "scoring_basis", "roe_trend", "operating_trends",
     "revenue_basis", "reported_revenue_basis", "reported_revenue_source",
     "reported_revenue_period", "cash_flow_latest_period",
@@ -228,6 +229,8 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
                            else "股息率为来源提供的最近12个月数值" if "TTM" in basis and not any(word in basis for word in ("未声明", "未说明", "不明"))
                            else "股息率沿用来源值，未说明是否覆盖最近12个月")
             notes.append(explanation + (f"；股息率来源：{basis.split('；')[0]}" if basis else "") + "。")
+        elif metrics.get("dividend_yield_missing_reason"):
+            notes.append(f"股息率：{metrics['dividend_yield_missing_reason']}。")
         if "roe" in metrics:
             notes.append("ROE按最近12个月归母净利润÷期末归母股东权益计算，可能与公司披露值不同。"
                          if "TTM" in str(metrics.get("roe_basis", ""))
@@ -250,6 +253,8 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
                 notes.append("现金流为推算值，非直接披露。")
             elif "证据不足" in str(metrics.get("cash_flow_source", "")):
                 notes.append("现金流期间或币种证据不足。")
+            if metrics.get("capital_expenditure_source"):
+                notes.append(f"资本开支及自由现金流采用{metrics['capital_expenditure_source']}补取的金额。")
             limitation = str(metrics.get("cash_flow_limitation") or "")
             if limitation:
                 notes.append(limitation)

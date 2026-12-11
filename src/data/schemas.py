@@ -268,6 +268,7 @@ class ValuationData(BaseModel):
     dividend_yield_as_of: "date | None" = None
     dividend_yield_source: str = ""
     dividend_yield_basis: str = ""
+    dividend_yield_missing_reason: str = ""
     total_shares: float | None = None
     total_shares_as_of: "date | None" = None
     total_shares_source: str = ""

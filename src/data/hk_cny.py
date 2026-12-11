@@ -4,6 +4,7 @@ from typing import Any
 
 from data import fx_rates
 from data.collection_state import make_record
+from data.financial_ttm import hk_filing_position
 from data.schemas import AnalysisContext, FinancialData
 
 # 已核验的金额币种覆盖：中资港股官方报表为 CNY；00005 的 Eastmoney 金额量级为 HKD，
@@ -20,6 +21,25 @@ def _day(value: Any) -> date | None:
         return date.fromisoformat(str(value)[:10])
     except (ValueError, TypeError):
         return None
+
+
+def _filing_cash_cny(row: FinancialData, clone: FinancialData, evidence: dict[str, Any],
+                     rejected: dict[str, str]) -> None:
+    for name in ("capital_expenditure", "free_cash_flow"):
+        position = hk_filing_position(row, name)
+        if not position:
+            continue
+        currency = position.get("currency", "")
+        start = _day(position.get("start"))
+        value = getattr(row, name)
+        fx = (fx_rates.average_rate(currency, start, row.fiscal_quarter)
+              if currency and start is not None and position.get("unit") == "currency"
+              else fx_rates.FxRate(currency, "CNY", reason="原报现金流期间或币种缺失"))
+        evidence.setdefault("filing_cash_flow", {})[name] = fx.payload()
+        setattr(clone, name, value * fx.rate if value is not None and fx.rate is not None else None)
+        clone.field_positions[name]["currency"] = "CNY" if fx.rate is not None else ""
+        if value is not None and fx.rate is None:
+            rejected[name] = fx.reason
 
 
 def financial_cny(row: FinancialData) -> tuple[FinancialData, dict[str, Any]]:
@@ -46,11 +66,14 @@ def financial_cny(row: FinancialData) -> tuple[FinancialData, dict[str, Any]]:
         clone.amount_currency_verified = False
         clone.display_currency = ""
         rejected = fx_rates.FxRate("", "CNY", reason=reason).payload()
-        return clone, {"source": row.model_dump(mode="json"), "amount_currency_override": override,
-                       "currency_note": "；".join(filter(None, [currency_note, reason])),
-                       "flow": rejected, "cash_flow": rejected, "balance": rejected,
-                       "rejected_fields": {name: reason for name in (*_FLOW_FIELDS, *_CASH_FIELDS, *_BALANCE_FIELDS)
-                                           if getattr(row, name) is not None}}
+        rejected_fields = {name: reason for name in (*_FLOW_FIELDS, *_CASH_FIELDS, *_BALANCE_FIELDS)
+                           if getattr(row, name) is not None and not hk_filing_position(row, name)}
+        evidence = {"source": row.model_dump(mode="json"), "amount_currency_override": override,
+                    "currency_note": "；".join(filter(None, [currency_note, reason])),
+                    "flow": rejected, "cash_flow": rejected, "balance": rejected,
+                    "rejected_fields": rejected_fields}
+        _filing_cash_cny(row, clone, evidence, rejected_fields)
+        return clone, evidence
     end = row.fiscal_quarter
     start = row.period_start
     flow = (fx_rates.average_rate(source, start, end) if start is not None else
@@ -74,6 +97,8 @@ def financial_cny(row: FinancialData) -> tuple[FinancialData, dict[str, Any]]:
     rejected: dict[str, str] = {}
     for fields, fx in ((_FLOW_FIELDS, flow), (_CASH_FIELDS, cash), (_BALANCE_FIELDS, balance)):
         for name in fields:
+            if hk_filing_position(row, name):
+                continue
             value = getattr(row, name)
             position = row.field_positions.get(name, {})
             # 官方覆盖已证明金额币种；旧 position 里的目录/指标冲突币种不再阻断折算。
@@ -94,6 +119,7 @@ def financial_cny(row: FinancialData) -> tuple[FinancialData, dict[str, Any]]:
             if name in clone.field_positions:
                 clone.field_positions[name]["currency"] = "CNY" if not reason else ""
                 clone.field_positions[name]["unit"] = "currency" if not reason else unit
+    _filing_cash_cny(row, clone, evidence, rejected)
     evidence["rejected_fields"] = rejected
     clone.amount_unit = "currency"
     clone.display_currency = "CNY"
