@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 from openpyxl import load_workbook
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.schemas import IndexValuationData
 from data.source_files import keep_failure, prune_failures
@@ -87,7 +88,7 @@ def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date
 
 
 def _hsi_mirror(symbol: str, today: date) -> IndexValuationData:
-    response = requests.get(HSI_MIRROR, headers={"User-Agent": "Mozilla/5.0"}, timeout=(4, 7))
+    response = collection_get(HSI_MIRROR, headers={"User-Agent": "Mozilla/5.0"}, timeout=(4, 7))
     response.raise_for_status()
     page = BeautifulSoup(response.content, "html.parser")
     if page.title is None or page.title.get_text(strip=True) != "恒生指数市盈率_乐咕乐股网":
@@ -170,7 +171,7 @@ def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool =
             collected_at=datetime.fromtimestamp(entry.created_at).astimezone()))
     try:
         fetched = time.time()
-        response = requests.get(url, timeout=10)
+        response = collection_get(url, timeout=10)
         response.raise_for_status()
         try:
             saved = encode(response.content)

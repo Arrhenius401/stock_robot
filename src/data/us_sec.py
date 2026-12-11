@@ -129,7 +129,7 @@ def load_brk_revenue(*, refresh: bool = False) -> list[SecRevenueFact]:
         return parse(json.loads(saved.value))
     url = f"https://data.sec.gov/api/xbrl/companyconcept/CIK{BRK_CIK}/us-gaap/{BRK_CONCEPT}.json"
     try:
-        response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
+        response = get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
         response.raise_for_status()
         payload = response.json()
         facts = parse(payload)

@@ -17,6 +17,7 @@ from pypdf.errors import PdfReadError
 
 from data.base import CollectionResult
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import make_record
 from data.schemas import IndexValuationData, MacroContext
 from index.enricher import compute_percentile
@@ -46,7 +47,7 @@ Observation = tuple[float, date, str]
 
 
 def _get(url: str, params: dict[str, str] | None = None, *, timeout: tuple[int, int] = (4, 7)) -> requests.Response:
-    response = requests.get(url, params=params, timeout=timeout)
+    response = collection_get(url, params=params, timeout=timeout)
     response.raise_for_status()
     return response
 
@@ -306,7 +307,7 @@ def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
             text = cache.get("nasdaq_dashboard", "us", str(issue))
             cached = text is not None
             if text is None:
-                response = curl_requests.get(url, timeout=5)
+                response = collection_get(url, timeout=5, transport=curl_requests.get)
                 if response.status_code != 200 or not response.content.startswith(b"%PDF"):
                     continue
                 text = PdfReader(BytesIO(response.content)).pages[0].extract_text()
@@ -334,7 +335,7 @@ def _dow_benchmark() -> dict[str, Observation]:
     from curl_cffi import requests as curl_requests
 
     url = "https://www.ssga.com/us/en/intermediary/etfs/spdr-dow-jones-industrial-average-etf-trust-dia"
-    response = curl_requests.get(url, timeout=7)
+    response = collection_get(url, timeout=7, transport=curl_requests.get)
     response.raise_for_status()
     doc = BeautifulSoup(response.content, "html.parser")
     if not any([c.get_text(" ", strip=True) for c in row.select("th, td")] ==

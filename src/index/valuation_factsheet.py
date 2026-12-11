@@ -5,9 +5,9 @@ from datetime import date
 from io import BytesIO
 from itertools import pairwise
 
-import requests
 from pypdf import PdfReader
 
+from data.collection_runtime import get as collection_get
 from index.strategy_data import finite_number
 
 
@@ -78,7 +78,7 @@ def fetch_factsheet(symbol: str, provider: str, end: date, timeout: float | tupl
     entry = IndexMapping().lookup(symbol)
     if entry is None or not entry.source_url:
         raise ValueError("指数目录缺少官方单张地址")
-    response = requests.get(entry.source_url, timeout=timeout)
+    response = collection_get(entry.source_url, timeout=timeout)
     response.raise_for_status()
     reader = PdfReader(BytesIO(response.content))
     text = "\n".join(page.extract_text(extraction_mode="layout") for page in reader.pages)

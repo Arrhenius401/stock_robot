@@ -11,6 +11,7 @@ import akshare as ak
 import requests
 from pandas import isna, read_html
 
+from data.collection_runtime import get as collection_get
 from data.hk_eastmoney import finite_number
 
 logger = logging.getLogger(__name__)
@@ -55,7 +56,7 @@ def a_share_dividend_records(symbol: str) -> list[dict[str, Any]]:
     try:
         frame: Any = ak.stock_fhps_detail_em(symbol=symbol)
     except (KeyError, TypeError, ValueError):
-        response = requests.get(
+        response = collection_get(
             "https://datacenter-web.eastmoney.com/api/data/v1/get",
             params={
                 "reportName": "RPT_SHAREBONUS_DET", "columns": "ALL", "source": "WEB", "client": "WEB",
@@ -81,7 +82,7 @@ def _previous_year(day: date) -> date:
 def _sina_dividends(symbol: str, as_of: date) -> list[dict[str, Any]]:
     if not re.fullmatch(r"\d{6}", symbol):
         raise ValueError("无效 A 股代码")
-    response = requests.get(
+    response = collection_get(
         f"https://vip.stock.finance.sina.com.cn/corp/go.php/vISSUE_ShareBonus/stockid/{symbol}.phtml",
         timeout=(4, 8), headers={"Referer": "https://finance.sina.com.cn/", "User-Agent": "Mozilla/5.0"},
     )
@@ -173,7 +174,7 @@ def a_share_dividend_yield_from_records(
 def _hk_f10_dividend_yield(code: str) -> DividendYield:
     """东财港股 F10 报告期股息率；字段单位已为百分比。"""
     try:
-        response = requests.get(
+        response = collection_get(
             "https://datacenter.eastmoney.com/securities/api/data/v1/get",
             params={
                 "reportName": "RPT_HKF10_FN_MAININDICATOR",
@@ -214,7 +215,7 @@ def _hk_f10_dividend_yield(code: str) -> DividendYield:
 
 def _hk_sina_dividend_amount(code: str, as_of: date) -> float:
     url = f"https://stock.finance.sina.com.cn/hkstock/dividends/{int(code)}.html"
-    response = requests.get(url, timeout=(4, 8))
+    response = collection_get(url, timeout=(4, 8))
     response.raise_for_status()
     html = response.content.decode("gb18030")
     if response.url != url or not re.search(rf"<title>[^<]+\({code}\)_分红派息_", html):
@@ -289,7 +290,7 @@ def _tencent_us_dividend_yield(ticker: str) -> DividendYield:
     # 2026-11-24 实测 AAPL/MSFT/JPM/KO/XOM/PG 的字段 52 与公开股息率一致；
     # 这是未文档化第三方字段，口径未声明，报告必须保留来源与日期。
     try:
-        response = requests.get(f"https://qt.gtimg.cn/q=us{ticker}", timeout=10)
+        response = collection_get(f"https://qt.gtimg.cn/q=us{ticker}", timeout=10)
         response.raise_for_status()
         text = response.content.decode("gbk", errors="replace")
         matched = re.search(rf'v_us{re.escape(ticker)}="([^"]*)"', text, re.IGNORECASE)

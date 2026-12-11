@@ -23,6 +23,7 @@ from filelock import FileLock
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pypdf import PdfReader
 
+from data.collection_runtime import get as collection_get
 from data.collection_state import RefreshRecord, make_refresh_record
 from utils.paths import (
     hk_hsics_industry_path,
@@ -291,7 +292,7 @@ def validate_baseline(members: Mapping[str, HsciPdfMember],
 
 
 def fetch_hsci_counts(session: requests.Session) -> dict[str, int]:
-    response = session.get(HSI_COUNTS_URL, timeout=(8, 25))
+    response = collection_get(HSI_COUNTS_URL, timeout=(8, 25), transport=session.get)
     response.raise_for_status()
     groups = ((response.json() or {}).get("data") or {}).get("numOfConsList") or []
     counts: dict[str, int] = {}
@@ -329,11 +330,11 @@ def fetch_f10_sectors(session: requests.Session,
 
 
 def fetch_hsci_pdf(session: requests.Session) -> tuple[bytes, str]:
-    response = session.get(HSI_DAILY_URL, timeout=(8, 25))
+    response = collection_get(HSI_DAILY_URL, timeout=(8, 25), transport=session.get)
     response.raise_for_status()
     resource, data_date = latest_daily_pdf(response.json())
-    download = session.get(HSI_DOWNLOAD_URL, params={"resource": resource},
-                           timeout=(8, 90))
+    download = collection_get(HSI_DOWNLOAD_URL, params={"resource": resource},
+                              timeout=(8, 90), transport=session.get)
     download.raise_for_status()
     return download.content, data_date
 
@@ -495,7 +496,7 @@ def fetch_f10_profile(session: requests.Session, symbol: str) -> F10Profile:
         "client": "PC",
         "v": "04748497219912483",
     }
-    response = session.get(F10_URL, params=params, timeout=(8, 25))
+    response = collection_get(F10_URL, params=params, timeout=(8, 25), transport=session.get)
     response.raise_for_status()
     data = ((response.json() or {}).get("result") or {}).get("data") or []
     row = data[0] if data else {}

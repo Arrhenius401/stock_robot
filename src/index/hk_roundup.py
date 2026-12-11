@@ -13,6 +13,7 @@ from pypdf import PdfReader
 from pypdf.errors import PdfReadError
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.schemas import IndexValuationData
 from index.hk_official import HISTORY_URL
@@ -39,7 +40,7 @@ def _report_paths(node: Any):
 
 
 def _get(url, **params):
-    response = requests.get(url, params=params, timeout=(3, 7))
+    response = collection_get(url, params=params, timeout=(3, 7))
     response.raise_for_status()
     return response
 

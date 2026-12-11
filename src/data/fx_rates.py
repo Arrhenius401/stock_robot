@@ -9,9 +9,8 @@ from functools import lru_cache
 from itertools import pairwise
 from typing import Any
 
-import requests
-
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from utils.paths import project_state_dir
 
 logger = logging.getLogger(__name__)
@@ -48,7 +47,7 @@ def _source_cache() -> CacheManager:
 
 
 def _request(currency: str, target: str, window: str) -> Any:
-    response = requests.get(f"{BASE_URL}/{window}", params={"from": currency, "to": target}, timeout=15)
+    response = collection_get(f"{BASE_URL}/{window}", params={"from": currency, "to": target}, timeout=15)
     response.raise_for_status()
     return response.json()
 
@@ -58,7 +57,7 @@ def _request_ecb(currency: str, target: str, window: str) -> dict[str, Any]:
     first, separator, last = window.partition("..")
     end = date.fromisoformat(last if separator else first)
     start = date.fromisoformat(first) if separator else end - timedelta(days=MAX_GAP_DAYS)
-    response = requests.get(
+    response = collection_get(
         f"{ECB_URL}/D.{currency}+{target}.EUR.SP00.A",
         params={"startPeriod": start.isoformat(), "endPeriod": end.isoformat(), "format": "csvdata"},
         timeout=(4, 8),

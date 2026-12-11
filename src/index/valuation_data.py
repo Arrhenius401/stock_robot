@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from data.collection_runtime import get as collection_get
 from data.schemas import IndexValuationData
 from index.strategy_data import StrategyDataProvider, finite_number
 
@@ -54,8 +55,7 @@ class StrategyValuationProvider(StrategyDataProvider):
     def _get_json(self, url: str, params: dict | None = None) -> dict:
         if self.request_timeout is None:
             return super()._get_json(url, params)
-        import requests
-        response = requests.get(url, params=params, timeout=self.request_timeout)
+        response = collection_get(url, params=params, timeout=self.request_timeout)
         response.raise_for_status()
         return response.json()
 

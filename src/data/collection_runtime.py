@@ -194,15 +194,22 @@ def timed(name: str):
     return decorate
 
 
-def _invoke(fn, deadline, args, kwargs):
+@contextmanager
+def request_deadline(deadline: float | None):
+    """让当前请求及其子任务共同遵守更早的截止时间。"""
     previous = _deadline.get()
     limit = min(previous, deadline) if previous is not None and deadline is not None else (previous or deadline)
     token = _deadline.set(limit)
     try:
         _remaining(limit)
-        return fn(*args, **kwargs)
+        yield
     finally:
         _deadline.reset(token)
+
+
+def _invoke(fn, deadline, args, kwargs):
+    with request_deadline(deadline):
+        return fn(*args, **kwargs)
 
 
 class CollectionRuntime:
@@ -337,8 +344,20 @@ class CollectionRuntime:
                 future.cancel()
 
     def get(self, url: str, *, source: str | None = None, deadline: float | None = None,
-            session_key: str = "public", **kwargs: Any) -> requests.Response:
-        deadline = deadline if deadline is not None else _deadline.get()
+            session_key: str = "public", transport: Callable[..., Any] | None = None,
+            **kwargs: Any) -> requests.Response:
+        return self._request("get", url, source=source, deadline=deadline, session_key=session_key,
+                             transport=transport, **kwargs)
+
+    def post(self, url: str, *, source: str | None = None, deadline: float | None = None,
+             session_key: str = "public", **kwargs: Any) -> requests.Response:
+        return self._request("post", url, source=source, deadline=deadline, session_key=session_key, **kwargs)
+
+    def _request(self, method: str, url: str, *, source: str | None, deadline: float | None,
+                 session_key: str, transport: Callable[..., Any] | None = None, **kwargs: Any) -> requests.Response:
+        inherited = _deadline.get()
+        if inherited is not None:
+            deadline = inherited if deadline is None else min(inherited, deadline)
         if kwargs.get("stream"):
             raise ValueError("公共采集请求须完整读取响应，不支持流式响应")
         host = urlsplit(url).hostname or "unknown"
@@ -356,6 +375,11 @@ class CollectionRuntime:
                     raise ValueError("采集请求必须显式设置超时")
                 if remaining is not None:
                     kwargs["timeout"] = tuple(min(float(v), remaining) for v in timeout) if isinstance(timeout, tuple) else min(float(timeout), remaining)
+                if transport is not None:
+                    response = transport(url, **kwargs)
+                    response.raise_for_status()
+                    _remaining(deadline)
+                    return response
                 sessions = getattr(self._local, "sessions", None)
                 if sessions is None:
                     sessions = self._local.sessions = {}
@@ -366,7 +390,8 @@ class CollectionRuntime:
                         self._sessions.append(session)
                 session = sessions[session_key]
                 try:
-                    response = session.get(url, **kwargs)
+                    send = session.get if method == "get" else session.post
+                    response = send(url, **kwargs)
                     response.raise_for_status()
                     _remaining(deadline)
                     return response
@@ -414,7 +439,17 @@ class CollectionRuntime:
                         "sources": sources, "version": API_VERSION}
 
 
-def get(url: str, **kwargs: Any) -> requests.Response:
+def get(url: str, *, transport: Callable[..., Any] | None = None, **kwargs: Any) -> requests.Response:
     """适配器在分析作用域内复用连接，独立调用保持原请求边界。"""
     runtime = current_runtime()
-    return runtime.get(url, **kwargs) if runtime is not None else requests.get(url, **kwargs)
+    if runtime is None:
+        return (transport or requests.get)(url, **kwargs)
+    if transport is None:
+        return runtime.get(url, **kwargs)
+    return runtime.get(url, transport=transport, **kwargs)
+
+
+def post(url: str, **kwargs: Any) -> requests.Response:
+    """传递只读查询的请求体，重试仍由调用方决定。"""
+    runtime = current_runtime()
+    return runtime.post(url, **kwargs) if runtime is not None else requests.post(url, **kwargs)

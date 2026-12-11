@@ -3,6 +3,7 @@ import csv
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, date, datetime, timedelta, timezone
 from itertools import pairwise
 from threading import local
@@ -953,13 +954,12 @@ class AkShareAdapter(DataSource):
         if kwargs.get("market") == "us":
             from data.us_stock import us_valuation
             return us_valuation(symbol)
-        import requests as _req
-
         from data.a_valuation_history import (
             BAOSTOCK_SOURCE,
             load_baostock_history,
             load_history,
         )
+        from data.collection_runtime import get as collection_get
         from utils.numbers import is_positive_finite
 
         tx_symbol = f"sh{symbol}" if symbol.startswith("6") else f"sz{symbol}"
@@ -967,7 +967,7 @@ class AkShareAdapter(DataSource):
         pe_as_of = pb_as_of = None
         tencent_failed = False
         try:
-            response = _req.get(f"https://qt.gtimg.cn/q={tx_symbol}", timeout=10)
+            response = collection_get(f"https://qt.gtimg.cn/q={tx_symbol}", timeout=10)
             fields = response.text.split("~")
             if len(fields) < 47:
                 raise ValueError(f"腾讯快照字段数异常: {len(fields)}")
@@ -1579,7 +1579,7 @@ class AkShareAdapter(DataSource):
         curves: dict[str, dict[date, float]] = {}
         history_failed = False
         with ThreadPoolExecutor(max_workers=2) as executor:
-            futures = {metric: executor.submit(baidu_metric, code, metric)
+            futures = {metric: executor.submit(copy_context().run, baidu_metric, code, metric)
                        for metric in ("市盈率(TTM)", "市净率")}
             for metric, future in futures.items():
                 try:

@@ -4,6 +4,7 @@ import json
 import logging
 import math
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
@@ -11,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-import requests
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.index_mapping import IndexMapping
 from data.industry_classifier import IndustryClassifier
 from data.schemas import (
@@ -172,7 +173,7 @@ class StrategyDataProvider:
         self.refresh_notes: list[str] = []
 
     def _get_json(self, url: str, params: dict | None = None) -> dict:
-        response = requests.get(url, params=params, timeout=self.timeout)
+        response = collection_get(url, params=params, timeout=self.timeout)
         response.raise_for_status()
         return response.json()
 
@@ -301,11 +302,11 @@ class StrategyDataProvider:
             return [ConstituentSnapshot.model_validate(v) for v in cached["members"]], date.fromisoformat(cached["as_of"])
         if provider == "cni":
             url = "https://www.cnindex.com.cn/sample-detail/download-history"
-            response = requests.get(url, params={"indexcode": symbol}, timeout=self.timeout)
+            response = collection_get(url, params={"indexcode": symbol}, timeout=self.timeout)
             columns = ["日期", "symbol", "name", "industry", "market_cap", "weight"]
         else:
             url = f"https://oss-ch.csindex.com.cn/static/html/csindex/public/uploads/file/autofile/closeweight/{symbol}closeweight.xls"
-            response = requests.get(url, timeout=self.timeout)
+            response = collection_get(url, timeout=self.timeout)
             columns = ["日期", "index", "index_name", "index_en", "symbol", "name", "name_en", "exchange", "exchange_en", "weight"]
         response.raise_for_status()
         df: Any = pd.read_excel(BytesIO(response.content))
@@ -372,7 +373,7 @@ class StrategyDataProvider:
     def _tencent_quotes(self, symbols: list[str], as_of: date) -> dict[str, dict]:
         """腾讯公开行情：股价元，总市值亿元；二者同一时间戳。"""
         codes = ",".join(f"{'sh' if s.startswith('6') else 'bj' if s.startswith(('4', '8', '9')) else 'sz'}{s}" for s in symbols)
-        response = requests.get(f"https://qt.gtimg.cn/q={codes}", timeout=self.timeout)
+        response = collection_get(f"https://qt.gtimg.cn/q={codes}", timeout=self.timeout)
         response.raise_for_status()
         quotes = {}
         for line in response.text.split(";"):
@@ -451,7 +452,7 @@ class StrategyDataProvider:
         symbols = [m.symbol for m in members]
         reports = ["RPT_DMSK_FN_CASHFLOW", "RPT_F10_FINANCE_GBALANCE", "RPT_DMSK_FN_INCOME", "RPT_SHAREBONUS_DET"]
         with ThreadPoolExecutor(max_workers=self.max_workers) as pool:
-            futures = [pool.submit(self._cached_report, report, symbols, as_of) for report in reports]
+            futures = [pool.submit(copy_context().run, self._cached_report, report, symbols, as_of) for report in reports]
             datasets = []
             for future in futures:
                 rows, failures = future.result()

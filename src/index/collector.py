@@ -12,6 +12,7 @@ from core.registry import Registry
 from data.akshare import AkShareAdapter
 from data.base import CollectionResult
 from data.collection_policies import index_policy_for
+from data.collection_runtime import CollectionRuntime, current_runtime, request_deadline
 from data.collection_state import make_record
 from data.global_index import (
     GLOBAL_INDEX_MARKETS,
@@ -125,6 +126,13 @@ class IndexDataCollector:
             if on_progress:
                 on_progress("collect", 1, 1, "指数数据采集完成")
             return ctx
+        if current_runtime() is None:
+            runtime = CollectionRuntime()
+            try:
+                with runtime.scope(refresh=refresh_cache):
+                    return self.collect(target, on_progress, refresh_cache=refresh_cache)
+            finally:
+                runtime.close(wait=False)
         profile = profile_for(target.market, target.index_style)
         ctx = IndexAnalysisContext(target=target, requested_instrument=target.requested_instrument)
         if target.index_style == "strategy" and target.market != "hk":
@@ -365,7 +373,11 @@ class IndexDataCollector:
             stage_ctx = ctx.model_copy(update={"collection_records": {}})
             deadline = time.monotonic() + timeout
             def worker() -> float:
-                run(step, stage_ctx)
+                try:
+                    with request_deadline(deadline):
+                        run(step, stage_ctx)
+                except TimeoutError:
+                    return float("inf")
                 return time.monotonic()
 
             future = start_network_request(worker, name=step[0])

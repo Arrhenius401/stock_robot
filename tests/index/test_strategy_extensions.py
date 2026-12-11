@@ -155,7 +155,7 @@ def test_tencent_quote_units_and_announcement_day(monkeypatch,tmp_path):
         text='v_sh600001="'+"~".join(parts)+'";'
         def raise_for_status(self):
             return None
-    monkeypatch.setattr("index.strategy_data.requests.get",lambda *_args,**_kwargs:Response())
+    monkeypatch.setattr("index.strategy_data.collection_get",lambda *_args,**_kwargs:Response())
     result=provider._tencent_quotes(["600001"],date(2026,10,1))
     assert result["600001"]["market_cap"]==pytest.approx(123.45e8)
     assert result["600001"]["close"]==10.5
@@ -203,7 +203,7 @@ def test_official_missing_industry_does_not_inflate_coverage(tmp_path, monkeypat
 
     provider = StrategyDataProvider(tmp_path / "cache.db")
     frame = pd.DataFrame([["2026-09-30", "600001", "甲", industry, 100, 100]])
-    monkeypatch.setattr("index.strategy_data.requests.get", lambda *a, **k: SimpleNamespace(content=b"file", raise_for_status=lambda: None))
+    monkeypatch.setattr("index.strategy_data.collection_get", lambda *a, **k: SimpleNamespace(content=b"file", raise_for_status=lambda: None))
     monkeypatch.setattr("index.strategy_data.pd.read_excel", lambda *a, **k: frame)
     members, _ = provider._members("980092", "cni")
     assert members[0].industry is None
