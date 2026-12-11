@@ -1264,7 +1264,7 @@ class AkShareAdapter(DataSource):
                 messages = [previous.error_message] if previous and previous.error_message else []
                 messages.extend(backup.errors)
                 self._collection_diagnostics.record = backup.record.model_copy(update={
-                    "error_kind": "partial_source" if messages else "",
+                    "error_kind": previous.error_kind if previous and previous.error_kind else backup.record.error_kind,
                     "error_message": "；".join(messages),
                 })
         return rows
