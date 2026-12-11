@@ -1,4 +1,6 @@
 """黄金来源的真实裁切样本与语义校验回归。"""
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import cast
 
@@ -91,6 +93,53 @@ def test_fetch_source_real_sample_adapters(monkeypatch, tmp_path):
     legacy.write_bytes((RESOURCES / 'treasury-us10y-real.xml').read_bytes().replace(b'2026-', f'{year}-'.encode()))
     assert sources.fetch_source('real_yield', now.isoformat(), str(tmp_path))['observations'] == baseline
     assert not legacy.exists()
+
+
+def test_treasury_receipt_failure_rolls_back_and_preserves_original(tmp_path):
+    from gold.treasury_store import migrate_legacy_year, read_year
+
+    content = (RESOURCES / 'treasury-us10y-real.xml').read_bytes()
+    previous = tmp_path / 'treasury-real-2025.xml'
+    previous.write_bytes(content.replace(b'2026-', b'2025-'))
+    migrate_legacy_year(tmp_path, 2025, 'https://example.test/2025.xml')
+    with closing(sqlite3.connect(tmp_path / 'treasury.sqlite')) as conn, conn:
+        conn.execute("""CREATE TRIGGER reject_receipt BEFORE INSERT ON cleanup
+                        BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END""")
+
+    original = tmp_path / 'treasury-real-2026.xml'
+    original.write_bytes(content)
+    with pytest.raises(sqlite3.IntegrityError, match='receipt rejected'):
+        migrate_legacy_year(tmp_path, 2026, 'https://example.test/2026.xml')
+
+    assert original.read_bytes() == content
+    assert read_year(tmp_path, 2026) is None
+    assert read_year(tmp_path, 2025) is not None
+
+
+def test_treasury_retries_only_cleanup_after_commit(tmp_path, monkeypatch):
+    from gold import treasury_store
+
+    original = tmp_path / 'treasury-real-2026.xml'
+    original.write_bytes((RESOURCES / 'treasury-us10y-real.xml').read_bytes())
+    url = 'https://example.test/2026.xml'
+
+    def fail_cleanup(self, *args, **kwargs):
+        raise PermissionError('文件被占用')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'unlink', fail_cleanup)
+        treasury_store.migrate_legacy_year(tmp_path, 2026, url)
+    assert original.exists()
+    saved = treasury_store.read_year(tmp_path, 2026)
+    assert saved is not None
+
+    def unexpected_publish(*args, **kwargs):
+        pytest.fail('提交成功后应只重试清理')
+
+    monkeypatch.setattr(treasury_store, 'store_year', unexpected_publish)
+    treasury_store.migrate_legacy_year(tmp_path, 2026, url)
+    assert not original.exists()
+    assert treasury_store.read_year(tmp_path, 2026) == saved
 
 
 def test_daily_technical_input_excludes_potential_intraday_values(monkeypatch):

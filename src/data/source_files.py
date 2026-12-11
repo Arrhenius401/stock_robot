@@ -1,4 +1,4 @@
-"""采集诊断副本只存入专用目录，按来源与错误类型去重。"""
+"""文件来源的解析、提交与原件清理。"""
 import hashlib
 import json
 import logging
@@ -6,13 +6,64 @@ import os
 import re
 import tempfile
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol, TypeVar
 
 from filelock import FileLock, Timeout
 
 logger = logging.getLogger(__name__)
 RETENTION_SECONDS = 7 * 86400
 MAX_SAMPLE_BYTES = 200 * 1024 * 1024
+T = TypeVar("T")
+T_contra = TypeVar("T_contra", contravariant=True)
+
+
+@dataclass(frozen=True)
+class SourceFileReceipt:
+    sha256: str
+    size: int
+    owned_path: Path | None = None
+
+
+class SourceFilePublisher(Protocol[T_contra]):
+    """在同一事务保存解析值和凭据，提交成功后返回该凭据。"""
+
+    def __call__(self, parsed: T_contra, receipt: SourceFileReceipt, /) -> SourceFileReceipt: ...
+
+
+def ingest_source_file(
+    content: bytes, *,
+    parse: Callable[[bytes, SourceFileReceipt], T],
+    publish: SourceFilePublisher[T],
+    owned_path: Path | None = None,
+) -> T:
+    """按解析、提交、清理的顺序处理来源文件。"""
+    receipt = SourceFileReceipt(hashlib.sha256(content).hexdigest(), len(content), owned_path)
+    parsed = parse(content, receipt)
+    committed = publish(parsed, receipt)
+    if committed != receipt:
+        raise ValueError("入库凭据与本次采集原件不一致")
+    cleanup_source_file(committed)
+    return parsed
+
+
+def cleanup_source_file(receipt: SourceFileReceipt) -> None:
+    """凭已提交的记录清理原件。删除失败留待下次采集重试。"""
+    path = receipt.owned_path
+    if path is None:
+        return
+    try:
+        if path.is_symlink() or path.resolve() != path:
+            return
+        content = path.read_bytes()
+        if len(content) == receipt.size and hashlib.sha256(content).hexdigest() == receipt.sha256:
+            path.unlink(missing_ok=True)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        logger.warning("采集原件清理稍后重试 %s：%s", path, error)
 
 
 def _owned(path: Path) -> bool:

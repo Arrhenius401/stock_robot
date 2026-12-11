@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import re
+import sqlite3
 import zipfile
 from datetime import date, datetime, timedelta
 from html import unescape
@@ -21,7 +22,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from gold.models import GoldBar, GoldObservation, GoldRules, GoldSeries, SourceKey
-from gold.treasury_store import clean_legacy, read_year, store_year
+from gold.treasury_store import migrate_legacy_year, read_year, store_year
 
 logger = logging.getLogger(__name__)
 
@@ -445,13 +446,10 @@ def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *
             path = Path(history_dir) / f'treasury-real-{year}.xml' if history_dir else None
             old_year = year < now.year
             annual_url = f'{url}?data=daily_treasury_real_yield_curve&field_tdr_date_value={year}'
-            if path and path.is_file() and not path.is_symlink() and old_year:
+            if path and old_year:
                 try:
-                    fetched = path.stat().st_mtime
-                    legacy = path.read_bytes()
-                    store_year(path.parent, year, legacy, fetched, annual_url, legacy_path=path)
-                    clean_legacy(path.parent, year, apply=True)
-                except (FileNotFoundError, PermissionError, ValueError, ET.ParseError) as exc:
+                    migrate_legacy_year(path.parent, year, annual_url)
+                except (OSError, sqlite3.Error, ValueError, ET.ParseError) as exc:
                     logger.warning("财政部旧缓存迁移未完成 %s：%s", path, exc)
             saved = read_year(path.parent, year) if path else None
             if saved and old_year and now.timestamp() - saved[0] < historical_cache_seconds:
