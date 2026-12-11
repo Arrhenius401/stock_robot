@@ -195,7 +195,7 @@ def macro_table(observations: list[dict[str, Any]]) -> tuple[list[str], list[lis
     }
     sample_notes = {
         "china_reserves": "中国官方黄金储备是单一国家的月度数据。",
-        "holdings": "SPDR 是单只黄金 ETF 的持仓样本。",
+        "holdings": "SPDR为单只黄金ETF样本，不代表全球资金总体或持有人所在地。",
     }
     for obs in observations:
         key = obs.get("key")
@@ -263,9 +263,11 @@ def render_gold_markdown(payload: dict[str, Any]) -> str:
     rules = _mapping(payload.get("rules_snapshot"))
     fast, slow, slope = (str(rules.get(key, default)) for key, default in (("ma_fast", 20), ("ma_slow", 60), ("ma_slope_window", 20)))
     sections[1]["title"] = "一、行情与本期摘要"
-    sections[1]["blocks"].append({"type": "text", "text": rule_text(_market_summary(pairs, fast))})
+    sections[1]["blocks"].insert(0, {"type": "text", "text": rule_text(_market_summary(pairs, fast))})
     sections[2]["title"] = "二、区间表现与技术依据"
-    sections[2]["blocks"].append({"type": "text", "text": rule_text("\n".join(_technical_lines(pairs, fast, slow, slope)))})
+    technical_index = next(index for index, block in enumerate(sections[2]["blocks"])
+                           if block["type"] == "table" and "单位" in block["columns"])
+    sections[2]["blocks"].insert(technical_index, {"type": "text", "text": rule_text("\n".join(_technical_lines(pairs, fast, slow, slope)))})
     sections[3]["title"] = "三、宏观与需求"
     observations = _records(payload.get("observations"))
     by_key = {str(obs.get("key")): obs for obs in observations}
@@ -274,6 +276,7 @@ def render_gold_markdown(payload: dict[str, Any]) -> str:
     if macro:
         sections[3]["blocks"].insert(0, {"type": "text", "text": rule_text(macro)})
     sections[4]["title"] = "五、数据覆盖与口径"
+    sections[5]["title"] = "六、免责声明"
     sections.insert(4, {"level": 2, "title": "四、下一期看什么", "blocks": [
         {"type": "text", "text": rule_text("\n".join(_next_lines(domestic, international, by_key.get("holdings", {}), fast)))}]})
     return content.markdown()
