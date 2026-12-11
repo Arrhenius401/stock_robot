@@ -354,11 +354,21 @@ def us_industry_result(symbol: str, *, cache: CacheManager | None = None, refres
         value._target_pe = target.get("pe")
         value._target_pb = target.get("pb")
         value._data_source = SOURCE
-        return ValueResult(value, make_record(
+        record = make_record(
             SOURCE, "partial", collected_at=collected_at, cache_status=cache_status, error_kind="unverified_basis", error_message=reason,
-        ), errors)
+        )
+        record.sources = [
+            {"source": item["source"], "status": item["status"], "symbol": item.get("symbol")}
+            for item in value.comparison_snapshot["attempts"]
+        ]
+        record.sources.extend({
+            "source": "东财 F10 美股经营数据", "symbol": code,
+            "status": "ok" if results else "unavailable",
+            "as_of": (results or {}).get("end"),
+        } for code, results in operating.items())
+        return ValueResult(value, record, errors)
     except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
         logger.warning("美股行业采集失败 %s: %s", symbol, exc)
         return ValueResult(None, make_record(
-            SOURCE, "failed", collected_at=stamp, error_kind=type(exc).__name__, error_message=str(exc),
-        ), [str(exc)])
+            SOURCE, "failed", error_kind=type(exc).__name__, error_message="美股同行来源未取得或校验失败",
+        ), ["美股同行来源未取得或校验失败"])

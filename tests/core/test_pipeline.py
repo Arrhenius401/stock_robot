@@ -28,6 +28,8 @@ from utils.config import Config
 @pytest.mark.parametrize(("symbol", "market"), [("000338", "a-shares"), ("00700.HK", "hk"), ("AAPL", "us")])
 def test_profile_and_quote_overlap_independent_collection(symbol, market, monkeypatch):
     """用事件依赖证明重叠执行，避免仅凭总时间或 Mock 次数判断。"""
+    from data.collection_state import ValueResult, make_record
+
     profile_started, collect_started, quote_started, enrich_started = (Event() for _ in range(4))
     pipeline = Pipeline(Registry(), llm_enabled=False)
     pipeline._extra_analysis_enabled = True
@@ -35,7 +37,7 @@ def test_profile_and_quote_overlap_independent_collection(symbol, market, monkey
     def profile(*args, **kwargs):
         profile_started.set()
         assert collect_started.wait(2)
-        return {"status": "ok", "main_business": "样本"}
+        return ValueResult({"status": "ok", "main_business": "样本"}, make_record("主营资料", "complete"))
 
     def collect(*args, **kwargs):
         collect_started.set()
@@ -52,7 +54,7 @@ def test_profile_and_quote_overlap_independent_collection(symbol, market, monkey
         assert quote_started.wait(2)
         return ctx
 
-    monkeypatch.setattr("data.business_profile.load_business_profile", profile)
+    monkeypatch.setattr("core.pipeline.load_business_profile_result", profile)
     monkeypatch.setattr(pipeline, "collect", collect)
     monkeypatch.setattr("data.current_quote.collect_current_quote", quote)
     monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", enrich)

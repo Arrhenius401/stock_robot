@@ -15,7 +15,7 @@ def test_metadata_survives_pdf_failure(monkeypatch):
     assert item["url"] == "https://www1.hkexnews.hk/a.pdf"
     def fail(*args, **kwargs):
         raise OSError("离线")
-    monkeypatch.setattr(announcements.requests, "get", fail)
+    monkeypatch.setattr(announcements, "collection_get", fail)
     assert announcements.fetch_announcement_text(item["url"]) == ""
 
 

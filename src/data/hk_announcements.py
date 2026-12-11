@@ -8,13 +8,15 @@ from io import BytesIO
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-import requests
 from pypdf import PdfReader
 
+from data.collection_runtime import get as collection_get
+from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ
 
 logger = logging.getLogger(__name__)
 BASE = "https://www1.hkexnews.hk"
+SOURCE = "港交所披露易"
 _STOCK_IDS: dict[str, tuple[float, int]] = {}
 
 
@@ -32,7 +34,7 @@ def lookup_stock_id(code: str) -> int:
     cached = _STOCK_IDS.get(code)
     if cached and time.monotonic() - cached[0] < 30 * 86400:
         return cached[1]
-    response = requests.get(BASE + "/search/prefix.do", params={
+    response = collection_get(BASE + "/search/prefix.do", params={
         "callback": "callback", "lang": "ZH", "type": "A", "name": code, "market": "SEHK"}, timeout=12)
     response.raise_for_status()
     stock_id = parse_stock_id(response.text)
@@ -63,7 +65,7 @@ def fetch_announcement_text(url: str) -> str:
     try:
         if urlsplit(url).hostname != "www1.hkexnews.hk" or urlsplit(url).scheme != "https":
             return ""
-        response = requests.get(url, timeout=12)
+        response = collection_get(url, timeout=12)
         response.raise_for_status()
         reader = PdfReader(BytesIO(response.content))
         text = ""
@@ -81,7 +83,7 @@ def fetch_announcements(code: str, days: int = 45) -> list[dict[str, Any]]:
     stock_id = lookup_stock_id(code)
     now = datetime.now(HK_TZ)
     start = now - timedelta(days=days)
-    response = requests.get(BASE + "/search/titleSearchServlet.do", params={
+    response = collection_get(BASE + "/search/titleSearchServlet.do", params={
         "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK",
         "stockId": str(stock_id), "r": "1", "lang": "ZH", "rowRange": "20",
         "fromDate": start.strftime("%Y%m%d"), "toDate": now.strftime("%Y%m%d"),
@@ -94,3 +96,18 @@ def fetch_announcements(code: str, days: int = 45) -> list[dict[str, Any]]:
     for item in items[:5]:
         item["content"] = fetch_announcement_text(item["url"])
     return items
+
+
+def fetch_announcements_result(code: str) -> ValueResult[list[dict[str, Any]]]:
+    try:
+        items = fetch_announcements(code)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        logger.warning("HKEXnews 公告查询失败：%s", type(error).__name__)
+        return ValueResult(None, make_record(SOURCE, "failed", error_kind="fetch_failed",
+                                             error_message="港交所公告列表未取得"))
+    missing = sum(not item.get("content") for item in items[:5])
+    return ValueResult(items, make_record(
+        SOURCE, "partial" if missing else "complete" if items else "empty",
+        collected_at=datetime.now(HK_TZ), error_kind="partial_source" if missing else "",
+        error_message=f"{missing} 条公告正文未取得" if missing else "",
+    ))

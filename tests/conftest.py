@@ -22,7 +22,11 @@ def _test_defaults(mocker, tmp_path_factory):
     mocker.patch("akshare.stock_zh_a_daily", side_effect=ConnectionError("mock: use fallback"))
     mocker.patch("akshare.stock_financial_debt_ths", side_effect=ConnectionError("mock: use fallback"))
     # 管道测试不访问新增主营页面；适配器测试直接调用原函数并单独替换HTTP。
-    mocker.patch("data.business_profile.load_business_profile", return_value={"status": "unavailable", "main_business": ""})
+    from data.collection_state import ValueResult, make_record
+
+    mocker.patch("core.pipeline.load_business_profile_result",
+                 return_value=ValueResult({"status": "unavailable", "main_business": ""},
+                                          make_record("主营资料", "failed")))
     mocker.patch("data.latest_quote.load_latest_quote", return_value={"status": "unavailable"})
     mocker.patch("data.latest_quote.load_hk_quote", return_value={"status": "unavailable"})
     mocker.patch("data.us_stock.us_quote", return_value={"price": None})

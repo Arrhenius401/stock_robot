@@ -1,13 +1,19 @@
 """A 股公告正文：失败由采集边界隔离，成功正文缓存七天。"""
 import re
+import sqlite3
+from datetime import datetime
 from typing import Any
 
 import requests
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
+from data.collection_runtime import refresh_requested
+from data.collection_state import ValueResult, make_record
 from utils.paths import project_state_dir
 
 CONTENT_URL = "https://np-cnotice-stock.eastmoney.com/api/content/ann"
+SOURCE = "东方财富公告正文"
 
 
 def extract_art_code(url: str) -> str | None:
@@ -16,7 +22,7 @@ def extract_art_code(url: str) -> str | None:
 
 
 def _content(art_code: str) -> str:
-    response = requests.get(CONTENT_URL, params={
+    response = collection_get(CONTENT_URL, params={
         "art_code": art_code, "client_source": "web", "page_index": 1,
     }, timeout=8)
     response.raise_for_status()
@@ -31,9 +37,25 @@ def _content(art_code: str) -> str:
 def fetch_notice_content(art_code: str, *, cache: CacheManager | None = None) -> str:
     """按公告标识持久缓存成功正文，失败不写入缓存。"""
     store = cache if cache is not None else CacheManager(project_state_dir() / "cache.db")
-    cached = store.get("a_announcement_content", art_code, "v1")
+    cached = store.get("a_announcement_content", art_code, "v1") if not refresh_requested() else None
     if cached:
         return cached
     content = _content(art_code)
     store.put("a_announcement_content", art_code, "v1", content, ttl_seconds=7 * 86400)
     return content
+
+
+def fetch_notice_content_result(art_code: str) -> ValueResult[str]:
+    try:
+        store = CacheManager(project_state_dir() / "cache.db")
+        before = store.get_entry("a_announcement_content", art_code, "v1")
+        content = fetch_notice_content(art_code, cache=store)
+        saved = store.get_entry("a_announcement_content", art_code, "v1")
+    except (requests.RequestException, OSError, ValueError, TypeError, sqlite3.Error):
+        return ValueResult(None, make_record(SOURCE, "failed", error_kind="fetch_failed",
+                                            error_message="公告正文未取得或校验失败"))
+    return ValueResult(content, make_record(
+        SOURCE, "complete",
+        collected_at=datetime.fromtimestamp(saved.created_at).astimezone() if saved else None,
+        cache_status="cache" if saved and saved == before and not refresh_requested() else "live",
+    ))

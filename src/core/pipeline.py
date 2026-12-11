@@ -14,6 +14,7 @@ from core.circuit_breaker import CircuitBreaker
 from core.collection_contract import DEDICATED_CAPABILITIES, MIGRATED_CAPABILITIES
 from core.registry import Registry
 from data.base import CollectionResult, DataSource
+from data.business_profile import load_business_profile_result
 from data.cache import CacheManager
 from data.collection_policies import FinancialPolicy, PricePolicy, dedicated_policy_for
 from data.collection_runtime import (
@@ -164,14 +165,14 @@ class Pipeline:
             ctx.sw_industry_level2 = classification.sw_level2
             ctx.style_category = classification.style_category
         if classification is not None and not classification.is_verified:
-            try:
-                from data.industry_mapping_builder import update_symbol
-                updated = update_symbol(symbol, retries=1, timeout=5)
+            from data.industry_mapping_builder import update_symbol_result
+
+            lookup = update_symbol_result(symbol, retries=1, timeout=5)
+            ctx.collection_records["industry_classification"] = lookup.record
+            if updated := lookup.value:
                 ctx.sw_industry = updated["sw_level1"]
                 ctx.sw_industry_level2 = updated["sw_level2"]
                 ctx.style_category = updated["style_category"]
-            except Exception:  # noqa: BLE001 — 回填失败不阻断分析流程
-                logger.debug("申万行业映射反查失败 %s", symbol)
 
         types_to_fetch = data_types or DATA_TYPES
         total = len(types_to_fetch)
@@ -331,6 +332,8 @@ class Pipeline:
                                 if diagnostic.result_state == "partial" and financial_has_facts(result, symbol):
                                     self._breaker.record_success(symbol, data_type)
                                     return data_type, result, record, self._us_financial_reference(symbol, cached_record)
+                            if market == "us" and data_type == "news" and diagnostic is not None:
+                                record = with_result_state(record, diagnostic.result_state)
                             used_stale = False
                             if data_type == "valuation" and market == "hk":
                                 merged_result, used_stale = self._merge_hk_valuation(
@@ -539,18 +542,17 @@ class Pipeline:
         assert runtime is not None
         profile_future = None
         if self._extra_analysis_enabled:
-            from data.business_profile import load_business_profile
-            profile_future = runtime.submit(load_business_profile, self._cache, symbol, market, refresh=refresh_cache)
+            profile_future = runtime.submit(load_business_profile_result, self._cache, symbol, market, refresh=refresh_cache)
         ctx = self.collect(symbol, name, market, refresh_cache=refresh_cache,
                            data_types=data_types, on_progress=on_progress)
         ctx.extra_analysis_enabled = self._extra_analysis_enabled
         if self._extra_analysis_enabled:
             ctx.commentary_version = 2
-        from data.current_quote import collect_current_quote
+        from data.current_quote import collect_current_quote_result
 
         daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
                          if p.symbol == symbol), default=None)
-        quote_future = runtime.submit(collect_current_quote, market, symbol, daily_end=daily_end)
+        quote_future = runtime.submit(collect_current_quote_result, market, symbol, daily_end=daily_end)
 
         # 充实步骤（collect 之后 analyze 之前）
         from data.enricher import ContextEnricher
@@ -658,12 +660,11 @@ class Pipeline:
 
         results = []
         if ctx.market == "hk":
-            from data.current_quote import collect_current_quote
             from data.hk_cny import cny_context
 
-            daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
-                             if p.symbol == symbol), default=None)
-            ctx.current_quote = quote_future.result()
+            quote = quote_future.result()
+            ctx.current_quote = quote.value or {}
+            ctx.collection_records["current_quote"] = quote.record
             ctx = cny_context(ctx)
         total = len(analysis_modules)
         completed = 0
@@ -687,13 +688,13 @@ class Pipeline:
                                DIMENSION_LABELS.get(mod.dimension, mod.dimension))
 
         if ctx.market in {"a-shares", "us"}:
-            from data.current_quote import collect_current_quote
-
-            daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
-                             if p.symbol == symbol), default=None)
-            ctx.current_quote = quote_future.result()
+            quote = quote_future.result()
+            ctx.current_quote = quote.value or {}
+            ctx.collection_records["current_quote"] = quote.record
         if profile_future is not None:
-            ctx.business_profile = profile_future.result()
+            profile = profile_future.result()
+            ctx.business_profile = profile.value or {}
+            ctx.collection_records["business_profile"] = profile.record
         commentary = {}
         if not self._extra_analysis_enabled:
             from analysis.mode import objective_results

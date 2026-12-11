@@ -1734,9 +1734,23 @@ class AkShareAdapter(DataSource):
         if kwargs.get("market") == "us":
             from data.us_stock import us_news
 
-            return us_news(symbol, str(kwargs.get("name") or ""))
+            observations: list[DataCollectionRecord] = []
+            try:
+                rows = us_news(symbol, str(kwargs.get("name") or ""), observations=observations)
+            except RuntimeError:
+                rows = []
+            populated = any(row.headlines or row.announcement_items for row in rows)
+            issues = [r.error_message for r in observations if r.error_kind]
+            state = ("partial" if issues else "complete") if populated else ("failed" if issues else "empty")
+            diagnostic = make_record(
+                "东方财富新闻／SEC 公告", state, collected_at=datetime.now(UTC) if rows else None,
+                error_kind="partial_source" if issues else "", error_message="；".join(dict.fromkeys(issues)),
+            )
+            diagnostic.sources = [record.model_dump(mode="json", exclude={"sources"}) for record in observations]
+            self._collection_diagnostics.record = diagnostic
+            return rows
         if kwargs.get("market") == "hk":
-            from data.hk_announcements import fetch_announcements
+            from data.hk_announcements import fetch_announcements_result
             from data.hk_news import fetch_news
             from data.schemas import HKNewsItem, HKNewsLink, HKNewsSnapshot
 
@@ -1747,12 +1761,26 @@ class AkShareAdapter(DataSource):
                 from data.hk_news import HK_TZ
                 snapshot = HKNewsSnapshot(fetched_at=datetime.now(HK_TZ), query_errors=["新闻查询失败"])
             try:
-                announcements = fetch_announcements(symbol)
+                result = fetch_announcements_result(symbol)
+                announcements = result.value or []
                 snapshot.items.extend(HKNewsItem(
                     title=item["title"], type=item["type"], source="announcement",
                     published_at=item["published_at"], content=item.get("content", ""),
                     links=[HKNewsLink(media="HKEXnews", url=item["url"])]) for item in announcements)
                 snapshot.items.sort(key=lambda item: item.published_at, reverse=True)
+                record = result.record
+                if record.result_state in {"partial", "failed"}:
+                    snapshot.query_errors.append(record.error_message)
+                if not snapshot.items and "新闻查询失败" in snapshot.query_errors and record.result_state == "failed":
+                    raise RuntimeError("港股新闻与公告均获取失败")
+                diagnostic = make_record(
+                    "东方财富新闻／港交所公告",
+                    "partial" if snapshot.query_errors else "complete" if snapshot.items else "empty",
+                    collected_at=snapshot.fetched_at, error_kind="partial_source" if snapshot.query_errors else "",
+                    error_message="；".join(snapshot.query_errors),
+                )
+                diagnostic.sources = [record.model_dump(mode="json", exclude={"sources"})]
+                self._collection_diagnostics.record = diagnostic
             except Exception as exc:
                 logger.warning("HKEXnews 公告查询失败：%s", exc)
                 snapshot.query_errors.append("HKEXnews公告查询失败")
@@ -1769,6 +1797,7 @@ class AkShareAdapter(DataSource):
         items = []
         seen_titles: set[tuple] = set()
         seen_urls: set[str] = set()
+        body_records: list[dict] = []
 
         def text_value(row: Any, *keys: str) -> str:
             # NaN/NA/NaT 先判缺失，不能转成文本或挡住真实后备字段。
@@ -1821,16 +1850,18 @@ class AkShareAdapter(DataSource):
             if notice_df is not None and not notice_df.empty:
                 for _, row in notice_df.head(20).iterrows():
                     add_item(row, "announcement")
-                from data.a_announcements import extract_art_code, fetch_notice_content
+                from data.a_announcements import (
+                    extract_art_code,
+                    fetch_notice_content_result,
+                )
 
                 # 串行请求满足并发不超过三条；失败保留已有标题和链接。
                 for item in [entry for entry in items if entry.source == "announcement"][:10]:
                     art_code = extract_art_code(item.url)
                     if art_code:
-                        try:
-                            item.content = fetch_notice_content(art_code)[:1000]
-                        except Exception as error:
-                            logger.debug("公告正文获取失败 %s：%s", art_code, error)
+                        result = fetch_notice_content_result(art_code)
+                        item.content = (result.value or "")[:1000]
+                        body_records.append({"report": art_code, **result.record.model_dump(mode="json", exclude={"sources"})})
         except Exception as error:
             logger.warning("公告数据获取失败：%s", error)
             self._record_collection_error("东方财富公告", error)
@@ -1844,6 +1875,14 @@ class AkShareAdapter(DataSource):
 
         # 把 raw_sentiment 存到 result 的额外属性
         result._raw_sentiment = RawSentimentData(symbol=symbol, fetch_date=today, items=items)
+        if body_records:
+            diagnostic = self.get_collection_error() or make_record(
+                "东方财富公告", "partial" if any(row["error_kind"] for row in body_records) else "complete",
+                collected_at=now, error_kind="partial_source" if any(row["error_kind"] for row in body_records) else "",
+                error_message="部分公告正文未取得" if any(row["error_kind"] for row in body_records) else "",
+            )
+            diagnostic.sources.extend(body_records)
+            self._collection_diagnostics.record = diagnostic
         return [result]
 
     # ============================================================

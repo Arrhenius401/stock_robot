@@ -25,6 +25,7 @@ from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ, search_news
 from data.schemas import (
+    DataCollectionRecord,
     FinancialData,
     NewsData,
     PriceData,
@@ -990,7 +991,7 @@ def _safe_url(value: str) -> bool:
     return value.startswith(("https://", "http://")) and "\n" not in value and "\r" not in value
 
 
-def us_news(ticker: str, name: str = "") -> list[NewsData]:
+def us_news(ticker: str, name: str = "", *, observations: list[DataCollectionRecord] | None = None) -> list[NewsData]:
     """东财关键词检索：中文名 + 代码，近 30 天，最多 20 条，仅作新闻参考。"""
     now = datetime.now(HK_TZ)
     today = now.date()
@@ -1004,24 +1005,28 @@ def us_news(ticker: str, name: str = "") -> list[NewsData]:
             logger.debug("美股新闻名称补取失败 %s: %s", ticker, type(error).__name__)
     if candidate_name and candidate_name.upper() != ticker.upper() and not candidate_name.isdigit():
         queries.append(candidate_name)
-    errors: list[str] = []
     rows: list[dict[str, Any]] = []
     succeeded = 0
     for query in queries:
         try:
-            rows.extend(search_news(query))
+            found = search_news(query)
+            rows.extend(found)
             succeeded += 1
+            if observations is not None:
+                observations.append(make_record("东方财富关键词新闻检索", "complete" if found else "empty",
+                                                collected_at=now))
         except Exception as error:  # noqa: BLE001 — 单关键词检索边界，保留部分成功
             logger.warning("美股新闻查询失败 %s/%s: %s", ticker, query, type(error).__name__)
-            errors.append(query)
-    from data.us_filings import fetch_filings
+            if observations is not None:
+                observations.append(make_record("东方财富关键词新闻检索", "failed",
+                                                error_kind="fetch_failed", error_message="关键词查询失败"))
+    from data.us_filings import fetch_filings_result
 
-    announcements = []
-    try:
-        announcements = fetch_filings(ticker)
-    except Exception as error:  # noqa: BLE001 — SEC 独立来源边界，保留新闻结果
-        logger.warning("SEC 公告失败 %s: %s", ticker, type(error).__name__)
-    if not succeeded and not announcements:
+    filings = fetch_filings_result(ticker)
+    announcements = filings.value or []
+    if observations is not None:
+        observations.append(filings.record)
+    if not succeeded and not announcements and filings.record.result_state == "failed":
         raise RuntimeError("美股新闻暂时获取失败")
 
     items: list[RawSentimentItem] = []
@@ -1068,8 +1073,6 @@ def us_news(ticker: str, name: str = "") -> list[NewsData]:
     result.announcement_items = announcements
     result._raw_sentiment = RawSentimentData(symbol=ticker, fetch_date=today, items=items)
     result._data_source = "东方财富关键词新闻检索"
-    if errors:
-        logger.warning("美股新闻部分关键词失败 %s: %s", ticker, ",".join(errors))
     return [result]
 
 
