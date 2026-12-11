@@ -391,6 +391,8 @@ def refresh(csv_path: Path, json_path: Path, *,
     if missing:
         raise HsicsIndustryError(f"存在 {missing} 只港股通缺少行业，拒绝覆盖旧快照")
     validation = {
+        "hsci_pdf_sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+        "hsci_pdf_bytes": len(pdf_bytes),
         "baseline_total": baseline["total"],
         "parent_mismatches": len(mismatches),
         "unmapped_sectors": len(unmapped),

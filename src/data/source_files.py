@@ -26,6 +26,31 @@ class SourceFileReceipt:
     size: int
     owned_path: Path | None = None
 
+    @classmethod
+    def from_content(cls, content: bytes, owned_path: Path | None = None) -> "SourceFileReceipt":
+        return cls(hashlib.sha256(content).hexdigest(), len(content), owned_path)
+
+
+def json_digest(payload: object) -> str:
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def publish_source_json(path: Path, payload: object) -> None:
+    """序列化和写入完成后原子替换，保留读取器可用的旧快照。"""
+    encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}-", suffix=".tmp", delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(encoded)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
 
 class SourceFilePublisher(Protocol[T_contra]):
     """在同一事务保存解析值和凭据，提交成功后返回该凭据。"""
@@ -40,7 +65,7 @@ def ingest_source_file(
     owned_path: Path | None = None,
 ) -> T:
     """按解析、提交、清理的顺序处理来源文件。"""
-    receipt = SourceFileReceipt(hashlib.sha256(content).hexdigest(), len(content), owned_path)
+    receipt = SourceFileReceipt.from_content(content, owned_path)
     parsed = parse(content, receipt)
     committed = publish(parsed, receipt)
     if committed != receipt:

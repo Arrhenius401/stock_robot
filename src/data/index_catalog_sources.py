@@ -1,5 +1,5 @@
 """官方指数目录的具名字段解析。"""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from math import isfinite
 from typing import Any
@@ -8,6 +8,7 @@ from data.collection_runtime import collection_scope
 from data.collection_runtime import get as collection_get
 from data.collection_runtime import post as collection_post
 from data.collection_state import RefreshRecord, make_refresh_record
+from data.source_files import SourceFileReceipt, json_digest, publish_source_json
 
 
 @dataclass(frozen=True)
@@ -23,6 +24,14 @@ class CatalogEntry:
     pe: float | None = None
     pb: float | None = None
     aliases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CatalogFileSnapshot:
+    entries: list[CatalogEntry]
+    source_url: str
+    fetched_at: datetime
+    receipt: SourceFileReceipt
 
 
 def _number(value: Any) -> float | None:
@@ -109,31 +118,38 @@ def parse_csi_catalog(rows: list[dict[str, Any]], series: str) -> list[CatalogEn
 
 def save_catalog_snapshot(path, items: list[CatalogEntry]) -> None:
     """仅完整非空快照可以原子替换旧快照。"""
-    import json
-    import os
-    import tempfile
-    from dataclasses import asdict
+    publish_source_json(path, _catalog_rows(items))
 
+
+def _catalog_rows(items: list[CatalogEntry]) -> list[dict[str, Any]]:
     if not items:
         raise ValueError('拒绝保存空目录')
     _unique(items)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as file:
-            temp_path = file.name
-            json.dump([{key: value for key, value in asdict(item).items() if key != 'aliases'}
-                       for item in items], file, ensure_ascii=False)
-        os.replace(temp_path, path)
-    finally:
-        if temp_path is not None and os.path.exists(temp_path):
-            os.unlink(temp_path)
+    return [{key: value for key, value in asdict(item).items() if key != 'aliases'} for item in items]
+
+
+def _save_file_snapshot(path, snapshot: CatalogFileSnapshot) -> None:
+    rows = _catalog_rows(snapshot.entries)
+    publish_source_json(path, {
+        "version": 1, "entries": rows, "entries_sha256": json_digest(rows),
+        "source": {"url": snapshot.source_url, "fetched_at": snapshot.fetched_at.isoformat(),
+                   "sha256": snapshot.receipt.sha256, "bytes": snapshot.receipt.size},
+    })
 
 
 def load_catalog_snapshot(path) -> list[CatalogEntry]:
     import json
 
     data = json.loads(path.read_text(encoding='utf-8'))
+    if isinstance(data, dict):
+        source = data["source"]
+        if (data.get("version") != 1 or data["entries_sha256"] != json_digest(data["entries"])
+                or not isinstance(source["url"], str) or not source["url"]
+                or datetime.fromisoformat(source["fetched_at"]).utcoffset() is None
+                or not isinstance(source["sha256"], str) or len(source["sha256"]) != 64
+                or type(source["bytes"]) is not int or source["bytes"] <= 0):
+            raise ValueError("目录发布凭据无效")
+        data = data["entries"]
     if not isinstance(data, list) or not data:
         raise ValueError('目录快照为空或无效')
     return _unique([CatalogEntry(**row) for row in data])
@@ -217,6 +233,10 @@ def fetch_cni_catalog() -> list[CatalogEntry]:
 
 
 def fetch_csi_catalog(series: str) -> list[CatalogEntry]:
+    return fetch_csi_catalog_snapshot(series).entries
+
+
+def fetch_csi_catalog_snapshot(series: str) -> CatalogFileSnapshot:
     """分别导出中证系列（1）和上证系列（2）。"""
     from io import BytesIO
 
@@ -229,16 +249,18 @@ def fetch_csi_catalog(series: str) -> list[CatalogEntry]:
         'pager': {'pageNum': 1, 'pageSize': 10},
         'indexFilter': {'indexSeries': [series]},
     }
-    response = collection_post('https://www.csindex.com.cn/csindex-home/exportExcel/indexAll/CH',
-                             json=payload, timeout=20)
+    url = 'https://www.csindex.com.cn/csindex-home/exportExcel/indexAll/CH'
+    response = collection_post(url, json=payload, timeout=20)
     response.raise_for_status()
+    fetched_at = datetime.now().astimezone()
     if not response.content.startswith(b'PK'):
         raise ValueError('中证目录响应不是 XLSX')
     frame = pd.read_excel(BytesIO(response.content), dtype={'指数代码': str})
     expected = '中证系列指数' if series == '1' else '上证系列指数'
     if '指数系列' not in frame or not (frame['指数系列'] == expected).all():
         raise ValueError('中证目录系列不匹配')
-    return parse_csi_catalog(frame.fillna('').to_dict('records'), series)
+    return CatalogFileSnapshot(parse_csi_catalog(frame.fillna('').to_dict('records'), series),
+                               url, fetched_at, SourceFileReceipt.from_content(response.content))
 
 
 def _restore_catalog_file(path, content: bytes | None, timestamp_ns: int | None) -> None:
@@ -283,6 +305,9 @@ def sync_catalog(path, fetch, *, refresh: bool = False, ttl_seconds: int = 7 * 8
     try:
         with collection_scope(refresh=refresh):
             result = fetch()
+        if isinstance(result, CatalogFileSnapshot):
+            _save_file_snapshot(path, result)
+            return result.entries, 'live'
         hsi = bool(result) and all(item.provider == 'hsi' for item in result)
         pending = path.with_suffix('.aliases.pending')
         if hsi:

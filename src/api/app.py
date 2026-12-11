@@ -746,14 +746,14 @@ def create_app(
         """按来源刷新官方目录；源失败时保留上次成功快照。"""
         from data.index_catalog_sources import (
             fetch_cni_catalog,
-            fetch_csi_catalog,
+            fetch_csi_catalog_snapshot,
             fetch_hsi_catalog,
             refresh_catalog_result,
         )
         from data.nasdaq_catalog import fetch_nasdaq_catalog
 
         fetchers = {"hsi": fetch_hsi_catalog, "cni": fetch_cni_catalog,
-                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2"),
+                    "csi1": lambda: fetch_csi_catalog_snapshot("1"), "csi2": lambda: fetch_csi_catalog_snapshot("2"),
                     "nasdaq": fetch_nasdaq_catalog}
         fetch = fetchers.get(source)
         if fetch is None:

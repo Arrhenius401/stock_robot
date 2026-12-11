@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from data.source_files import SourceFileReceipt
 from gold.models import GoldBar, GoldObservation, GoldRules, GoldSeries, SourceKey
 from gold.treasury_store import migrate_legacy_year, read_year, store_year
 
@@ -519,7 +520,10 @@ def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *
         endpoint = urljoin(url, links[0])
         if not endpoint.startswith('https://api.spdrgoldshares.com/'):
             raise SourceParseError('SPDR下载链接域名未经验证')
-        result.observations, result.parser, notes = parse_spdr(_fetch(endpoint))
+        workbook = _fetch(endpoint)
+        result.observations, result.parser, notes = parse_spdr(workbook)
+        receipt = SourceFileReceipt.from_content(workbook)
+        result.metadata["source_file"] = {"url": endpoint, "sha256": receipt.sha256, "bytes": receipt.size}
         result.notes.extend(notes)
         result.notes.append('北美ETF资金样本，不代表全球资金总体或持有人所在地')
         result.metadata['request_url'] = endpoint
