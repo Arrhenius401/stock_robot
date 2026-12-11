@@ -7,6 +7,8 @@ import multiprocessing
 from multiprocessing.connection import Connection
 from typing import Any
 
+from data.collection_runtime import collection_scope, request_timeout, source_request
+
 logger = logging.getLogger(__name__)
 
 
@@ -33,6 +35,13 @@ def bounded_provider_call(module_name: str, function_name: str, kwargs: dict[str
     """超时后终止整个请求进程；不遗留后台 SDK 网络线程。"""
     if timeout <= 0:
         raise ValueError("请求超时必须大于 0")
+    with collection_scope(), source_request(f"provider:{module_name}"):
+        return _run_request(module_name, function_name, kwargs, args, request_timeout(timeout))
+
+
+def _run_request(
+    module_name: str, function_name: str, kwargs: dict[str, Any] | None, args: tuple[Any, ...], timeout: float,
+) -> Any:
     context = multiprocessing.get_context("spawn")
     parent, child = context.Pipe(duplex=False)
     process = context.Process(target=_request_child, args=(child, module_name, function_name, args, kwargs or {}), daemon=True)

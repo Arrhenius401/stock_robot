@@ -113,6 +113,22 @@ def current_runtime() -> CollectionRuntime | None:
     return scope.runtime if scope is not None else None
 
 
+@contextmanager
+def collection_scope(*, refresh: bool = False):
+    """让独立采集入口获得执行器，组合调用沿用上层作用域。"""
+    if current_runtime() is not None:
+        yield
+    else:
+        with CollectionRuntime() as runtime, runtime.scope(refresh=refresh):
+            yield
+
+
+def request_timeout(timeout: float) -> float:
+    """把可终止进程等专用边界的超时限制到上层剩余预算。"""
+    remaining = _remaining(_deadline.get())
+    return min(timeout, remaining) if remaining is not None else timeout
+
+
 def current_cache() -> CacheManager | None:
     scope = _scope.get()
     return scope.cache if scope is not None else None
@@ -350,8 +366,10 @@ class CollectionRuntime:
                              transport=transport, **kwargs)
 
     def post(self, url: str, *, source: str | None = None, deadline: float | None = None,
-             session_key: str = "public", **kwargs: Any) -> requests.Response:
-        return self._request("post", url, source=source, deadline=deadline, session_key=session_key, **kwargs)
+             session_key: str = "public", transport: Callable[..., Any] | None = None,
+             **kwargs: Any) -> requests.Response:
+        return self._request("post", url, source=source, deadline=deadline, session_key=session_key,
+                             transport=transport, **kwargs)
 
     def _request(self, method: str, url: str, *, source: str | None, deadline: float | None,
                  session_key: str, transport: Callable[..., Any] | None = None, **kwargs: Any) -> requests.Response:
@@ -449,7 +467,11 @@ def get(url: str, *, transport: Callable[..., Any] | None = None, **kwargs: Any)
     return runtime.get(url, transport=transport, **kwargs)
 
 
-def post(url: str, **kwargs: Any) -> requests.Response:
+def post(url: str, *, transport: Callable[..., Any] | None = None, **kwargs: Any) -> requests.Response:
     """传递只读查询的请求体，重试仍由调用方决定。"""
     runtime = current_runtime()
-    return runtime.post(url, **kwargs) if runtime is not None else requests.post(url, **kwargs)
+    if runtime is None:
+        return (transport or requests.post)(url, **kwargs)
+    if transport is None:
+        return runtime.post(url, **kwargs)
+    return runtime.post(url, transport=transport, **kwargs)

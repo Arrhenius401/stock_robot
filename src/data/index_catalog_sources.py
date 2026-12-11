@@ -1,7 +1,13 @@
 """官方指数目录的具名字段解析。"""
 from dataclasses import dataclass
+from datetime import datetime
 from math import isfinite
 from typing import Any
+
+from data.collection_runtime import collection_scope
+from data.collection_runtime import get as collection_get
+from data.collection_runtime import post as collection_post
+from data.collection_state import RefreshRecord, make_refresh_record
 
 
 @dataclass(frozen=True)
@@ -195,20 +201,16 @@ def parse_sw_catalog(rows: list[dict[str, Any]], expected_total: int, category: 
 
 def fetch_hsi_catalog() -> list[CatalogEntry]:
     """从恒生公开元数据接口采集目录。"""
-    import requests
-
     url = ('https://www.hsi.com.hk/api/wsit-hsi-ddoc-ea-public-website-proxy/'
            'v1/product-data/pub/indexes/metadata/v2')
-    response = requests.get(url, params={'data': 'allIndexes', 'language': 'zh-cn'}, timeout=10)
+    response = collection_get(url, params={'data': 'allIndexes', 'language': 'zh-cn'}, timeout=10)
     response.raise_for_status()
     return parse_hsi_catalog(response.json())
 
 
 def fetch_cni_catalog() -> list[CatalogEntry]:
     """采集国证目录，并用服务端总数拒绝截断。"""
-    import requests
-
-    response = requests.get('https://www.cnindex.com.cn/index/indexList',
+    response = collection_get('https://www.cnindex.com.cn/index/indexList',
         params={'channelCode': '-1', 'rows': '2000', 'pageNum': '1'}, timeout=10)
     response.raise_for_status()
     return parse_cni_catalog(response.json())
@@ -219,7 +221,6 @@ def fetch_csi_catalog(series: str) -> list[CatalogEntry]:
     from io import BytesIO
 
     import pandas as pd
-    import requests
 
     if series not in ('1', '2'):
         raise ValueError('中证目录系列无效')
@@ -228,7 +229,7 @@ def fetch_csi_catalog(series: str) -> list[CatalogEntry]:
         'pager': {'pageNum': 1, 'pageSize': 10},
         'indexFilter': {'indexSeries': [series]},
     }
-    response = requests.post('https://www.csindex.com.cn/csindex-home/exportExcel/indexAll/CH',
+    response = collection_post('https://www.csindex.com.cn/csindex-home/exportExcel/indexAll/CH',
                              json=payload, timeout=20)
     response.raise_for_status()
     if not response.content.startswith(b'PK'):
@@ -280,7 +281,8 @@ def sync_catalog(path, fetch, *, refresh: bool = False, ttl_seconds: int = 7 * 8
     previous_files = []
     writing = False
     try:
-        result = fetch()
+        with collection_scope(refresh=refresh):
+            result = fetch()
         hsi = bool(result) and all(item.provider == 'hsi' for item in result)
         pending = path.with_suffix('.aliases.pending')
         if hsi:
@@ -307,3 +309,21 @@ def sync_catalog(path, fetch, *, refresh: bool = False, ttl_seconds: int = 7 * 8
         if old is not None:
             return old, 'stale'
         raise
+
+
+def refresh_catalog_result(path, fetch, source: str) -> tuple[list[CatalogEntry], str, RefreshRecord]:
+    """显式刷新目录并区分新发布、保留旧快照和无可用快照。"""
+    attempted_at = datetime.now().astimezone()
+    try:
+        entries, status = sync_catalog(path, fetch, refresh=True)
+    except Exception as exc:  # noqa: BLE001 — 官方目录采集及发布隔离
+        import logging
+
+        logging.getLogger(__name__).warning("指数目录无可用快照 %s：%s", source, type(exc).__name__)
+        return [], "failed", make_refresh_record(source, "failed", attempted_at=attempted_at,
+                                                 error_kind="refresh_failed", error_message="目录更新失败")
+    if status == "stale":
+        return entries, status, make_refresh_record(source, "failed", attempted_at=attempted_at,
+                                                     error_kind="refresh_failed", error_message="目录更新失败，保留旧快照")
+    return entries, status, make_refresh_record(source, "complete", attempted_at=attempted_at,
+                                                 published=True)

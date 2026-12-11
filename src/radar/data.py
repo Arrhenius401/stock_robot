@@ -222,9 +222,7 @@ class AkShareETFDataProvider:
     @staticmethod
     def _akshare_spot() -> pd.DataFrame:
         """延迟导入 AkShare，避免导入 CLI 时发起第三方初始化。"""
-        import akshare as ak
-
-        frame: Any = ak.fund_etf_spot_em()
+        frame: Any = bounded_provider_call("akshare", "fund_etf_spot_em")
         return frame
 
     @staticmethod

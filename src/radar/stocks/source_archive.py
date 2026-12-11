@@ -10,6 +10,7 @@ import os
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -18,6 +19,13 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
+from data.collection_runtime import (
+    check_deadline,
+    collection_scope,
+    request_timeout,
+    source_request,
+)
+from data.collection_state import make_record
 from radar.stocks.atomic import replace_with_retry
 
 logger = logging.getLogger(__name__)
@@ -150,13 +158,13 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
                 with source_lock:
                     lock = host_locks.setdefault(host, Lock())
                 response = None
-                with lock:
+                with lock, source_request(host):
                     with state_lock:
                         if host in blocked:
                             raise ValueError('该来源本轮已因 429 停止')
                     for _attempt in range(3):
                         try:
-                            response = get(current, timeout=15, stream=True, allow_redirects=False)
+                            response = get(current, timeout=request_timeout(15), stream=True, allow_redirects=False)
                         except (requests.Timeout, requests.ConnectionError):
                             if failures >= 2:
                                 raise
@@ -193,6 +201,7 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
                             head = b''
                             with os.fdopen(descriptor, 'wb') as handle:
                                 for chunk in response.iter_content(chunk_size=65536):
+                                    check_deadline()
                                     if not chunk:
                                         continue
                                     head = (head + chunk)[:5]
@@ -234,8 +243,8 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
 
     results: dict[str, dict[str, Any]] = {}
     urls = list(dict.fromkeys(doc['source_url'] for doc in documents))
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        jobs = {executor.submit(fetch, url): url for url in urls}
+    with collection_scope(refresh=refresh), ThreadPoolExecutor(max_workers=2) as executor:
+        jobs = {executor.submit(copy_context().run, fetch, url): url for url in urls}
         for future in as_completed(jobs):
             url = jobs[future]
             result = future.result()
@@ -249,5 +258,16 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
     total = sum(path.stat().st_size for path in root.iterdir() if path.is_file() and not path.is_symlink())
     if total > _SOFT_LIMIT:
         warnings.append('公告归档超过 1GiB 软上限；仅提醒，不自动删除')
+    success = sum(item['status'] in ('downloaded', 'cached') for item in results.values())
+    if not results:
+        record = make_record('公告原文归档', 'empty')
+    elif success == len(results):
+        record = make_record('公告原文归档', 'complete',
+                             cache_status='cache' if all(item['status'] == 'cached' for item in results.values()) else 'live')
+    else:
+        record = make_record('公告原文归档', 'partial' if success else 'failed',
+                             error_kind='fetch_failed', error_message='有公告原文未能归档')
+    record.sources = [{'source': urlsplit(url).hostname or 'unknown', 'status': result['status'],
+                       'collected_at': result.get('fetched_at')} for url, result in results.items()]
     return {'items': items, 'warnings': warnings, 'archive_bytes': total,
-            'manifest_file': MANIFEST_FILENAME}
+            'manifest_file': MANIFEST_FILENAME, 'collection_record': record.model_dump(mode='json')}

@@ -13,6 +13,7 @@ import re
 import tempfile
 import time
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from filelock import FileLock
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pypdf import PdfReader
 
+from data.collection_runtime import collection_scope
 from data.collection_runtime import get as collection_get
 from data.collection_state import RefreshRecord, make_refresh_record
 from utils.paths import (
@@ -353,11 +355,11 @@ def refresh(csv_path: Path, json_path: Path, *,
             session: requests.Session | None = None,
             strict_counts: bool = True) -> HsicsSnapshot:
     """抓取并发布 HSICS 快照；任何结构冲突都不覆盖旧文件。"""
-    session = session or requests.Session()
-    f10 = fetch_f10_sectors(session, connect_symbols)
-    pdf_bytes, pdf_date = fetch_hsci_pdf(session)
-    pdf_members = parse_hsci_pdf_bytes(pdf_bytes)
-    counts = fetch_hsci_counts(session)
+    with collection_scope(refresh=True), (nullcontext(session) if session is not None else requests.Session()) as http:
+        f10 = fetch_f10_sectors(http, connect_symbols)
+        pdf_bytes, pdf_date = fetch_hsci_pdf(http)
+        pdf_members = parse_hsci_pdf_bytes(pdf_bytes)
+        counts = fetch_hsci_counts(http)
     baseline = validate_baseline(pdf_members, counts)
 
     pairs = [

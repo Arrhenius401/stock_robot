@@ -748,7 +748,7 @@ def create_app(
             fetch_cni_catalog,
             fetch_csi_catalog,
             fetch_hsi_catalog,
-            sync_catalog,
+            refresh_catalog_result,
         )
         from data.nasdaq_catalog import fetch_nasdaq_catalog
 
@@ -759,12 +759,11 @@ def create_app(
         if fetch is None:
             raise HTTPException(status_code=422, detail="不支持的指数目录来源")
         path = Path.cwd() / ".stock_robot" / f"index-catalog-{source}.json"
-        try:
-            entries, state = await asyncio.to_thread(sync_catalog, path, fetch, refresh=True)
-            return {"source": source, "state": state, "total": len(entries)}
-        except Exception as error:  # noqa: BLE001 — 第三方接口隔离，保留安全错误
-            logger.warning("指数目录更新失败 %s：%s", source, error)
-            return JSONResponse({"source": source, "state": "failed", "error": "目录更新失败"}, status_code=502)
+        entries, state, record = await asyncio.to_thread(refresh_catalog_result, path, fetch, source)
+        logger.info("指数目录刷新 %s", record)
+        if state == "failed":
+            return JSONResponse({"source": source, "state": state, "error": record.error_message}, status_code=502)
+        return {"source": source, "state": state, "total": len(entries)}
 
     def _content_response(payload: dict, kind: str, symbol: str, path: Path | None = None) -> dict:
         import base64

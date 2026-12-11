@@ -17,6 +17,7 @@ import requests
 import yaml
 from filelock import FileLock, Timeout
 
+from data.collection_runtime import collection_scope
 from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record, make_refresh_record
 from utils.paths import industry_mapping_path
@@ -87,7 +88,8 @@ def _get_with_retry(url: str, retries: int = 3, timeout: float = 15) -> str:
     """GET 带指数退避重试（网络/5xx 边界），返回响应文本"""
     for attempt in range(retries):
         try:
-            resp = collection_get(url, headers=_HEADERS, timeout=timeout)
+            with collection_scope():
+                resp = collection_get(url, headers=_HEADERS, timeout=timeout, transport=requests.get)
             resp.raise_for_status()
             return resp.text
         except (requests.RequestException, OSError) as e:

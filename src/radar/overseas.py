@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 import requests
 import yaml
 
+from data.collection_runtime import collection_scope
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from radar.models import RadarUniverse
 from utils.paths import resource_root
@@ -224,7 +226,8 @@ class OverseasService:
     def _fetch_result(self, mapping: dict[str, Any]) -> ValueResult[dict[str, Any]]:
         label = self._source_label(mapping)
         try:
-            payload = self._fetch(mapping)
+            with collection_scope():
+                payload = self._fetch(mapping)
         except Exception as exc:  # noqa: BLE001 — 第三方网络/响应隔离
             reason = self._reason(exc)
             return ValueResult(
@@ -265,7 +268,7 @@ class OverseasService:
             params = {'range': '1y', 'interval': '1d'}
         for index, url in enumerate(urls):
             try:
-                response = requests.get(url, params=params, timeout=12, headers={'User-Agent': 'Mozilla/5.0'})
+                response = collection_get(url, params=params, timeout=12, headers={'User-Agent': 'Mozilla/5.0'})
                 response.raise_for_status()
             except requests.RequestException:
                 if index == len(urls) - 1:
