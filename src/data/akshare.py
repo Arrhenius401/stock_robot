@@ -1133,6 +1133,11 @@ class AkShareAdapter(DataSource):
             daily_source if latest else "",
             "百度实测估值" if baidu_curves else "",
         ])))
+        if item.cache_degraded:
+            self._collection_diagnostics.record = make_record(
+                item._data_source, "partial", diagnostic=history_result.record,
+                collected_at=history_result.record.collected_at, cache_status="stale",
+            )
         return [item]
 
     @staticmethod
@@ -2078,6 +2083,7 @@ class AkShareAdapter(DataSource):
             self._record_collection_error("指数估值", ValueError("指数官方估值来源尚未核实"))
             return []
         provider = StrategyValuationProvider(timeout=10, request_timeout=(5, 10))
+        provider.refresh_cache = refresh
         value = provider.fetch(symbol, provider=entry.provider, include_daily_pe=entry.provider in {"csi", "sse"})
         if symbol == "000300":
             end = datetime.now().astimezone().date()
@@ -2094,6 +2100,12 @@ class AkShareAdapter(DataSource):
                 value = value.model_copy(update={
                     **monthly, "monthly_valuation_source": "乐咕乐股（AkShare）", "monthly_pe_source": monthly_pe_source,
                 })
+        if value is not None and provider.refresh_notes:
+            value.valuation_notes.extend(provider.refresh_notes)
+            self._collection_diagnostics.record = make_record(
+                "指数估值", "partial", cache_status="stale",
+                error_kind="refresh_failed", error_message="；".join(provider.refresh_notes),
+            )
         return [value] if value is not None else []
 
     @retry_on_network_error()

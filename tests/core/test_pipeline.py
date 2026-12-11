@@ -597,6 +597,12 @@ def test_us_financial_refresh_preserves_complete_cache(tmp_path, mocker):
     cached = pipeline.collect(*args, market="us", data_types=["financial"])
     assert cached.financial_data and cached.financial_data[-1].operating_cash_flow == 24
     assert cached.collection_records["financial"].cache_status == "cache"
+    mocker.patch("data.us_stock._load_statement", side_effect=TimeoutError)
+    failed = pipeline.collect(*args, market="us", data_types=["financial"], refresh_cache=True)
+    assert failed.financial_data is None
+    assert failed.collection_records["financial"].result_state == "failed"
+    assert failed.reference_data["financial"].financial_data == cached.financial_data
+    assert failed.reference_data["financial"].record.collected_at == cached.collection_records["financial"].collected_at
 
 
 def test_us_statement_cache_preserves_origin_through_collection(tmp_path, mocker):

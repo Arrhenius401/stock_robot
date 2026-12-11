@@ -40,6 +40,35 @@ def test_current_snapshot(tmp_path, mocker):
     request.assert_called_once_with(CURRENT_URL)
 
 
+def test_broad_index_refresh_reaches_cached_official_history(tmp_path, mocker):
+    from index.request_cache import IndexRequestCache
+
+    mocker.patch("utils.config.Config", return_value=mocker.Mock(config_dir=tmp_path))
+    mocker.patch.object(StrategyValuationProvider, "_factsheet", return_value={})
+    mocker.patch.object(StrategyValuationProvider, "_current_pb", return_value={})
+    sample = datetime.now().astimezone().date() - timedelta(days=1)
+    while sample.weekday() >= 5:
+        sample -= timedelta(days=1)
+    request = mocker.patch.object(StrategyValuationProvider, "_get_json", return_value={"data": [
+        {"indexCode": "000905", "tradeDate": sample.isoformat(), "close": 100, "peg": 12},
+    ]})
+    cache = IndexRequestCache(tmp_path / "index.db")
+    adapter = AkShareAdapter()
+    args = (adapter, "000905", "index_valuation")
+    first = cache.fetch_cached(*args)
+    assert first.rows[0].pe_ttm == 12 and first.record
+    assert cache.fetch_cached(*args).rows[0].pe_ttm == 12
+    request.return_value["data"][0]["peg"] = 13
+    refreshed = cache.fetch_cached(*args, refresh=True)
+    assert refreshed.rows[0].pe_ttm == 13 and refreshed.record
+    request.side_effect = TimeoutError
+    failed = cache.fetch_cached(*args, refresh=True)
+    assert failed.rows[0].pe_ttm == 13 and failed.record
+    assert failed.record.cache_status == "stale"
+    assert failed.record.collected_at == refreshed.record.collected_at
+    assert request.call_count == 3
+
+
 @pytest.mark.parametrize(('previous', 'change'), [(45, 5), (50, 0), (None, None)])
 def test_margin_common_days(mocker, previous, change):
     mocker.patch('akshare.stock_margin_sse', return_value=pd.DataFrame([
