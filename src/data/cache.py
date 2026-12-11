@@ -42,7 +42,8 @@ class CacheManager:
         return self._db_path.parent
 
     def publish_source_snapshot(self, kind: str, symbol: str, key: str, parsed: str,
-                                fetched_at: float, ttl: int, *, legacy_value: str | None = None) -> None:
+                                fetched_at: float, ttl: int, *, legacy_value: str | None = None,
+                                latest_by_date: tuple[str, str, str, int] | None = None) -> None:
         """同事务保存解析批次与当前快照。旧版迁移须命中原值，延迟请求只归档。"""
         revision = hashlib.sha256(parsed.encode()).hexdigest()
         with self._get_conn() as conn:
@@ -59,6 +60,15 @@ class CacheManager:
                 conn.execute("""INSERT INTO cache VALUES (?,?,?,?,?,?) ON CONFLICT(data_type,symbol,date_key)
                     DO UPDATE SET value=excluded.value, created_at=excluded.created_at, ttl_seconds=excluded.ttl_seconds
                     WHERE excluded.created_at >= cache.created_at""", (kind, symbol, key, parsed, fetched_at, ttl))
+            if latest_by_date is not None:
+                latest_kind, latest_symbol, latest_key, latest_ttl = latest_by_date
+                conn.execute("""INSERT INTO cache VALUES (?,?,?,?,?,?) ON CONFLICT(data_type,symbol,date_key)
+                    DO UPDATE SET value=excluded.value, created_at=excluded.created_at, ttl_seconds=excluded.ttl_seconds
+                    WHERE CASE WHEN json_valid(cache.value) THEN
+                        COALESCE(json_extract(cache.value,'$.date'), '') < json_extract(excluded.value,'$.date')
+                        OR (json_extract(cache.value,'$.date') = json_extract(excluded.value,'$.date')
+                            AND excluded.created_at >= cache.created_at)
+                    ELSE 1 END""", (latest_kind, latest_symbol, latest_key, parsed, fetched_at, latest_ttl))
 
     def _init_db(self):
         with self._get_conn() as conn:

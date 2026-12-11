@@ -61,7 +61,7 @@ class StrategyValuationProvider(StrategyDataProvider):
 
     def _factsheet(self, symbol: str, provider: str, end: date) -> dict:
         from index.valuation_factsheet import fetch_factsheet
-        return fetch_factsheet(symbol, provider, end, self.request_timeout or self.timeout)
+        return fetch_factsheet(symbol, provider, end, self.request_timeout or self.timeout, cache=self._cache)
 
     def _current_pb(self, symbol: str, end: date) -> dict:
         if symbol not in CURRENT_NAMES:
@@ -119,7 +119,8 @@ class StrategyValuationProvider(StrategyDataProvider):
                 return {}
             if snapshot.get("symbol") != symbol or sampled is None or not 0 <= (end - sampled).days <= max_age:
                 raise ValueError("官方快照代码、日期无效或已过期")
-            self._write_cached(kind, key, {"ok": True, "value": snapshot})
+            if kind != "valuation_factsheet" or "sha256" not in snapshot:
+                self._write_cached(kind, key, {"ok": True, "value": snapshot})
             return snapshot
         except Exception as exc:  # noqa: BLE001, RUF100 — 快照网络与 PDF 解析边界独立降级
             logger.warning("官方估值源 %s %s 失败: %s", kind, symbol, exc)

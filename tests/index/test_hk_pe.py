@@ -178,6 +178,9 @@ def test_hscei_month_end_snapshot(monkeypatch):
 
 
 def test_roundup_preserves_newer_date_and_survives_corrupt_cache(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
     from data.cache import CacheManager
     from data.collection_state import ValueResult, make_record
     from index import hk_roundup
@@ -188,11 +191,17 @@ def test_roundup_preserves_newer_date_and_survives_corrupt_cache(tmp_path, monke
     cache.put(*key, "{")
     month = {"date": "2026-11-30", "url": "https://www.hsi.com.hk/content/dam/month.pdf",
              "values": {"00001.01": [9.33, 4.13]}}
-    monkeypatch.setattr(hk_roundup, "_load_month", lambda: month)
+    monkeypatch.setattr(hk_roundup, "_get", lambda *_args, **_kwargs: SimpleNamespace(
+        content=b"pdf-sample", json=lambda: {"title": "Monthly Roundup (November)", "elements": {
+            "url": {"value": "/content/dam/wpb/hsil/en_hk/monthly_roundup/content/20261130T000000.pdf"}}},
+    ))
+    monkeypatch.setattr(hk_roundup, "_parse_month", lambda *_: month)
     result = hk_roundup.add_monthly_valuation("HSI:00001.01", "00001.01", cache, previous)
     assert result.value and result.value.dividend_yield == 4.13
     assert result.value.pe_snapshot == 9.33 and result.value.pe_ttm is None
-    monkeypatch.setattr(hk_roundup, "_load_month", lambda: {**month, "date": "2026-10-30"})
+    archived = cache.get_stale("hsi_roundup_by_month", "hk", "2026-11")
+    assert archived and json.loads(archived)["observations"] == 1 and json.loads(archived)["sha256"]
+    monkeypatch.setattr(hk_roundup, "_parse_month", lambda *_: {**month, "date": "2026-10-30"})
     result = hk_roundup.add_monthly_valuation("HSI:00001.01", "00001.01", cache, previous, refresh=True)
     assert result.value and result.value.date.isoformat() == "2026-11-30"
     assert result.record.cache_status == "stale"
