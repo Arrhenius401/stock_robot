@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 from pypdf import PdfReader
 
+from radar.stocks.source_archive import read_archived_pdf
+
 logger = logging.getLogger(__name__)
 _NUMBER = r"[-+]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?"
 _LABELS = {
@@ -216,23 +218,7 @@ def extract_archived_financials(archive_result: dict[str, Any], archive_dir: Pat
         try:
             if item.get("discovery_status") == "pending_review":
                 raise ValueError("公告发现结果尚待人工确认")
-            name = hashlib.sha256(url.encode()).hexdigest() + ".pdf"
-            path = root / name
-            if item.get("file") != name or path.is_symlink() or path.resolve().parent != root:
-                raise ValueError("文件名或路径不安全")
-            if item.get("status") not in {"downloaded", "cached"}:
-                raise ValueError("文件尚未成功归档")
-            if path.stat().st_size > 25 * 1024 * 1024:
-                raise ValueError("PDF 超过25MiB预算")
-            # 有界读取也覆盖 stat 之后文件增长的窗口，不一次载入超预算文件。
-            with path.open("rb") as stream:
-                payload = stream.read(25 * 1024 * 1024 + 1)
-            if len(payload) > 25 * 1024 * 1024:
-                raise ValueError("PDF 超过25MiB预算")
-            if not payload.startswith(b"%PDF-") or hashlib.sha256(payload).hexdigest() != item.get("sha256"):
-                raise ValueError("PDF 文件头或 SHA 校验失败")
-            if len(payload) != item.get("bytes"):
-                raise ValueError("PDF 长度校验失败")
+            payload = read_archived_pdf(root, item, max_bytes=25 * 1024 * 1024)
             reader = PdfReader(BytesIO(payload))
             if len(reader.pages) > 1000:
                 raise ValueError("PDF 超过1000页预算")

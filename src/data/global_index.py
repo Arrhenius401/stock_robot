@@ -9,8 +9,8 @@ from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
 
+from data.collection_runtime import get as collection_get
 from data.schemas import IndexClosePriceData, IndexPriceData
 
 GLOBAL_PRICE_SOURCE = "新浪全球指数历史"
@@ -65,7 +65,7 @@ def market_now() -> datetime:
 
 
 def fetch_naver_kospi_frame() -> pd.DataFrame:
-    response = requests.get(KOSPI_NAVER_DAILY, timeout=(4, 6))
+    response = collection_get(KOSPI_NAVER_DAILY, timeout=(4, 6))
     response.raise_for_status()
     chart = ElementTree.fromstring(response.content.decode("euc-kr")).find("./chartdata")
     if chart is None or chart.get("symbol") != "KOSPI" or chart.get("timeframe") != "day":
@@ -80,7 +80,7 @@ def fetch_naver_kospi_frame() -> pd.DataFrame:
 
 
 def fetch_stoxx_daily_frame() -> pd.DataFrame:
-    response = requests.get(STOXX_PRICE_PAGE, timeout=(3, 5))
+    response = collection_get(STOXX_PRICE_PAGE, timeout=(3, 5))
     response.raise_for_status()
     html = response.text
     if "EU0009658145" not in html or "(SX5E)" not in html:

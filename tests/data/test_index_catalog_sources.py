@@ -4,6 +4,41 @@ import pytest
 from data.index_catalog_sources import parse_cni_catalog, parse_hsi_catalog
 
 
+def test_workbook_snapshot_publishes_source_receipt_and_preserves_old_on_failed_replace(tmp_path, monkeypatch):
+    import json
+    import os
+    from datetime import UTC, datetime
+
+    from data.index_catalog_sources import (
+        CatalogEntry,
+        CatalogFileSnapshot,
+        load_catalog_snapshot,
+        sync_catalog,
+    )
+    from data.source_files import SourceFileReceipt
+
+    path = tmp_path / "catalog.json"
+    stamp = datetime(2026, 12, 11, tzinfo=UTC)
+    def snapshot(name):
+        entries = [CatalogEntry("csi:000300", "000300", name, "csi", "unknown", "unknown")]
+        return CatalogFileSnapshot(entries, "https://example.test/directory.xlsx", stamp,
+                                   SourceFileReceipt.from_content(name.encode()))
+
+    first = snapshot("沪深300")
+    assert sync_catalog(path, lambda: first, refresh=True) == (first.entries, "live")
+    old = path.read_bytes()
+    assert json.loads(old)["source"]["sha256"] == first.receipt.sha256
+
+    def interrupted(*_args):
+        raise OSError("替换中断")
+
+    monkeypatch.setattr(os, "replace", interrupted)
+    assert sync_catalog(path, lambda: snapshot("新版目录"), refresh=True) == (first.entries, "stale")
+    assert path.read_bytes() == old
+    assert load_catalog_snapshot(path) == first.entries
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_hsi_keeps_return_versions_and_excludes_other_regions():
     data = [
         {'indexCode': '00001.00', 'indexName': '恒生指数', 'indexSeriesCode': 'hsi', 'indexType': 'PI', 'regionId': 'hongkong', 'categoryFragment': 'market'},

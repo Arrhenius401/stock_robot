@@ -87,6 +87,13 @@ class HistoryStore:
                     missing_dates TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL,
                     PRIMARY KEY(source, market, adjustment, symbol)
                 );
+                CREATE TABLE IF NOT EXISTS daily_file_receipts (
+                    source TEXT NOT NULL, market TEXT NOT NULL, adjustment TEXT NOT NULL, symbol TEXT NOT NULL,
+                    sha256 TEXT NOT NULL, requested_start TEXT NOT NULL, requested_end TEXT NOT NULL,
+                    first_date TEXT NOT NULL, last_date TEXT NOT NULL, observations INTEGER NOT NULL,
+                    metadata TEXT NOT NULL,
+                    PRIMARY KEY(source, market, adjustment, symbol, sha256, requested_start, requested_end)
+                );
                 CREATE TABLE IF NOT EXISTS daily_target_series (
                     symbol TEXT NOT NULL, market TEXT NOT NULL, provider TEXT NOT NULL,
                     target_date TEXT NOT NULL, source TEXT NOT NULL, adjustment TEXT NOT NULL,
@@ -132,7 +139,8 @@ class HistoryStore:
                 row = conn.execute("SELECT * FROM daily_selected_series WHERE symbol=? AND market=? AND provider=?", (symbol, market, provider)).fetchone()
         return HistoryKey(row["source"], market, row["adjustment"], symbol) if row else None
 
-    def merge(self, key: HistoryKey, frame: pd.DataFrame, start: date, end: date, *, invalidate: bool = False, missing_dates: Sequence[date] = ()) -> None:
+    def merge(self, key: HistoryKey, frame: pd.DataFrame, start: date, end: date, *, invalidate: bool = False,
+              missing_dates: Sequence[date] = (), file_sources: Sequence[dict[str, Any]] = ()) -> None:
         """修订重叠行，复权变更时原子清除旧基准数据。"""
         normalized = normalize_history(frame, start, end)
         now = datetime.now().astimezone().isoformat()
@@ -147,6 +155,12 @@ class HistoryStore:
             requested_end = max(end.isoformat(), previous["requested_end"]) if previous and not invalidate else end.isoformat()
             conn.execute("INSERT OR REPLACE INTO daily_coverage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                          (*key.values, coverage[0], coverage[1], coverage[2], requested_start, requested_end, json.dumps([d.isoformat() for d in missing_dates]), now))
+            conn.executemany(
+                "INSERT OR IGNORE INTO daily_file_receipts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(*key.values, evidence["sha256"], start.isoformat(), end.isoformat(), values[0][4], values[-1][4],
+                  len(values), json.dumps(evidence, ensure_ascii=False))
+                 for evidence in file_sources if evidence.get("kind") == "source_file"],
+            )
 
 
 class HistorySynchronizer:
@@ -211,7 +225,8 @@ class HistorySynchronizer:
         gaps = set(self._gaps(combined, sync_start, sync_end, trading_days))
         if key == new_key:
             gaps |= known_gaps - set(combined["date"])
-        self.store.merge(new_key, downloaded, request_start, sync_end, invalidate=changed_adjustment, missing_dates=sorted(gaps))
+        self.store.merge(new_key, downloaded, request_start, sync_end, invalidate=changed_adjustment,
+                         missing_dates=sorted(gaps), file_sources=record.sources)
         self.store.select(new_key, self.provider_id)
         result = self.store.read(new_key, sync_start, end)
         self._validate(result, sync_start, end, trading_days)

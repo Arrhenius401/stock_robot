@@ -12,6 +12,7 @@ from core.registry import Registry
 from data.akshare import AkShareAdapter
 from data.base import CollectionResult
 from data.collection_policies import index_policy_for
+from data.collection_runtime import CollectionRuntime, current_runtime, request_deadline
 from data.collection_state import make_record
 from data.global_index import (
     GLOBAL_INDEX_MARKETS,
@@ -80,6 +81,8 @@ class IndexDataCollector:
 
     def _fetch_result(self, symbol: str, *, data_type: str, refresh: bool = False, **kwargs) -> CollectionResult:
         if not self.cache_requests:
+            if refresh and data_type == "index_valuation" and isinstance(self._adapter, AkShareAdapter):
+                kwargs["refresh"] = True
             return self._adapter.fetch_result(symbol, data_type=data_type, **kwargs)
         from index.request_cache import IndexRequestCache
         from utils.config import Config
@@ -123,6 +126,13 @@ class IndexDataCollector:
             if on_progress:
                 on_progress("collect", 1, 1, "指数数据采集完成")
             return ctx
+        if current_runtime() is None:
+            runtime = CollectionRuntime()
+            try:
+                with runtime.scope(refresh=refresh_cache):
+                    return self.collect(target, on_progress, refresh_cache=refresh_cache)
+            finally:
+                runtime.close(wait=False)
         profile = profile_for(target.market, target.index_style)
         ctx = IndexAnalysisContext(target=target, requested_instrument=target.requested_instrument)
         if target.index_style == "strategy" and target.market != "hk":
@@ -149,9 +159,12 @@ class IndexDataCollector:
                     source = "；".join(dict.fromkeys(url for url in urls if url)) or source
             if not source or source in {"AkShare", "来源未记录", "未记录"}:
                 source = {"index_macro": "AkShare宏观PMI／银行间利率接口", "index_capital_flow": "上交所、深交所融资融券汇总（AkShare）", "index_sentiment": "；".join(dict.fromkeys(str(item.get("source") or "来源未记录") for row in result.rows for item in getattr(row, "index_items", [])))}.get(kind) or "来源未记录"
+            collected_at = result.record.collected_at if result.record else None
+            if collected_at is None and (result.record is None or result.record.cache_status != "stale"):
+                collected_at = datetime.now().astimezone()
             ctx.collection_records[kind] = make_record(
                 source, state, diagnostic=result.record,
-                collected_at=result.record.collected_at if result.record and result.record.collected_at else datetime.now().astimezone(),
+                collected_at=collected_at,
                 cache_status=result.record.cache_status if result.record else "live",
                 error_kind="empty" if state == "failed" and not result.record else "")
             return result.rows
@@ -360,7 +373,11 @@ class IndexDataCollector:
             stage_ctx = ctx.model_copy(update={"collection_records": {}})
             deadline = time.monotonic() + timeout
             def worker() -> float:
-                run(step, stage_ctx)
+                try:
+                    with request_deadline(deadline):
+                        run(step, stage_ctx)
+                except TimeoutError:
+                    return float("inf")
                 return time.monotonic()
 
             future = start_network_request(worker, name=step[0])

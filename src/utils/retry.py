@@ -2,6 +2,7 @@
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
+from contextvars import copy_context
 from functools import wraps
 from http.client import RemoteDisconnected
 from threading import Thread
@@ -32,7 +33,7 @@ def start_network_request(request: Callable[[], _T], *, name: str) -> Future[_T]
         except Exception as exc:  # noqa: BLE001 — 网络线程将原始异常转交调用方
             future.set_exception(exc)
 
-    Thread(target=run, name=name, daemon=True).start()
+    Thread(target=copy_context().run, args=(run,), name=name, daemon=True).start()
     return future
 
 

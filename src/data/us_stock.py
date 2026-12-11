@@ -15,12 +15,17 @@ from zoneinfo import ZoneInfo
 
 import requests
 
-from data.analysis_cache import cached_result, observe_statement
+from data.analysis_cache import (
+    cached_result,
+    observe_statement,
+    observe_statement_failure,
+)
 from data.collection_runtime import current_cache, memoized, refresh_requested
 from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ, search_news
 from data.schemas import (
+    DataCollectionRecord,
     FinancialData,
     NewsData,
     PriceData,
@@ -28,6 +33,7 @@ from data.schemas import (
     RawSentimentItem,
     ValuationData,
 )
+from data.source_selection import select_history
 from data.us_industry import _code, normalize_us_code
 from utils.numbers import is_finite_number, parse_cn_number
 
@@ -299,63 +305,67 @@ def _sina_history(ticker: str, start: date, end: date) -> list[PriceData]:
     return _parse_price_frame(frame, ticker, start, end, "新浪美股行情（前复权）")
 
 
-def _eastmoney_history(ticker: str, start: date, end: date) -> list[PriceData]:
+def _eastmoney_history(
+    ticker: str, start: date, end: date, *, minimum: int, minimum_end: date | None,
+) -> list[PriceData]:
     import akshare as ak
 
-    best: list[PriceData] = []
-    for market in _EASTMONEY_MARKETS:
-        try:
-            frame: Any = ak.stock_us_hist(
-                symbol=f"{market}.{ticker}", period="daily",
-                start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"),
-                adjust="qfq",
-            )
-            if frame is None or frame.empty:
-                continue
-            rows = _parse_price_frame(frame, ticker, start, end, "东方财富美股行情（前复权）")
-            if len(rows) > len(best):
-                best = rows
-            if len(best) >= 60:
-                break
-        except Exception as error:  # noqa: BLE001 — 第三方备源边界，保留首选结果
-            logger.warning("东财美股行情备源失败 %s/%s: %s", ticker, market, type(error).__name__)
-    return best
+    def fetch(market: str) -> list[PriceData]:
+        frame: Any = ak.stock_us_hist(
+            symbol=f"{market}.{ticker}", period="daily",
+            start_date=start.strftime("%Y%m%d"), end_date=end.strftime("%Y%m%d"),
+            adjust="qfq",
+        )
+        if frame is None or frame.empty:
+            return []
+        return _parse_price_frame(frame, ticker, start, end, "东方财富美股行情（前复权）")
+
+    def on_error(source: str, error: Exception) -> None:
+        logger.debug("%s：%s", source, type(error).__name__)
+
+    return select_history(
+        [(f"东方财富美股行情 {market}", lambda market=market: fetch(market)) for market in _EASTMONEY_MARKETS],
+        on_error, minimum=minimum,
+        validate=(lambda rows: rows[-1].trade_date >= minimum_end) if minimum_end is not None else None,
+    )
 
 
-def us_history(ticker: str, start: date | None = None, end: date | None = None,
-               *, diagnostics: list[dict[str, Any]] | None = None) -> list[PriceData]:
-    """近一年前复权日线；新浪为主源，东财为不拼接的备用整份。"""
+def us_history(
+    ticker: str, start: date | None = None, end: date | None = None, *,
+    minimum_points: int = 60, minimum_end_date: date | None = None,
+    diagnostics: list[dict[str, Any]] | None = None,
+) -> list[PriceData]:
+    """近一年前复权日线，优先采用达到覆盖和日期要求的整段行情。"""
     ticker = normalize_us_code(ticker)
     today = datetime.now(HK_TZ).date()
     end_date = min(end or today, today)
     start_date = start or (end_date - timedelta(days=365))
     if start_date > end_date:
         raise ValueError("美股行情起始日期晚于结束日期")
-    best: list[PriceData] = []
-    errors: list[str] = []
-    sources = diagnostics if diagnostics is not None else []
-    try:
-        rows = _sina_history(ticker, start_date, end_date)
-        sources.append({"source": "新浪美股行情", "status": "ok", "rows": len(rows), "error": ""})
-        if len(rows) >= 60:
-            return rows
-        best = rows
-    except Exception as error:  # noqa: BLE001 — 第三方主源边界，切换到备用整份
-        logger.warning("新浪美股行情失败 %s: %s", ticker, type(error).__name__)
-        errors.append(f"新浪：{type(error).__name__}")
-        sources.append({"source": "新浪美股行情", "status": "failed", "rows": 0, "error": type(error).__name__})
-    try:
-        rows = _eastmoney_history(ticker, start_date, end_date)
-        sources.append({"source": "东方财富美股行情", "status": "ok", "rows": len(rows), "error": ""})
-        if len(rows) > len(best):
-            best = rows
-    except Exception as error:  # noqa: BLE001 — 第三方备源边界，保留主源结果
-        logger.warning("东财美股行情失败 %s: %s", ticker, type(error).__name__)
-        errors.append(f"东财：{type(error).__name__}")
-        sources.append({"source": "东方财富美股行情", "status": "failed", "rows": 0, "error": type(error).__name__})
-    if not best:
-        raise ValueError("未取得美股行情" + ("；" + "；".join(errors) if errors else ""))
-    return best
+    minimum = max(60, minimum_points)
+    attempts = diagnostics if diagnostics is not None else []
+
+    def checked(source: str, rows: list[PriceData]) -> list[PriceData]:
+        if not rows:
+            raise ValueError("没有合法行情")
+        if minimum_end_date is not None and max(row.trade_date for row in rows) < minimum_end_date:
+            raise ValueError("行情截止日期早于已知成功历史")
+        attempts.append({"source": source, "status": "ok", "rows": len(rows), "error": ""})
+        return rows
+
+    def on_error(source: str, error: Exception) -> None:
+        reason = str(error) if isinstance(error, ValueError) else type(error).__name__
+        attempts.append({"source": source, "status": "failed", "rows": 0, "error": reason})
+
+    sina, eastmoney = "新浪美股行情", "东方财富美股行情"
+    rows = select_history([
+        (sina, lambda: checked(sina, _sina_history(ticker, start_date, end_date))),
+        (eastmoney, lambda: checked(eastmoney, _eastmoney_history(
+            ticker, start_date, end_date, minimum=minimum, minimum_end=minimum_end_date))),
+    ], on_error, minimum=minimum)
+    if not rows:
+        raise ValueError("未取得满足截止日期要求的美股行情")
+    return rows
 
 
 def _balance_statement(ticker: str) -> dict[str, dict[str, Any]]:
@@ -438,7 +448,8 @@ def _statement(ticker: str, statement: str, *, refresh_cache: bool = False) -> d
                     lambda: cached_result(current_cache(), "us_statement", _code(ticker), identity,
                                          STATEMENT_TTL, lambda: _load_statement(ticker, statement),
                                          _valid_statement, refresh=refresh, order_key=lambda rows: max(rows)))
-    observe_statement(result, _code(ticker), statement)
+    if result.value:
+        observe_statement(result, _code(ticker), statement)
     return result.value
 
 
@@ -571,13 +582,24 @@ def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = Fa
     ticker = normalize_us_code(ticker)
     refresh_kwargs = {"refresh_cache": True} if refresh_cache else {}
     income = _statement(ticker, "综合损益表", **refresh_kwargs)
-    try:
-        balance = _statement(ticker, "资产负债表", **refresh_kwargs)
-    except (requests.RequestException, ValueError, TypeError, KeyError) as error:
-        logger.warning("美股资产负债表失败 %s: %s", ticker, error)
-        balance = {}
-    cash = _statement(ticker, "现金流量表", **refresh_kwargs)
-    periods = sorted(set(income) & (set(balance) | set(cash)))[-max_periods:]
+    unavailable = []
+
+    def supplement(statement: str) -> dict[str, dict[str, Any]]:
+        try:
+            rows = _statement(ticker, statement, **refresh_kwargs)
+            if rows:
+                return rows
+            reason = "未返回有效数据"
+        except Exception as error:  # noqa: BLE001 — 补充报表的第三方请求失败时保留已取得报表
+            logger.warning("美股%s失败 %s: %s", statement, ticker, type(error).__name__)
+            reason = "请求超时" if "Timeout" in type(error).__name__ else "请求失败"
+        unavailable.append(f"{statement}{reason}")
+        observe_statement_failure(_code(ticker), statement, reason)
+        return {}
+
+    balance = supplement("资产负债表")
+    cash = supplement("现金流量表")
+    periods = sorted(income)[-max_periods:]
     if not periods:
         raise ValueError("美股单季报没有可用报告期")
 
@@ -707,8 +729,9 @@ def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = Fa
     latest = rows[-1]
     required = (latest.revenue, latest.net_profit, latest.total_assets,
                 latest.total_equity, latest.operating_cash_flow)
-    latest.financial_selection_status = "complete" if all(
-        is_finite_number(value) for value in required) else "partial"
+    latest.financial_selection_status = (
+        "complete" if periods[-1] in balance and all(is_finite_number(value) for value in required) else "partial"
+    )
     latest.financial_selection_note = (
         f"报告期按财季月末展示（源报告日 {date.fromisoformat(periods[-1]).isoformat()}）；"
         "最近四个财季合计为 TTM；期间/币种按源三表逐行保留，缺失不推断；不推断换汇或 ADR 每股比例"
@@ -719,6 +742,12 @@ def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = Fa
             f"仅有 {len(rows)} 个财季；TTM/ROE/PS 需四个财季，暂不计算；"
             "期间/币种按源三表逐行保留，缺失不推断"
         )
+    if unavailable:
+        latest.financial_selection_note += "；" + "、".join(unavailable)
+    elif periods[-1] not in balance or periods[-1] not in cash:
+        absent = [name for name, table in (("资产负债表", balance), ("现金流量表", cash))
+                  if periods[-1] not in table]
+        latest.financial_selection_note += "；最新损益报告期缺少同日" + "、".join(absent)
     if ticker == "BRK.B":
         latest.financial_selection_note += "；F10 代码变体 BRK_B，伯克希尔哈撒韦-B 公司整体报表"
     if latest.field_sources.get("total_assets"):
@@ -821,6 +850,8 @@ def us_valuation(ticker: str) -> list[ValuationData]:
     for metric, key in BAIDU_METRICS.items():
         try:
             points = _baidu_metric(ticker, metric)
+            if not points:
+                raise ValueError("缺少有效估值历史")
             curves[key] = points
         except Exception as error:  # noqa: BLE001 — 第三方估值边界，保留另一指标
             logger.warning("百度美股%s获取失败 %s: %s", metric, ticker, type(error).__name__)
@@ -837,6 +868,7 @@ def us_valuation(ticker: str) -> list[ValuationData]:
     pb, pb_as_of = latest("pb")
     market_cap = None
     market_cap_as_of = None
+    market_cap_source = "新浪美股快照"
     try:
         quote = us_quote(ticker)
         raw_cap = quote.get("market_cap")
@@ -845,6 +877,16 @@ def us_valuation(ticker: str) -> list[ValuationData]:
                             or _parse_date(str(quote.get("quoted_at") or "")[:10]))
     except Exception as error:  # noqa: BLE001 — 快照边界，PS 派生失败不影响 PE/PB
         logger.warning("美股总市值快照失败 %s: %s", ticker, type(error).__name__)
+    if market_cap is None or market_cap <= 0 or market_cap_as_of is None:
+        from data.us_nasdaq import SOURCE
+        from data.us_nasdaq import market_cap as nasdaq_market_cap
+
+        try:
+            market_cap, cap_stamp = nasdaq_market_cap(ticker, now=datetime.now(US_TZ))
+            market_cap_as_of = cap_stamp.date()
+            market_cap_source = SOURCE
+        except Exception as error:  # noqa: BLE001 — 备用市值失败只影响 PS
+            logger.warning("Nasdaq 美股总市值不可用 %s: %s", ticker, type(error).__name__)
     dates = [value for value in (pe_as_of, pb_as_of) if value is not None]
     notes = []
     if pe is not None and pe_as_of is not None:
@@ -854,11 +896,11 @@ def us_valuation(ticker: str) -> list[ValuationData]:
     notes.append("历史分位按百度近一年曲线与行情交易日对齐；历史低分位不等于低风险")
     if market_cap is not None:
         notes.append(
-            f"PS(TTM)：新浪美股快照总市值（{market_cap_as_of.isoformat() if market_cap_as_of else '日期未记录'}）"
+            f"PS(TTM)：{market_cap_source}总市值（{market_cap_as_of.isoformat() if market_cap_as_of else '日期未记录'}）"
             "÷ 东财 TTM 营收派生，仅披露"
         )
     else:
-        notes.append("PS(TTM)：未取得新浪总市值，暂不派生")
+        notes.append("PS(TTM)：未取得美股总市值，暂不派生")
     item = ValuationData(
         symbol=ticker,
         date=max(dates) if dates else datetime.now(HK_TZ).date(),
@@ -866,9 +908,12 @@ def us_valuation(ticker: str) -> list[ValuationData]:
         pb=pb,
         pe_as_of=pe_as_of,
         pb_as_of=pb_as_of,
+        pe_source="百度美股估值" if pe is not None else "",
         pb_source="百度美股估值" if pb is not None else "",
         market_cap=market_cap,
         market_cap_as_of=market_cap_as_of,
+        market_cap_source=market_cap_source if market_cap is not None else "",
+        market_cap_currency="USD" if market_cap is not None else "",
         pe_history=curves.get("pe", {}),
         pb_history=curves.get("pb", {}),
         history_source="百度美股估值（近一年）",
@@ -906,24 +951,29 @@ def us_valuation(ticker: str) -> list[ValuationData]:
         item.history_window_label = "近五年"
     else:
         item.valuation_notes.append("百度五年估值暂不可用，保留原近一年数据")
-    if not item.pb_history:
-        start = now.date() - timedelta(days=365)
-        item.pb_history = {day: value for day, value in item.extended_pb_history.items() if day >= start}
-        if item.pb_history:
-            item.pb_as_of = max(item.pb_history)
-            item.pb = item.pb_history[item.pb_as_of]
-            item.pb_source = "百度美股估值"
-            item.failed_components = [key for key in item.failed_components if key != "pb_history"]
-            item.cache_degraded = bool(item.failed_components)
-            item.valuation_notes.append("近一年PB失败，使用同源五年曲线最近一年切片")
-        elif not item.extended_pb_history:
-            try:
-                item.pb, item.pb_as_of = _tencent_pb(ticker)
-                if item.pb is not None:
-                    item.pb_source = "腾讯美股快照PB"
-                    item.valuation_notes.append("腾讯美股快照PB；无同源历史，不计算历史分位")
-            except Exception as error:  # noqa: BLE001 — 第三方快照边界
-                logger.warning("腾讯美股PB失败 %s: %s", ticker, error)
+    start = now.date() - timedelta(days=365)
+    for key, field in (("pe", "pe_ttm"), ("pb", "pb")):
+        component = f"{key}_history"
+        if getattr(item, component):
+            continue
+        history = {day: value for day, value in getattr(item, f"extended_{component}").items() if day >= start}
+        if history:
+            period = max(history)
+            setattr(item, component, history)
+            setattr(item, f"{key}_as_of", period)
+            setattr(item, field, history[period])
+            setattr(item, f"{key}_source", "百度美股估值")
+            item.failed_components = [name for name in item.failed_components if name != component]
+            item.valuation_notes.append(f"近一年{key.upper()}失败，使用同源五年曲线最近一年切片（截至 {period}）")
+    item.cache_degraded = bool(item.failed_components)
+    if not item.pb_history and not item.extended_pb_history:
+        try:
+            item.pb, item.pb_as_of = _tencent_pb(ticker)
+            if item.pb is not None:
+                item.pb_source = "腾讯美股快照PB"
+                item.valuation_notes.append("腾讯美股快照PB；无同源历史，不计算历史分位")
+        except Exception as error:  # noqa: BLE001 — 第三方快照边界
+            logger.warning("腾讯美股PB失败 %s: %s", ticker, error)
     if item.pe_ttm is None and item.pb is None and not (item.market_cap is not None and is_finite_number(item.market_cap) and item.market_cap > 0):
         raise ValueError("美股估值不可用")
     snapshot_dates = [day for day in (item.pe_as_of, item.pb_as_of) if day is not None]
@@ -941,7 +991,7 @@ def _safe_url(value: str) -> bool:
     return value.startswith(("https://", "http://")) and "\n" not in value and "\r" not in value
 
 
-def us_news(ticker: str, name: str = "") -> list[NewsData]:
+def us_news(ticker: str, name: str = "", *, observations: list[DataCollectionRecord] | None = None) -> list[NewsData]:
     """东财关键词检索：中文名 + 代码，近 30 天，最多 20 条，仅作新闻参考。"""
     now = datetime.now(HK_TZ)
     today = now.date()
@@ -955,24 +1005,28 @@ def us_news(ticker: str, name: str = "") -> list[NewsData]:
             logger.debug("美股新闻名称补取失败 %s: %s", ticker, type(error).__name__)
     if candidate_name and candidate_name.upper() != ticker.upper() and not candidate_name.isdigit():
         queries.append(candidate_name)
-    errors: list[str] = []
     rows: list[dict[str, Any]] = []
     succeeded = 0
     for query in queries:
         try:
-            rows.extend(search_news(query))
+            found = search_news(query)
+            rows.extend(found)
             succeeded += 1
+            if observations is not None:
+                observations.append(make_record("东方财富关键词新闻检索", "complete" if found else "empty",
+                                                collected_at=now))
         except Exception as error:  # noqa: BLE001 — 单关键词检索边界，保留部分成功
             logger.warning("美股新闻查询失败 %s/%s: %s", ticker, query, type(error).__name__)
-            errors.append(query)
-    from data.us_filings import fetch_filings
+            if observations is not None:
+                observations.append(make_record("东方财富关键词新闻检索", "failed",
+                                                error_kind="fetch_failed", error_message="关键词查询失败"))
+    from data.us_filings import fetch_filings_result
 
-    announcements = []
-    try:
-        announcements = fetch_filings(ticker)
-    except Exception as error:  # noqa: BLE001 — SEC 独立来源边界，保留新闻结果
-        logger.warning("SEC 公告失败 %s: %s", ticker, type(error).__name__)
-    if not succeeded and not announcements:
+    filings = fetch_filings_result(ticker)
+    announcements = filings.value or []
+    if observations is not None:
+        observations.append(filings.record)
+    if not succeeded and not announcements and filings.record.result_state == "failed":
         raise RuntimeError("美股新闻暂时获取失败")
 
     items: list[RawSentimentItem] = []
@@ -1019,17 +1073,18 @@ def us_news(ticker: str, name: str = "") -> list[NewsData]:
     result.announcement_items = announcements
     result._raw_sentiment = RawSentimentData(symbol=ticker, fetch_date=today, items=items)
     result._data_source = "东方财富关键词新闻检索"
-    if errors:
-        logger.warning("美股新闻部分关键词失败 %s: %s", ticker, ",".join(errors))
     return [result]
 
 
 def us_ttm(financials: list[FinancialData]) -> dict[str, float | None]:
     """最近四个财季合计；不足四期返回空值，不补造。"""
     rows = sorted(financials, key=lambda item: item.fiscal_quarter)[-4:]
-    if len(rows) < 4:
-        return {"revenue": None, "net_profit": None, "operating_cash_flow": None,
-                "equity": rows[-1].common_equity or rows[-1].total_equity if rows else None}
+    equity = (rows[-1].common_equity or rows[-1].total_equity or rows[-1].parent_equity) if rows else None
+    sec_window = any(row.financial_source == "SEC XBRL" for row in rows)
+    if len(rows) < 4 or (sec_window and not all(
+        b.period_start == a.fiscal_quarter + timedelta(days=1) for a, b in pairwise(rows)
+    )):
+        return {"revenue": None, "net_profit": None, "operating_cash_flow": None, "equity": equity}
     def total(field: str) -> float | None:
         from data.financial_metrics import native_amounts
 
@@ -1041,5 +1096,5 @@ def us_ttm(financials: list[FinancialData]) -> dict[str, float | None]:
         "revenue": total("revenue"),
         "net_profit": total("net_profit"),
         "operating_cash_flow": total("operating_cash_flow"),
-        "equity": rows[-1].common_equity or rows[-1].total_equity,
+        "equity": equity,
     }

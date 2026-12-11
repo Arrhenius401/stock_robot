@@ -17,7 +17,7 @@ from typing import Any
 from radar.stocks.announcement_discovery import discover_announcements
 from radar.stocks.dividend_review import build_review_packet
 from radar.stocks.financial_extract import extract_archived_financials
-from radar.stocks.source_archive import collect_documents
+from radar.stocks.source_archive import collect_documents, verify_archived_pdf
 from stock_robot.dividend_materials import DEFAULT_HOSTS, prepare_candidates
 
 logger = logging.getLogger(__name__)
@@ -90,34 +90,13 @@ def _validate_archive(archived: dict[str, Any], directory: Path) -> None:
     items = archived.get("items", [])
     if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
         raise ValueError("归档items必须为对象列表")
-    root = directory.resolve()
     for item in items:
         if item.get("status") not in {"downloaded", "cached"}:
             continue
-        url = item.get("source_url")
-        if not isinstance(url, str) or not url:
-            raise ValueError("成功归档PDF缺少来源URL")
-        name = _sha(url.encode("utf-8")) + ".pdf"
-        path = directory / name
-        if item.get("file") != name or path.is_symlink() or path.resolve().parent != root:
-            raise ValueError("归档PDF文件名或路径与来源URL不符")
-        if (type(item.get("bytes")) is not int or item["bytes"] <= 0
-                or not isinstance(item.get("sha256"), str)
-                or re.fullmatch(r"[0-9a-f]{64}", item["sha256"]) is None):
-            raise ValueError("归档PDF长度或SHA256元数据无效")
-        digest, size = hashlib.sha256(), 0
         try:
-            with path.open("rb") as stream:
-                if stream.read(5) != b"%PDF-":
-                    raise ValueError("归档PDF文件头不符")
-                stream.seek(0)
-                for chunk in iter(lambda: stream.read(65536), b""):
-                    digest.update(chunk)
-                    size += len(chunk)
+            verify_archived_pdf(directory, item)
         except OSError as exc:
-            raise ValueError(f"归档PDF缺失或不可读取：{name}") from exc
-        if size != item["bytes"] or digest.hexdigest() != item["sha256"]:
-            raise ValueError("归档PDF真实长度或SHA256校验失败，拒绝复用")
+            raise ValueError("归档PDF缺失或不可读取") from exc
 
 
 def _limited(value: Any) -> bool:

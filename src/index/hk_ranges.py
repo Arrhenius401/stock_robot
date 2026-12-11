@@ -1,5 +1,4 @@
 """用恒生全市场日报补充已核验收盘记录的日内高低点。"""
-import hashlib
 import json
 import logging
 import math
@@ -15,6 +14,7 @@ import xlrd
 
 from data.cache import CacheManager
 from data.schemas import IndexClosePriceData, IndexRangePriceData
+from data.source_files import SourceFileReceipt, ingest_source_file
 from index.hk_daily import _BASE, _request
 from utils.config import Config
 
@@ -78,14 +78,20 @@ def workbook_cells(content: bytes) -> bytes:
 
 
 def store_day(conn: sqlite3.Connection, day: date, content: bytes) -> None:
-    rows = read_ranges(content, day)
-    cells = workbook_cells(content)
-    with conn:
-        conn.execute("""INSERT OR IGNORE INTO daily_sources(day,sha256,resource,parser,observations,cells)
-                       VALUES(?,?,?,1,?,?)""",
-                     (str(day), hashlib.sha256(content).hexdigest(), _resource(day), len(rows), cells))
-        conn.execute("DELETE FROM ranges WHERE day=?", (str(day),))
-        conn.executemany("INSERT INTO ranges VALUES (?,?,?,?,?)", rows)
+    def parse(raw: bytes, _: SourceFileReceipt) -> tuple[list[tuple], bytes]:
+        return read_ranges(raw, day), workbook_cells(raw)
+
+    def publish(parsed: tuple[list[tuple], bytes], receipt: SourceFileReceipt) -> SourceFileReceipt:
+        rows, cells = parsed
+        with conn:
+            conn.execute("""INSERT OR IGNORE INTO daily_sources(day,sha256,resource,parser,observations,cells)
+                           VALUES(?,?,?,1,?,?)""",
+                         (str(day), receipt.sha256, _resource(day), len(rows), cells))
+            conn.execute("DELETE FROM ranges WHERE day=?", (str(day),))
+            conn.executemany("INSERT INTO ranges VALUES (?,?,?,?,?)", rows)
+        return receipt
+
+    ingest_source_file(content, parse=parse, publish=publish)
 
 
 def _resource(day: date) -> str:

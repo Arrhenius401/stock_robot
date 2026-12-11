@@ -19,6 +19,9 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from data.collection_runtime import collection_scope
+from data.collection_runtime import post as collection_post
+from data.collection_state import make_record
 from radar.stocks.atomic import replace_with_retry
 
 logger = logging.getLogger(__name__)
@@ -160,7 +163,7 @@ def discover_announcements(companies: list[dict[str, Any]], as_of: date, cache_d
     if root.is_symlink():
         raise ValueError('缓存目录不能是符号链接')
     start = date(as_of.year - 3, 1, 1)
-    post = http_post or requests.post
+    post = http_post or collection_post
     stopped = False
     requested = False
     last_capture: dict[str, Any] = {}
@@ -194,8 +197,14 @@ def discover_announcements(companies: list[dict[str, Any]], as_of: date, cache_d
             requested = True
             response = None
             try:
-                response = post(url, data=body, timeout=(15, 15), allow_redirects=False,
-                                headers={'User-Agent': 'StockRobot/1.0', 'Referer': 'https://www.cninfo.com.cn/'})
+                with collection_scope(refresh=refresh):
+                    try:
+                        response = post(url, data=body, timeout=(15, 15), allow_redirects=False,
+                                        headers={'User-Agent': 'StockRobot/1.0', 'Referer': 'https://www.cninfo.com.cn/'})
+                    except requests.HTTPError as error:
+                        if error.response is None:
+                            raise
+                        response = error.response
                 status = response.status_code
                 if status == 429:
                     stopped = True
@@ -307,6 +316,16 @@ def discover_announcements(companies: list[dict[str, Any]], as_of: date, cache_d
     if cache_bytes > 1024 ** 3:
         warnings.append('公告发现缓存超过 1GiB 软上限，未自动删除')
         logger.warning('%s', warnings[-1])
+    complete = sum(row['status'] == 'query_scope_complete' for row in records)
+    if not records:
+        collection_record = make_record('巨潮资讯公告', 'empty')
+    elif complete == len(records):
+        collection_record = make_record('巨潮资讯公告', 'complete', cache_status='live' if requested else 'cache')
+    else:
+        state = 'partial' if complete or all_documents else 'failed'
+        collection_record = make_record('巨潮资讯公告', state, error_kind='rate_limited' if stopped else 'incomplete',
+                                        error_message='部分公司公告查询未完成' if state == 'partial' else '公司公告查询未完成')
     return {'as_of': as_of.isoformat(), 'companies': records, 'documents': list(all_documents.values()),
             'source_stopped': stopped, 'rule_enabled': False, 'financial_verified': False,
-            'cache_bytes': cache_bytes, 'warnings': warnings, 'diagnostics': diagnostics}
+            'cache_bytes': cache_bytes, 'warnings': warnings, 'diagnostics': diagnostics,
+            'collection_record': collection_record.model_dump(mode='json')}

@@ -13,6 +13,7 @@ dependencies = [
     "pydantic>=2.0",
     "pyyaml>=6.0",
     "akshare>=1.14",
+    "baostock>=0.9.4,<0.10",
     "pandas>=2.0",
     "pypdf>=5,<7",  # 解析官方指数单张中的月末估值
     "jinja2>=3.1",

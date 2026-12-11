@@ -61,12 +61,16 @@ def test_hk_history_rejects_bad_ohlc_and_date(mocker):
     assert len(rows) == 2
 
 
-@pytest.mark.parametrize(("pe_points", "pb_points", "expected"), [
-    ([["2026-10-18", "14"], ["2026-10-19", "15"]], [["2026-10-18", "3"]], (date(2026, 10, 18), 14, 3)),
-    ([["2026-10-18", "14"]], [["2026-10-19", "3"]], (date(2026, 10, 19), None, 3)),
-    ([["2026-10-19", "14"]], [], (date(2026, 10, 19), 14, None)),
+@pytest.mark.parametrize(("pe_points", "pb_points", "expected_pe", "expected_pb"), [
+    ([["2026-10-18", "14"], ["2026-10-19", "15"]], [["2026-10-18", "3"]],
+     (date(2026, 10, 19), 15), (date(2026, 10, 18), 3)),
+    ([["2026-10-18", "14"]], [["2026-10-19", "3"]],
+     (date(2026, 10, 18), 14), (date(2026, 10, 19), 3)),
+    ([["2026-10-19", "14"]], [], (date(2026, 10, 19), 14), (None, None)),
 ])
-def test_baidu_valuation_uses_real_common_date_and_partial_diagnostic(mocker, pe_points, pb_points, expected):
+def test_baidu_valuation_keeps_each_observation_date_and_partial_diagnostic(
+    mocker, pe_points, pb_points, expected_pe, expected_pb,
+):
     mocker.patch("data.akshare.stock_snapshot", side_effect=TimeoutError())
     def response(_url, *, params, timeout):
         assert timeout == 10
@@ -78,14 +82,16 @@ def test_baidu_valuation_uses_real_common_date_and_partial_diagnostic(mocker, pe
     adapter = AkShareAdapter()
     rows = adapter.fetch("00700.HK", market="hk", data_type="valuation")
     assert len(rows) == 1
-    assert (rows[0].date, rows[0].pe_ttm, rows[0].pb) == expected
+    assert (rows[0].pe_as_of, rows[0].pe_ttm) == expected_pe
+    assert (rows[0].pb_as_of, rows[0].pb) == expected_pb
+    assert rows[0].date == date(2026, 10, 19)
+    assert rows[0].cache_degraded
     assert "百度" in rows[0]._data_source
     assert request.call_count == 2
     diagnostic = adapter.get_collection_error()
     assert diagnostic is not None
     assert "东方财富" in diagnostic.error_message
-    if expected[1] is None:
-        assert "共同日期" in diagnostic.error_message
+    assert "东方财富港股估值对比" in diagnostic.error_message
 
 
 def test_hk_backup_success_preserves_primary_failure(mocker):

@@ -7,9 +7,11 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -18,6 +20,13 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 
+from data.collection_runtime import (
+    check_deadline,
+    collection_scope,
+    request_timeout,
+    source_request,
+)
+from data.collection_state import make_record
 from radar.stocks.atomic import replace_with_retry
 
 logger = logging.getLogger(__name__)
@@ -63,11 +72,43 @@ def _filename(url: str) -> str:
     return hashlib.sha256(url.encode('utf-8')).hexdigest() + '.pdf'
 
 
+def _archive_path(root: Path, url: str, record: dict[str, Any]) -> Path:
+    digest = record.get('sha256')
+    if not url or not isinstance(digest, str) or re.fullmatch(r'[0-9a-f]{64}', digest) is None:
+        raise ValueError('归档PDF缺少来源或有效摘要')
+    name = record.get('file')
+    if name not in (f'{digest}.pdf', _filename(url)):
+        raise ValueError('归档PDF文件名与来源或内容摘要不符')
+    path = root / str(name)
+    if path.is_symlink() or path.resolve().parent != root.resolve():
+        raise ValueError('归档PDF路径不安全')
+    return path
+
+
+def read_archived_pdf(root: Path, record: dict[str, Any], *, max_bytes: int) -> bytes:
+    """通过原始 URL 和内容摘要读取新旧归档，限制读入大小。"""
+    if record.get('status') not in {'downloaded', 'cached'}:
+        raise ValueError('公告未成功归档')
+    path = _archive_path(root, str(record.get('source_url') or ''), record)
+    with path.open('rb') as handle:
+        raw = handle.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError('PDF 超过文本提取大小上限')
+    if not raw.startswith(b'%PDF-') or hashlib.sha256(raw).hexdigest() != record.get('sha256'):
+        raise ValueError('PDF 文件头或 SHA 校验失败')
+    if len(raw) != record.get('bytes'):
+        raise ValueError('PDF 长度校验失败')
+    return raw
+
+
 def _artifact(root: Path, url: str, record: Any) -> dict[str, Any] | None:
     if not isinstance(record, dict):
         return None
-    path = root / _filename(url)
-    if path.is_symlink() or not path.is_file():
+    try:
+        path = _archive_path(root, url, record)
+    except ValueError:
+        return None
+    if not path.is_file():
         return None
     digest = hashlib.sha256()
     size = 0
@@ -82,6 +123,13 @@ def _artifact(root: Path, url: str, record: Any) -> dict[str, Any] | None:
         return None
     return {'file': path.name, 'sha256': digest.hexdigest(), 'bytes': size,
             'fetched_at': record.get('fetched_at'), 'final_url': record.get('final_url', url)}
+
+
+def verify_archived_pdf(root: Path, record: dict[str, Any]) -> None:
+    """流式复核成功归档的原文，供年报任务恢复使用。"""
+    url = record.get('source_url')
+    if not isinstance(url, str) or not _artifact(root, url, record):
+        raise ValueError('归档PDF原文缺失、路径无效或摘要不符')
 
 
 def _save(path: Path, value: dict[str, Any]) -> None:
@@ -150,13 +198,13 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
                 with source_lock:
                     lock = host_locks.setdefault(host, Lock())
                 response = None
-                with lock:
+                with lock, source_request(host):
                     with state_lock:
                         if host in blocked:
                             raise ValueError('该来源本轮已因 429 停止')
                     for _attempt in range(3):
                         try:
-                            response = get(current, timeout=15, stream=True, allow_redirects=False)
+                            response = get(current, timeout=request_timeout(15), stream=True, allow_redirects=False)
                         except (requests.Timeout, requests.ConnectionError):
                             if failures >= 2:
                                 raise
@@ -193,6 +241,7 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
                             head = b''
                             with os.fdopen(descriptor, 'wb') as handle:
                                 for chunk in response.iter_content(chunk_size=65536):
+                                    check_deadline()
                                     if not chunk:
                                         continue
                                     head = (head + chunk)[:5]
@@ -203,13 +252,15 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
                                 os.fsync(handle.fileno())
                             if head != b'%PDF-':
                                 raise ValueError('响应不是 PDF，禁止绕过 HTML 验证页面')
-                            path = root / _filename(url)
+                            sha = digest.hexdigest()
+                            path = root / f'{sha}.pdf'
                             if path.is_symlink():
                                 raise ValueError('目标文件不能是符号链接')
-                            replace_with_retry(name, path)
-                            return {**result, 'status': 'downloaded', 'file': path.name,
-                                    'sha256': digest.hexdigest(), 'bytes': size,
-                                    'fetched_at': _now(), 'final_url': current}
+                            record = {'file': path.name, 'sha256': sha, 'bytes': size,
+                                      'fetched_at': _now(), 'final_url': current}
+                            if _artifact(root, url, record) is None:
+                                replace_with_retry(name, path)
+                            return {**result, **record, 'status': 'downloaded'}
                         except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as exc:
                             raise _StreamFailure(str(exc)) from exc
                         finally:
@@ -234,8 +285,8 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
 
     results: dict[str, dict[str, Any]] = {}
     urls = list(dict.fromkeys(doc['source_url'] for doc in documents))
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        jobs = {executor.submit(fetch, url): url for url in urls}
+    with collection_scope(refresh=refresh), ThreadPoolExecutor(max_workers=2) as executor:
+        jobs = {executor.submit(copy_context().run, fetch, url): url for url in urls}
         for future in as_completed(jobs):
             url = jobs[future]
             result = future.result()
@@ -249,5 +300,16 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
     total = sum(path.stat().st_size for path in root.iterdir() if path.is_file() and not path.is_symlink())
     if total > _SOFT_LIMIT:
         warnings.append('公告归档超过 1GiB 软上限；仅提醒，不自动删除')
+    success = sum(item['status'] in ('downloaded', 'cached') for item in results.values())
+    if not results:
+        record = make_record('公告原文归档', 'empty')
+    elif success == len(results):
+        record = make_record('公告原文归档', 'complete',
+                             cache_status='cache' if all(item['status'] == 'cached' for item in results.values()) else 'live')
+    else:
+        record = make_record('公告原文归档', 'partial' if success else 'failed',
+                             error_kind='fetch_failed', error_message='有公告原文未能归档')
+    record.sources = [{'source': urlsplit(url).hostname or 'unknown', 'status': result['status'],
+                       'collected_at': result.get('fetched_at')} for url, result in results.items()]
     return {'items': items, 'warnings': warnings, 'archive_bytes': total,
-            'manifest_file': MANIFEST_FILENAME}
+            'manifest_file': MANIFEST_FILENAME, 'collection_record': record.model_dump(mode='json')}

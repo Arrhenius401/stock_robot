@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from data.cache import CacheManager
 from data.collection_runtime import get as collection_get
 from data.collection_runtime import timed
+from data.collection_state import ValueResult, make_record
 
 logger = logging.getLogger(__name__)
 TTL_SECONDS = 7 * 86400
@@ -85,8 +86,8 @@ def _fetch_f10_profile(symbol: str, market: str) -> dict[str, Any]:
 
 
 @timed("business_profile")
-def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-shares", *,
-                          refresh: bool = False) -> dict[str, Any]:
+def load_business_profile_result(cache: CacheManager, symbol: str, market: str = "a-shares", *,
+                                 refresh: bool = False) -> ValueResult[dict[str, Any]]:
     is_a = market == "a-shares"
     label = _THS_LABEL if is_a else _F10_LABEL
     unavailable = {"symbol": symbol, "market": market, "status": "unavailable",
@@ -94,7 +95,8 @@ def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-sha
                    "fetched_at": None, "reason": "证券代码或市场无效"}
     patterns = {"a-shares": r"\d{6}", "hk": r"\d{5}\.HK", "us": r"[A-Z]{1,6}(?:[._-][A-Z]{1,2})?"}
     if market not in patterns or not re.fullmatch(patterns[market], symbol):
-        return unavailable
+        return ValueResult(unavailable, make_record(label, "failed", error_kind="invalid_symbol",
+                                                    error_message=unavailable["reason"]))
     source = f"https://basic.10jqka.com.cn/new/{symbol}/operate.html" if is_a else F10_URL
     cache_key = f"{market}::{symbol}"
     if not refresh:
@@ -108,7 +110,10 @@ def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-sha
                         and profile.get("market", "a-shares") == market
                         and profile.get("source") == source and profile.get("main_business")
                         and profile.get("status") == "ok" and profile.get("fetched_at")):
-                    return {**profile, "market": market, "source_label": label, "reason": ""}
+                    stamp = datetime.fromisoformat(profile["fetched_at"])
+                    if stamp.utcoffset() is not None:
+                        return ValueResult({**profile, "market": market, "source_label": label, "reason": ""},
+                                           make_record(label, "complete", collected_at=stamp, cache_status="cache"))
             except (ValueError, TypeError):
                 logger.debug("主营资料缓存损坏，重新查询 %s", symbol)
     try:
@@ -122,8 +127,14 @@ def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-sha
         else:
             profile = _fetch_f10_profile(symbol, market)
         cache.put("business_profile", cache_key, "latest", json.dumps(profile, ensure_ascii=False), ttl_seconds=TTL_SECONDS)
-        return profile
+        return ValueResult(profile, make_record(label, "complete", collected_at=datetime.fromisoformat(profile["fetched_at"])))
     except Exception as exc:  # noqa: BLE001 — 第三方页面及网络边界，失败不阻断报告
         logger.warning("主营资料获取失败 %s %s: %s", market, symbol, type(exc).__name__)
         reason = str(exc) if isinstance(exc, (ValueError, TypeError)) else "主营资料采集失败"
-        return {**unavailable, "reason": reason}
+        return ValueResult({**unavailable, "reason": reason},
+                           make_record(label, "failed", error_kind="fetch_failed", error_message="主营资料未取得或校验失败"))
+
+
+def load_business_profile(cache: CacheManager, symbol: str, market: str = "a-shares", *,
+                          refresh: bool = False) -> dict[str, Any]:
+    return load_business_profile_result(cache, symbol, market, refresh=refresh).value or {}

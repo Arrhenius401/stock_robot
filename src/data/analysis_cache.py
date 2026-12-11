@@ -35,11 +35,19 @@ def capture_cache_observations():
         _observations.reset(token)
 
 
-def observe_statement(result: CachedResult, symbol: str, statement: str) -> None:
+def observe_statement(result: CachedResult, symbol: str, statement: str, *, source: str = "东方财富美股F10") -> None:
     records = _observations.get()
     if records is not None:
-        records.append({"source": "东方财富美股F10", "symbol": symbol, "report": statement,
+        records.append({"source": source, "symbol": symbol, "report": statement,
                         "collected_at": result.collected_at, "cache_status": result.cache_status})
+
+def observe_statement_failure(
+    symbol: str, statement: str, reason: str, *, source: str = "东方财富美股F10",
+) -> None:
+    records = _observations.get()
+    if records is not None:
+        records.append({"source": source, "symbol": symbol, "report": statement,
+                        "status": "failed", "error": reason})
 
 
 def _saved(entry: CacheEntry | None, identity: dict[str, Any], validate: Callable[[Any], bool]) -> dict | None:

@@ -167,21 +167,41 @@ def test_us_financials_keep_one_to_three_quarters(mocker, count):
     assert us_ttm(rows)["revenue"] is None
 
 
-def test_us_pb_short_window_falls_back_to_same_five_year_curve(mocker):
+@pytest.mark.parametrize(("metric_name", "key", "field"), [
+    ("市盈率(TTM)", "pe", "pe_ttm"), ("市净率", "pb", "pb"),
+])
+def test_us_short_window_falls_back_to_same_five_year_curve(mocker, metric_name, key, field):
     def curve(_ticker, metric, chart_select="近一年"):
-        if metric == "市净率" and chart_select == "近一年":
+        if metric == metric_name and chart_select == "近一年":
             raise ValueError("短窗失败")
         return {date(2024, 1, 2): 30, date(2026, 11, 13): 41}
 
     mocker.patch("data.us_stock._baidu_metric", side_effect=curve)
     mocker.patch("data.dividend_yield.us_dividend_yield")
+    mocker.patch("data.us_stock.us_quote", return_value={})
     item = us_valuation("TEST")[0]
-    assert item.pb == 41
-    assert item.pb_as_of == date(2026, 11, 13)
-    assert item.pb_source == "百度美股估值"
-    assert item.pb_history == {date(2026, 11, 13): 41}
-    assert date(2024, 1, 2) in item.extended_pb_history
-    assert "pb_history" not in item.failed_components
+    assert getattr(item, field) == 41
+    assert getattr(item, f"{key}_as_of") == date(2026, 11, 13)
+    assert getattr(item, f"{key}_source") == "百度美股估值"
+    assert getattr(item, f"{key}_history") == {date(2026, 11, 13): 41}
+    assert date(2024, 1, 2) in getattr(item, f"extended_{key}_history")
+    assert f"{key}_history" not in item.failed_components
+    assert not item.cache_degraded
+
+
+def test_us_pe_remains_missing_when_long_window_has_no_recent_sample(mocker):
+    def curve(_ticker, metric, chart_select="近一年"):
+        if metric == "市盈率(TTM)":
+            return {} if chart_select == "近一年" else {date(2024, 1, 2): 30}
+        return {date(2026, 11, 13): 4}
+
+    mocker.patch("data.us_stock._baidu_metric", side_effect=curve)
+    mocker.patch("data.us_stock.us_quote", return_value={})
+    mocker.patch("data.dividend_yield.us_dividend_yield")
+    item = us_valuation("TEST")[0]
+    assert item.pe_ttm is None and not item.pe_history
+    assert item.extended_pe_history == {date(2024, 1, 2): 30}
+    assert item.cache_degraded and "pe_history" in item.failed_components
 
 
 @pytest.mark.parametrize("stamp, identity", [
@@ -221,6 +241,27 @@ def test_us_history_parses_and_calculates_change(mocker):
     assert rows[0].symbol == "TEST"
     assert rows[-1].change_pct == pytest.approx(
         round((rows[-1].close / rows[-2].close - 1) * 100, 2))
+
+
+@pytest.mark.parametrize("missing_statements", [
+    {"现金流量表"}, {"资产负债表"}, {"现金流量表", "资产负债表"},
+])
+def test_us_financials_keeps_profit_when_supplementary_sheets_fail(mocker, missing_statements):
+    frames = _statement_frames()
+
+    def fetch(_ticker, statement):
+        if statement == "现金流量表" and statement in missing_statements:
+            raise TimeoutError("模拟超时")
+        return {} if statement in missing_statements else frames[statement]
+
+    mocker.patch("data.us_stock._statement", side_effect=fetch)
+    latest = us_financials("MSFT")[-1]
+    assert latest.fiscal_quarter == date(2026, 9, 30)
+    assert latest.revenue == 140 and latest.net_profit == 14
+    assert latest.operating_cash_flow == (None if "现金流量表" in missing_statements else 24)
+    assert latest.total_assets == (None if "资产负债表" in missing_statements else 1030)
+    assert latest.financial_selection_status == "partial"
+    assert all(name in latest.financial_selection_note for name in missing_statements)
 
 
 def test_us_financials_normalizes_period_and_derives_ttm(mocker):

@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime, timedelta, timezone
 from functools import partial
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import requests
 
 from data.base import CollectionResult, DataSource
+from data.collection_runtime import get as collection_get
 from data.hk_hsics_industry import HsicsMember, load_connect_symbols, load_hsics_members
 from data.peer_comparison_fetch import (
     COLLECTION_BUDGET,
@@ -173,7 +175,7 @@ def fetch_sector_pool(session: requests.Session,
             "client": "PC",
             "v": "03445297742754925",
         }
-        response = request_with_deadline(partial(session.get, POOL_URL, params=params,
+        response = request_with_deadline(partial(collection_get, POOL_URL, params=params, transport=session.get,
                                          timeout=(min(3, remaining / 2), min(8, remaining / 2))), deadline)
         response.raise_for_status()
         if time.monotonic() >= deadline:
@@ -331,7 +333,7 @@ def fetch_market_quotes(symbols: list[str], *, timeout: float = 10) -> dict[str,
         batch = symbols[offset:offset + 50]
         query = ",".join("hk" + s.removesuffix(".HK") for s in batch)
         try:
-            response = requests.get(f"https://qt.gtimg.cn/q={query}", timeout=remaining)
+            response = collection_get(f"https://qt.gtimg.cn/q={query}", timeout=remaining)
             response.raise_for_status()
             response.encoding = "gbk"
             output.update({s: q for s, q in parse_tencent_hk_quotes(response.text).items() if s in batch})
@@ -356,7 +358,9 @@ def fetch_market_quotes(symbols: list[str], *, timeout: float = 10) -> dict[str,
         return symbol, {}
 
     with ThreadPoolExecutor(max_workers=3) as executor:
-        for symbol, row in executor.map(fallback, [s for s in symbols if s not in output]):
+        futures = [executor.submit(copy_context().run, fallback, s) for s in symbols if s not in output]
+        for future in futures:
+            symbol, row = future.result()
             if row:
                 output[symbol] = row
     return output

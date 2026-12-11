@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import date, datetime, timedelta
 from typing import Any
 
 import requests
 
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.us_industry import _code, normalize_us_code
 from utils.numbers import is_finite_number
 
@@ -186,7 +188,7 @@ def fetch_operating(code: str) -> dict[str, Any] | None:
     if normalize_us_code(code) == "BRK.B":
         return None
     for source in (GENERAL, BANK):
-        response = requests.get(URL, params={"reportName": source, "columns": "ALL",
+        response = collection_get(URL, params={"reportName": source, "columns": "ALL",
             "filter": f'(SECURITY_CODE="{code}")', "pageNumber": 1, "pageSize": 500,
             "sortColumns": "REPORT_DATE", "sortTypes": "-1", "source": "SECURITIES", "client": "PC"}, timeout=10)
         response.raise_for_status()
@@ -226,4 +228,5 @@ def load_operating(codes: list[str], *, cache: CacheManager | None = None, refre
             return code, None
 
     with ThreadPoolExecutor(max_workers=4) as executor:
-        return dict(executor.map(load, list(dict.fromkeys(codes))))
+        futures = [executor.submit(copy_context().run, load, code) for code in codes]
+        return dict(future.result() for future in futures)

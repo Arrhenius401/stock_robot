@@ -1,14 +1,17 @@
 """A 股东财日频估值历史；只返回可核实字段，不做跨源拼接。"""
 import json
 import logging
+import subprocess
+import sys
 import time
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import akshare as ak
 import pandas as pd
 
+from data.analysis_cache import cached_result
 from data.cache import CacheManager
 from data.collection_state import ValueResult, make_record
 from data.schemas import DataCollectionRecord
@@ -17,6 +20,7 @@ from utils.paths import project_state_dir
 
 logger = logging.getLogger(__name__)
 SOURCE = "东方财富日频估值历史"
+BAOSTOCK_SOURCE = "BaoStock 日频估值历史"
 _REQUIRED = {"数据日期", "PE(TTM)", "市净率", "市销率", "总市值", "总股本"}
 
 
@@ -125,3 +129,50 @@ def load_history(symbol: str, *, refresh: bool = False) -> ValueResult[list[Valu
 def _source_cache() -> CacheManager:
     """独立保留该来源成功数据，失败不覆盖；缓存时间不冒充数据日期。"""
     return CacheManager(project_state_dir() / "cache.db")
+
+
+def _query_baostock(code: str, start: date, end: date) -> list:
+    output = subprocess.run(
+        [sys.executable, "-m", "data.a_baostock", code, start.isoformat(), end.isoformat()],
+        capture_output=True, check=True, timeout=10, encoding="utf-8", errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return json.loads(output.stdout)
+
+
+def load_baostock_history(symbol: str, end: date, *, refresh: bool = False) -> list[ValuationHistoryRow]:
+    """限定连接与读取的总时间，保留交易日和已核对的估值字段。"""
+    if len(symbol) != 6 or not symbol.isdigit() or symbol[0] not in "036":
+        return []
+    code = ("sh." if symbol.startswith("6") else "sz.") + symbol
+    start = end - timedelta(days=1827)
+
+    def parse(raw: list) -> list[ValuationHistoryRow]:
+        rows: dict[date, ValuationHistoryRow] = {}
+        for record in raw:
+            if not isinstance(record, list) or len(record) != 7 or record[1] != code:
+                raise ValueError("BaoStock 行情身份或字段不匹配")
+            day = _date(record[0])
+            if day is None or not start <= day <= end or day.weekday() >= 5:
+                raise ValueError("BaoStock 行情日期无效")
+            if record[3] != "1":
+                continue
+            close, pe, pb, ps = map(_number, (record[2], *record[4:7]))
+            if close is None or close <= 0 or all(value is None for value in (pe, pb, ps)):
+                continue
+            row = ValuationHistoryRow(day, close, pe, pb, ps, None, None)
+            if rows.setdefault(day, row) != row:
+                raise ValueError("BaoStock 同日报价或估值冲突")
+        if not rows or (end - max(rows)).days > 14:
+            raise ValueError("BaoStock 缺少近期有效日频估值")
+        return [rows[day] for day in sorted(rows)]
+
+    def fetch() -> list:
+        raw = _query_baostock(code, start, end)
+        parse(raw)
+        return raw
+
+    result = cached_result(_source_cache(), "bao_valuation_history", symbol, {"end": end.isoformat()},
+                           86400, fetch, lambda raw: isinstance(raw, list) and bool(parse(raw)),
+                           refresh=refresh, order_key=lambda rows: max(row[0] for row in rows))
+    return parse(result.value)

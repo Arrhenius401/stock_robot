@@ -1,5 +1,6 @@
 """跨市场财务期间计算，缺失不补造。"""
 from datetime import timedelta
+from itertools import pairwise
 
 from data.schemas import FinancialData
 from utils.numbers import is_finite_number
@@ -26,6 +27,11 @@ def financial_ttm(rows: list[FinancialData], field: str, market: str, *,
         return not require_precision or native_amounts(selected, (field,))
     if market == "us":
         recent = ordered[-4:]
+        if any(row.financial_source == "SEC XBRL" for row in recent) and any(
+            after.period_start != before.fiscal_quarter + timedelta(days=1)
+            for before, after in pairwise(recent)
+        ):
+            return None
         values = [getattr(row, field) for row in recent]
         return sum(values) if len(recent) == 4 and usable(recent) and all(is_finite_number(value) for value in values) else None
     end = latest.fiscal_quarter

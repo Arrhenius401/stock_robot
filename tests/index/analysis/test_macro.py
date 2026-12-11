@@ -37,7 +37,7 @@ def test_bls_fallback_uses_latest_month_with_same_month_base(mocker):
 
     observations = [("2026", "M10", "337.511"), ("2025", "M10", "-"),
                     ("2026", "M09", "336.940"), ("2025", "M09", "324.800")]
-    request = mocker.patch("data.us_cpi.requests.get")
+    request = mocker.patch("data.us_cpi.collection_get")
     request.return_value.json.return_value = {
         "status": "REQUEST_SUCCEEDED",
         "Results": {"series": [{"seriesID": "CUUR0000SA0", "data": [

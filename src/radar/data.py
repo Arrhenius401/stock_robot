@@ -18,6 +18,7 @@ import yaml
 
 from data.collection_state import ValueResult, make_record
 from data.schemas import ResultState
+from data.source_files import SourceFileReceipt
 from radar.provider_request import ProviderRequestError, bounded_provider_call
 
 
@@ -222,9 +223,7 @@ class AkShareETFDataProvider:
     @staticmethod
     def _akshare_spot() -> pd.DataFrame:
         """延迟导入 AkShare，避免导入 CLI 时发起第三方初始化。"""
-        import akshare as ak
-
-        frame: Any = ak.fund_etf_spot_em()
+        frame: Any = bounded_provider_call("akshare", "fund_etf_spot_em")
         return frame
 
     @staticmethod
@@ -464,7 +463,10 @@ class OfficialExchangeETFDataProvider:
         if self._circuit_open:
             return frame_result(source, "failed", error_message="交易所 ETF 数据源本轮已熔断")
         try:
-            frame = self._daily_fetcher(symbol, start, end) if self._daily_fetcher else self._fetch_official(symbol, start, end)
+            if self._daily_fetcher:
+                frame, file_source = self._daily_fetcher(symbol, start, end), None
+            else:
+                frame, file_source = self._fetch_official(symbol, start, end)
         except RadarDataError as exc:
             return frame_result(source, "failed", error_kind=error_kind(exc), error_message=str(exc))
         except Exception as exc:  # noqa: BLE001 — 注入的下载器/解析边界需转换为统一异常
@@ -488,12 +490,15 @@ class OfficialExchangeETFDataProvider:
         result = frame[(frame["date"] >= start) & (frame["date"] <= end)]
         if result.empty:
             return frame_result(source, "empty", error_message="交易所日终文件在请求区间没有数据")
-        return frame_result(
+        outcome = frame_result(
             source, "complete",
             value=cast(pd.DataFrame, result[["date", "open", "high", "low", "close", "volume", "amount"]]),
         )
+        if file_source is not None:
+            outcome.record.sources.append(file_source)
+        return outcome
 
-    def _fetch_official(self, symbol: str, start: date, end: date) -> pd.DataFrame:
+    def _fetch_official(self, symbol: str, start: date, end: date) -> tuple[pd.DataFrame, dict[str, Any]]:
         """从版本化配置取得对应市场的官方 CSV 下载模板。"""
         source = "szse" if symbol.startswith(("15", "16")) else "sse"
         try:
@@ -510,7 +515,11 @@ class OfficialExchangeETFDataProvider:
             raise RadarDataError("交易所日终下载地址必须为上交所或深交所 HTTPS 域名")
         try:
             content = self._downloader(url)
-            return pd.read_csv(BytesIO(content), encoding=str(settings.get("encoding", "utf-8")))
+            stamp = datetime.now().astimezone().isoformat()
+            receipt = SourceFileReceipt.from_content(content)
+            frame = pd.read_csv(BytesIO(content), encoding=str(settings.get("encoding", "utf-8")))
+            return frame, {"kind": "source_file", "source_url": url, "sha256": receipt.sha256,
+                           "bytes": receipt.size, "fetched_at": stamp, "parser_version": 1}
         except (URLError, ProviderRequestError) as exc:
             self._circuit_open = True
             raise RadarDataError(f"{source.upper()} 官方日终网络请求失败，已熔断本轮请求") from exc
@@ -731,7 +740,8 @@ class FallbackETFDataProvider:
             state = "partial" if errors or result.record.result_state == "partial" else "complete"
             return ValueResult(
                 frame,
-                make_record(source, state, error_message="；".join(errors), collected_at=datetime.now().astimezone()),
+                make_record(source, state, diagnostic=result.record, error_message="；".join(errors),
+                            collected_at=datetime.now().astimezone()),
                 errors,
             )
         state = "empty" if all_empty and errors else "failed"

@@ -4,17 +4,20 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta
-from io import BytesIO
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
-import requests
-from pypdf import PdfReader
-
+from data.announcement_pdf import publish_pdf_excerpt
+from data.cache import CacheManager
+from data.collection_runtime import current_cache
+from data.collection_runtime import get as collection_get
+from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ
+from utils.paths import project_state_dir
 
 logger = logging.getLogger(__name__)
 BASE = "https://www1.hkexnews.hk"
+SOURCE = "港交所披露易"
 _STOCK_IDS: dict[str, tuple[float, int]] = {}
 
 
@@ -32,7 +35,7 @@ def lookup_stock_id(code: str) -> int:
     cached = _STOCK_IDS.get(code)
     if cached and time.monotonic() - cached[0] < 30 * 86400:
         return cached[1]
-    response = requests.get(BASE + "/search/prefix.do", params={
+    response = collection_get(BASE + "/search/prefix.do", params={
         "callback": "callback", "lang": "ZH", "type": "A", "name": code, "market": "SEHK"}, timeout=12)
     response.raise_for_status()
     stock_id = parse_stock_id(response.text)
@@ -59,19 +62,14 @@ def parse_announcements(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return items
 
 
-def fetch_announcement_text(url: str) -> str:
+def fetch_announcement_text(url: str, *, published_on: str | None = None) -> str:
     try:
         if urlsplit(url).hostname != "www1.hkexnews.hk" or urlsplit(url).scheme != "https":
             return ""
-        response = requests.get(url, timeout=12)
+        response = collection_get(url, timeout=12)
         response.raise_for_status()
-        reader = PdfReader(BytesIO(response.content))
-        text = ""
-        for page in reader.pages[:5]:
-            text += page.extract_text() or ""
-            if len(text) >= 1000:
-                break
-        return text[:1000]
+        cache = current_cache() or CacheManager(project_state_dir() / "cache.db")
+        return publish_pdf_excerpt(response.content, url, cache, published_on=published_on, max_pages=5)
     except Exception as exc:  # noqa: BLE001 — PDF/网络边界，正文失败保留元数据
         logger.warning("公告正文提取失败 %s：%s", url, type(exc).__name__)
         return ""
@@ -81,7 +79,7 @@ def fetch_announcements(code: str, days: int = 45) -> list[dict[str, Any]]:
     stock_id = lookup_stock_id(code)
     now = datetime.now(HK_TZ)
     start = now - timedelta(days=days)
-    response = requests.get(BASE + "/search/titleSearchServlet.do", params={
+    response = collection_get(BASE + "/search/titleSearchServlet.do", params={
         "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK",
         "stockId": str(stock_id), "r": "1", "lang": "ZH", "rowRange": "20",
         "fromDate": start.strftime("%Y%m%d"), "toDate": now.strftime("%Y%m%d"),
@@ -92,5 +90,20 @@ def fetch_announcements(code: str, days: int = 45) -> list[dict[str, Any]]:
              if start.date() <= item["published_at"].date() <= now.date() and item["published_at"] <= now]
     items.sort(key=lambda item: item["published_at"], reverse=True)
     for item in items[:5]:
-        item["content"] = fetch_announcement_text(item["url"])
+        item["content"] = fetch_announcement_text(item["url"], published_on=item["published_at"].date().isoformat())
     return items
+
+
+def fetch_announcements_result(code: str) -> ValueResult[list[dict[str, Any]]]:
+    try:
+        items = fetch_announcements(code)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        logger.warning("HKEXnews 公告查询失败：%s", type(error).__name__)
+        return ValueResult(None, make_record(SOURCE, "failed", error_kind="fetch_failed",
+                                             error_message="港交所公告列表未取得"))
+    missing = sum(not item.get("content") for item in items[:5])
+    return ValueResult(items, make_record(
+        SOURCE, "partial" if missing else "complete" if items else "empty",
+        collected_at=datetime.now(HK_TZ), error_kind="partial_source" if missing else "",
+        error_message=f"{missing} 条公告正文未取得" if missing else "",
+    ))

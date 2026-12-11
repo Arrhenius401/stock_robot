@@ -4,7 +4,7 @@ from datetime import datetime
 import pytest
 
 from data.current_quote import collect_current_quote
-from data.latest_quote import price_presentation
+from data.latest_quote import load_hk_quote, price_presentation
 
 
 @pytest.mark.parametrize("market,symbol,path,raw,price", [
@@ -65,7 +65,46 @@ def test_us_close_time_handles_dst_year_and_early_close(mocker, now, close, expe
 
 def test_network_failure_preserves_daily_fallback(mocker):
     mocker.patch("data.us_stock.us_quote", side_effect=TimeoutError("模拟失败"))
+    mocker.patch("data.us_nasdaq.current_quote", side_effect=TimeoutError("备用失败"))
     quote = collect_current_quote("us", "NVDA", now=datetime.fromisoformat("2026-11-17T08:00:00-05:00"))
     display = price_presentation(quote, 90, "2026-11-16")
     assert display["value"] == 90 and display["kind"] == "close_fallback"
     assert display["note"] == "报价暂不可用，日线收盘价；截至 2026-11-16"
+
+
+@pytest.mark.parametrize("as_of,stamp,expected", [
+    ("2026-11-17T11:00:00+08:00", "10:45:00", "交易中"),
+    ("2026-11-17T17:00:00+08:00", "16:08:00", "已收盘"),
+])
+def test_hk_uses_sina_when_tencent_unavailable(mocker, as_of, stamp, expected):
+    mocker.patch("data.latest_quote.load_hk_quote", side_effect=load_hk_quote)
+    mocker.patch("data.hk_alternatives.tencent_snapshot", side_effect=TimeoutError)
+    body = f'var hq_str_rt_hk00700="TENCENT,腾讯控股,349,350,356,340,354,4,1.14,0,0,0,0,0,0,0,0,2026/11/17,{stamp},0";'
+    mocker.patch("data.latest_quote.collection_get", return_value=mocker.Mock(content=body.encode("gb18030")))
+    quote = collect_current_quote("hk", "00700.HK", now=datetime.fromisoformat(as_of))
+    assert quote["status"] == "ok" and quote["price"] == 354
+    assert quote["market_state"] == expected
+    assert quote["quoted_at"] == f"2026-11-17T{stamp}+08:00"
+    assert "新浪" in quote["source"]
+    assert "腾讯" in quote["attempts"][0]["source"]
+    expired = collect_current_quote("hk", "00700.HK", now=datetime.fromisoformat("2026-11-18T17:00:00+08:00"),
+                                    daily_end="2026-11-18")
+    assert expired["status"] == "unavailable" and len(expired["attempts"]) == 2
+
+
+def test_nasdaq_fallback_keeps_regular_close_and_uses_exact_stock_identity(mocker):
+    mocker.patch("data.us_stock.us_quote", side_effect=TimeoutError)
+    response = mocker.Mock()
+    data = {
+        "assetClass": "STOCKS", "symbol": "BRK.B",
+        "primaryData": {"lastSalePrice": "$600", "lastTradeTimestamp": "Nov 17, 2026 8:00 AM ET"},
+        "secondaryData": {"lastSalePrice": "$580", "lastTradeTimestamp": "Closed at Nov 16, 2026 4:00 PM ET"},
+    }
+    response.json.return_value = {"data": data}
+    mocker.patch("data.us_nasdaq.get", return_value=response)
+    now = datetime.fromisoformat("2026-11-17T08:00:00-05:00")
+    quote = collect_current_quote("us", "BRK.B", now=now, daily_end="2026-11-16")
+    assert quote["price"] == 580 and quote["quoted_at"] == "2026-11-16T16:00:00-05:00"
+    assert "Nasdaq" in quote["source"]
+    data["symbol"] = "BRK.A"
+    assert collect_current_quote("us", "BRK.B", now=now)["status"] == "unavailable"

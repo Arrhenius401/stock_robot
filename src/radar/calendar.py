@@ -14,6 +14,9 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from data.collection_runtime import collection_scope, request_timeout, source_request
+from data.collection_state import make_refresh_record
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,15 +40,16 @@ def fetch_akshare_calendar(*, timeout: float = 20.0) -> CalendarData:
         "print(json.dumps([str(day) for day in df['trade_date']]))"
     )
     try:
-        result = subprocess.run(
-            [sys.executable, "-c", code],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=True,
-        )
+        with collection_scope(), source_request("sina-calendar"):
+            result = subprocess.run(
+                [sys.executable, "-c", code],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=request_timeout(timeout),
+                check=True,
+            )
         raw = json.loads(result.stdout)
         if not isinstance(raw, list) or not raw:
             raise ValueError("交易日期列表为空或格式异常")
@@ -162,6 +166,8 @@ class TradingCalendar:
             TypeError,
         ) as exc:
             logger.warning("交易日历刷新失败: %s", exc)
+            logger.info("交易日历刷新 %s", make_refresh_record(
+                self.market, "failed", attempted_at=now, error_kind="refresh_failed", error_message="交易日历刷新失败"))
             self._retry_after = now + timedelta(minutes=5)
             raise CalendarUnavailable("交易日历刷新失败，覆盖不足时停止采集") from exc
         with closing(self._connect()) as conn, conn:
@@ -181,6 +187,7 @@ class TradingCalendar:
             )
         # 下载成功但年份覆盖仍不足时，同样限频，避免每次轮询重下。
         self._retry_after = now + timedelta(minutes=5)
+        logger.info("交易日历刷新 %s", make_refresh_record(data.source, "complete", attempted_at=now, published=True))
         return data
 
     def _covered(self, start: date, end: date) -> CalendarData:

@@ -746,25 +746,24 @@ def create_app(
         """按来源刷新官方目录；源失败时保留上次成功快照。"""
         from data.index_catalog_sources import (
             fetch_cni_catalog,
-            fetch_csi_catalog,
+            fetch_csi_catalog_snapshot,
             fetch_hsi_catalog,
-            sync_catalog,
+            refresh_catalog_result,
         )
         from data.nasdaq_catalog import fetch_nasdaq_catalog
 
         fetchers = {"hsi": fetch_hsi_catalog, "cni": fetch_cni_catalog,
-                    "csi1": lambda: fetch_csi_catalog("1"), "csi2": lambda: fetch_csi_catalog("2"),
+                    "csi1": lambda: fetch_csi_catalog_snapshot("1"), "csi2": lambda: fetch_csi_catalog_snapshot("2"),
                     "nasdaq": fetch_nasdaq_catalog}
         fetch = fetchers.get(source)
         if fetch is None:
             raise HTTPException(status_code=422, detail="不支持的指数目录来源")
         path = Path.cwd() / ".stock_robot" / f"index-catalog-{source}.json"
-        try:
-            entries, state = await asyncio.to_thread(sync_catalog, path, fetch, refresh=True)
-            return {"source": source, "state": state, "total": len(entries)}
-        except Exception as error:  # noqa: BLE001 — 第三方接口隔离，保留安全错误
-            logger.warning("指数目录更新失败 %s：%s", source, error)
-            return JSONResponse({"source": source, "state": "failed", "error": "目录更新失败"}, status_code=502)
+        entries, state, record = await asyncio.to_thread(refresh_catalog_result, path, fetch, source)
+        logger.info("指数目录刷新 %s", record)
+        if state == "failed":
+            return JSONResponse({"source": source, "state": state, "error": record.error_message}, status_code=502)
+        return {"source": source, "state": state, "total": len(entries)}
 
     def _content_response(payload: dict, kind: str, symbol: str, path: Path | None = None) -> dict:
         import base64

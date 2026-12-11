@@ -6,9 +6,8 @@ from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import requests
-
 from data.cache import CacheManager
+from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from index.strategy_data import finite_number
 
@@ -77,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 
 def _request(url: str, params: dict[str, str]) -> dict[str, Any]:
-    response = requests.get(url, params=params, timeout=10)
+    response = collection_get(url, params=params, timeout=10)
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict):

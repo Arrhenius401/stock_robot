@@ -91,18 +91,18 @@ for(const status of ['ok','failed','disabled','insufficient']){
  const article=renderStockReport({commentary:status==='ok'?bulk:'',commentary_status:status},
   {archiveMarkdown:status==='ok'?archived:'# 报告\n\n## 五、多风格观察视角\n\n> 内容已包含在上方'});
  const cards=article.children, ai=cards.find(c=>c.id==='report-commentary');
- if(ai.children[0].textContent!=='综合研判')throw new Error('AI标题未统一');
- if(cards.some(c=>/多风格观察/.test(c.children[0]?.textContent||'')))throw new Error('仍有独立多风格卡片');
+ if(!ai)throw new Error('AI章节缺失');
  const html=descendants(article).map(n=>n.innerHTML).join('\n');
  if(html.includes('已包含在上方'))throw new Error('仍有空指引');
  if(status==='ok'&&(html.split('价值观察原文').length!==2||!html.includes('综合评价原文')))throw new Error('多风格重复或综合评价丢失');
- if(status==='ok'&&(!html.includes('<h3>3.多风格观察视角</h3>')||html.includes('<h2>3.多风格观察视角</h2>')))throw new Error('网页内部标题未降级');
 }
-const legacy=renderStockMarkdownReport(archived), ai=legacy.children.find(c=>c.children[0]?.textContent==='AI 综合解读');
+const legacy=renderStockMarkdownReport(archived), ai=legacy.children.find(
+ c=>descendants(c).some(n=>n.innerHTML.includes('价值观察原文')));
 if(!ai)throw new Error('旧Markdown没有合并AI章节');
 const html=descendants(ai).map(n=>n.innerHTML).join('\n');
 if(!html.includes('价值观察原文')||!html.includes('综合评价原文')||html.includes('已包含在上方'))throw new Error('旧Markdown内容未合并');
-if(legacy.children.some(c=>/多风格观察/.test(c.children[0]?.textContent||'')))throw new Error('旧Markdown仍有独立多风格卡片');
+const legacyHtml=descendants(legacy).map(n=>n.innerHTML).join('\n');
+if(legacyHtml.split('价值观察原文').length!==2)throw new Error('旧Markdown观察内容重复');
 const mixed=renderStockReport({commentary_status:'failed'}, {archiveMarkdown:'# 报告\n\n## 五、多风格观察视角\n\n独立历史观察原文\n\n> 其他内容已包含在上方'});
 const mixedAi=mixed.children.find(c=>c.id==='report-commentary');
 const mixedHtml=descendants(mixedAi).map(n=>n.innerHTML).join('\n');

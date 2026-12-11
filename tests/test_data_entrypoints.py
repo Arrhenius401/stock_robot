@@ -105,7 +105,33 @@ def test_stale_manifest_entry_is_rejected(tmp_path):
 
 
 def test_repository_entrypoints_are_clean():
-    assert find_violations(REPOSITORY) == []
+    assert find_violations(REPOSITORY, check_http_manifest=True) == []
+
+
+def test_direct_http_including_aliased_transport_is_rejected(tmp_path):
+    write(tmp_path, "src/data/new_source.py", """
+        import requests as client
+        from urllib.request import urlopen as open_url
+
+        def collect(url):
+            send = client.get
+            open_url(url)
+            return send(url)
+    """)
+    violations = find_violations(tmp_path, ())
+    assert len(violations) == 2
+    assert any("requests.get" in message for message in violations)
+    assert any("urllib.request.urlopen" in message for message in violations)
+
+
+def test_custom_http_transport_must_pass_through_shared_runtime(tmp_path):
+    write(tmp_path, "src/data/new_source.py", """
+        from curl_cffi import requests as client
+        from data.collection_runtime import get as collect
+        def fetch(url):
+            return collect(url, timeout=5, transport=client.get)
+    """)
+    assert find_violations(tmp_path, ()) == []
 
 
 def test_pipeline_fetch_result_calls_are_declared(tmp_path):

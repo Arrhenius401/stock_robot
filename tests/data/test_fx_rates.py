@@ -2,8 +2,27 @@
 from datetime import date
 
 import pytest
+from requests.exceptions import SSLError
 
 from data import fx_rates
+from data.fx_rates import _request_ecb
+
+
+def test_ecb_fallback_uses_matching_days_and_keeps_provenance(mocker):
+    mocker.patch("data.fx_rates._request_ecb", side_effect=_request_ecb)
+    mocker.patch("data.fx_rates._request", side_effect=ValueError("模拟 Frankfurter 不可用"))
+    response = mocker.Mock(text=(
+        "FREQ,CURRENCY,CURRENCY_DENOM,TIME_PERIOD,OBS_VALUE\n"
+        "D,HKD,EUR,2025-01-02,8\nD,CNY,EUR,2025-01-02,7.2\n"
+        "D,HKD,EUR,2025-01-03,8\nD,CNY,EUR,2025-01-03,7.6\n"
+        "D,CNY,EUR,2025-01-04,8.9\n"
+    ))
+    mocker.patch("data.fx_rates.collection_get", return_value=response)
+    spot = fx_rates.rate_on("HKD", day=date(2025, 1, 5))
+    period = fx_rates.average_rate("HKD", date(2025, 1, 1), date(2025, 1, 5))
+    assert spot.rate == pytest.approx(0.95) and spot.dates == (date(2025, 1, 3),)
+    assert period.rate == pytest.approx(0.925) and period.dates == (date(2025, 1, 2), date(2025, 1, 3))
+    assert spot.source == period.source == fx_rates.ECB_SOURCE
 
 
 def test_single_day_and_success_cache(mocker):
@@ -44,7 +63,7 @@ def test_no_data_or_wrong_pair_or_future_date(mocker, payload):
 
 
 def test_network_failure_keeps_technical_details_in_logs(mocker, caplog):
-    mocker.patch.object(fx_rates, "_load", side_effect=fx_rates.requests.exceptions.SSLError("握手中断"))
+    mocker.patch.object(fx_rates, "_load", side_effect=SSLError("握手中断"))
     day = date(2025, 1, 3)
     for result in (fx_rates.rate_on("HKD", day=day), fx_rates.average_rate("USD", day, day)):
         assert result.rate is None

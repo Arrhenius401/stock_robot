@@ -22,10 +22,16 @@ def _test_defaults(mocker, tmp_path_factory):
     mocker.patch("akshare.stock_zh_a_daily", side_effect=ConnectionError("mock: use fallback"))
     mocker.patch("akshare.stock_financial_debt_ths", side_effect=ConnectionError("mock: use fallback"))
     # 管道测试不访问新增主营页面；适配器测试直接调用原函数并单独替换HTTP。
-    mocker.patch("data.business_profile.load_business_profile", return_value={"status": "unavailable", "main_business": ""})
+    from data.collection_state import ValueResult, make_record
+
+    mocker.patch("core.pipeline.load_business_profile_result",
+                 return_value=ValueResult({"status": "unavailable", "main_business": ""},
+                                          make_record("主营资料", "failed")))
     mocker.patch("data.latest_quote.load_latest_quote", return_value={"status": "unavailable"})
     mocker.patch("data.latest_quote.load_hk_quote", return_value={"status": "unavailable"})
     mocker.patch("data.us_stock.us_quote", return_value={"price": None})
+    mocker.patch("data.us_nasdaq.get", side_effect=ConnectionError("mock: Nasdaq unavailable"))
+    mocker.patch("data.cn_margin.get", side_effect=ConnectionError("mock: Eastmoney margin unavailable"))
     mocker.patch("data.us_filings.fetch_filings", return_value=[])
     # 东财个股信息接口（含行业/总股本字段）全局 mock，行业判定与总股本反推不依赖网络
     mocker.patch("akshare.stock_individual_info_em",
@@ -43,8 +49,11 @@ def _test_defaults(mocker, tmp_path_factory):
         return CacheManager(cache_path)
 
     mocker.patch("data.a_valuation_history._source_cache", side_effect=source_cache)
+    mocker.patch("data.a_valuation_history._query_baostock", side_effect=ConnectionError("mock: BaoStock unavailable"))
     mocker.patch("data.us_sec._source_cache", side_effect=source_cache)
+    mocker.patch("data.us_sec.get", side_effect=ConnectionError("mock: SEC unavailable"))
     mocker.patch("data.fx_rates._source_cache", side_effect=source_cache)
     mocker.patch("data.fx_rates._request", side_effect=ConnectionError("mock: FX unavailable"))
+    mocker.patch("data.fx_rates._request_ecb", side_effect=ConnectionError("mock: ECB unavailable"))
     mocker.patch("akshare.stock_value_em", side_effect=ConnectionError("mock: valuation unavailable"))
     mocker.patch("akshare.stock_financial_hk_analysis_indicator_em", side_effect=ConnectionError("mock: indicator unavailable"))

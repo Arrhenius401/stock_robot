@@ -8,6 +8,8 @@ from typing import Any
 import requests
 
 from data.base import CollectionResult
+from data.collection_runtime import get as collection_get
+from data.collection_runtime import post as collection_post
 from data.collection_state import make_record
 from data.global_index import STUDY_CLOSE_MARKETS, market_now
 from data.schemas import (
@@ -94,7 +96,7 @@ def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePrice
 
 
 def _with_open(symbol: str, rows: list[IndexClosePriceData]) -> list[IndexPriceData | IndexClosePriceData]:
-    response = requests.get(_SINA_HISTORY, params={"symbol": f".{symbol}"}, timeout=(2, 4))
+    response = collection_get(_SINA_HISTORY, params={"symbol": f".{symbol}"}, timeout=(2, 4))
     response.raise_for_status()
     quotes = {q["d"]: q for q in response.json()}
     result: list[IndexPriceData | IndexClosePriceData] = []
@@ -123,7 +125,7 @@ def _dividend_points(symbol: str, rows: list[IndexClosePriceData]) -> IndexDivid
     expected = {day for offset in range((end - start).days + 1)
                 if is_nasdaq_trading_day(day := start + timedelta(days=offset))}
     closes = {row.trade_date: row.close for row in rows}
-    response = requests.post(
+    response = collection_post(
         "https://indexes.nasdaq.com/Index/HistoryData",
         data={"id": symbol, "startDate": f"{start}T00:00:00", "endDate": f"{end}T00:00:00", "timeOfDay": ""},
         headers={"Referer": f"{_HISTORY_PAGE}/{symbol}", "X-Requested-With": "XMLHttpRequest"}, timeout=(4, 8))
@@ -150,7 +152,7 @@ def fetch_history(symbol: str, *, include_dividends: bool = False) -> Collection
     end = latest_nasdaq_close(now)
     start = end - timedelta(days=1835)
     try:
-        response = requests.post(
+        response = collection_post(
             _HISTORY_URL,
             data={"id": symbol, "startDate": f"{start}T00:00:00", "endDate": f"{end}T00:00:00"},
             headers={"Referer": f"{_HISTORY_PAGE}/{symbol}", "X-Requested-With": "XMLHttpRequest"},

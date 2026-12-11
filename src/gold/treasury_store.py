@@ -8,8 +8,12 @@ from datetime import date
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from data.source_files import SourceFileReceipt, cleanup_source_file, ingest_source_file
 
-def read_year(folder: Path, year: int):
+YearObservations = dict[str, dict[str, float]]
+
+
+def read_year(folder: Path, year: int) -> tuple[float, YearObservations] | None:
     database = folder / "treasury.sqlite"
     if not database.exists():
         return None
@@ -19,9 +23,9 @@ def read_year(folder: Path, year: int):
     return (row[0], json.loads(row[1])) if row else None
 
 
-def store_year(folder: Path, year: int, content: bytes, fetched: float, url: str, *, legacy_path: Path | None = None):
+def _parse_year(content: bytes, year: int) -> YearObservations:
     root = ET.fromstring(content)
-    values = {}
+    values: YearObservations = {}
     for entry in root.findall("{*}entry"):
         fields = {node.tag.rsplit("}", 1)[-1]: node.text for node in entry.iter()}
         day = date.fromisoformat((fields.get("NEW_DATE") or "")[:10])
@@ -33,37 +37,54 @@ def store_year(folder: Path, year: int, content: bytes, fetched: float, url: str
         values[str(day)] = rates
     if not any("TC_10YEAR" in rates for rates in values.values()):
         raise ValueError("全年缺少十年期收益率")
-    folder.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(folder / "treasury.sqlite")) as conn, conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS versions(year INTEGER, digest TEXT, fetched REAL, url TEXT, observations TEXT, PRIMARY KEY(year,digest))")
-        conn.execute("INSERT INTO versions VALUES(?,?,?,?,?) ON CONFLICT(year,digest) DO UPDATE SET fetched=max(fetched,excluded.fetched)",
-                     (year, hashlib.sha256(content).hexdigest(), fetched, url, json.dumps(values, sort_keys=True)))
-        if legacy_path is not None:
-            if legacy_path.resolve() != folder.resolve() / f"treasury-real-{year}.xml":
-                raise ValueError("旧原件路径与年度不匹配")
-            conn.execute("CREATE TABLE IF NOT EXISTS cleanup(path TEXT, digest TEXT, size INTEGER, year INTEGER, PRIMARY KEY(path,digest))")
-            conn.execute("INSERT OR IGNORE INTO cleanup VALUES(?,?,?,?)",
-                         (str(legacy_path.resolve()), hashlib.sha256(content).hexdigest(), len(content), year))
     return values
 
 
-def clean_legacy(folder: Path, year: int, *, apply: bool = False) -> list[dict]:
-    """按事务中保存的清单预览或清理本目录中已经完整入库的年度 XML。"""
-    path = folder.resolve() / f"treasury-real-{year}.xml"
-    if not path.exists() or path.is_symlink() or path.resolve() != path:
-        return []
-    with closing(sqlite3.connect(folder / "treasury.sqlite")) as conn:
+def store_year(
+    folder: Path, year: int, content: bytes, fetched: float, url: str, *, legacy_path: Path | None = None,
+) -> YearObservations:
+    """提交年度观测和原件凭据，旧文件由共用入口清理。"""
+    if legacy_path is not None and legacy_path != folder.resolve() / f"treasury-real-{year}.xml":
+        raise ValueError("旧原件路径与年度不匹配")
+
+    def publish(values: YearObservations, receipt: SourceFileReceipt) -> SourceFileReceipt:
+        folder.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(folder / "treasury.sqlite")) as conn, conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS versions(year INTEGER, digest TEXT, fetched REAL, url TEXT, observations TEXT, PRIMARY KEY(year,digest))")
+            conn.execute("INSERT INTO versions VALUES(?,?,?,?,?) ON CONFLICT(year,digest) DO UPDATE SET fetched=max(fetched,excluded.fetched)",
+                         (year, receipt.sha256, fetched, url, json.dumps(values, sort_keys=True)))
+            if receipt.owned_path is not None:
+                conn.execute("CREATE TABLE IF NOT EXISTS cleanup(path TEXT, digest TEXT, size INTEGER, year INTEGER, PRIMARY KEY(path,digest))")
+                conn.execute("INSERT OR IGNORE INTO cleanup VALUES(?,?,?,?)",
+                             (str(receipt.owned_path), receipt.sha256, receipt.size, year))
+        return receipt
+
+    return ingest_source_file(content, parse=lambda raw, _: _parse_year(raw, year),
+                              publish=publish, owned_path=legacy_path)
+
+
+def _committed_original(db: Path, path: Path, digest: str, year: int) -> SourceFileReceipt | None:
+    if not db.is_file():
+        return None
+    with closing(sqlite3.connect(db)) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cleanup'").fetchone():
-            return []
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        receipt = conn.execute(
-            "SELECT c.size, v.observations FROM cleanup c JOIN versions v ON v.year=c.year AND v.digest=c.digest "
+            return None
+        row = conn.execute(
+            "SELECT c.size FROM cleanup c JOIN versions v ON v.year=c.year AND v.digest=c.digest "
             "WHERE c.path=? AND c.digest=? AND c.year=?", (str(path), digest, year)
         ).fetchone()
-    if not receipt or path.stat().st_size != receipt[0]:
-        return []
-    preview = [{"path": str(path), "sha256": digest, "bytes": receipt[0], "year": year,
-                "source_rows": len(json.loads(receipt[1]))}]
-    if apply and not path.is_symlink() and path.resolve() == path and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
-        path.unlink()
-    return preview
+    return SourceFileReceipt(digest, row[0], path) if row is not None else None
+
+
+def migrate_legacy_year(folder: Path, year: int, url: str) -> None:
+    path = folder.resolve() / f"treasury-real-{year}.xml"
+    if path.is_symlink() or not path.is_file():
+        return
+    fetched = path.stat().st_mtime
+    content = path.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    receipt = _committed_original(path.parent / "treasury.sqlite", path, digest, year)
+    if receipt is not None:
+        cleanup_source_file(receipt)
+        return
+    store_year(path.parent, year, content, fetched, url, legacy_path=path)

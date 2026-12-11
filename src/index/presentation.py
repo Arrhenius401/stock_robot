@@ -213,7 +213,7 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
     elif val.monthly_pe and not include_monthly:
         latest = max(val.monthly_pe)
         rows.append({"label": "PE（月末）", "value": f"{val.monthly_pe[latest]:.2f}",
-                     "note": f"{latest:%Y-%m}；{val.pe_snapshot_basis or '月末市盈率'}"})
+                     "note": f"{latest:%Y-%m}；{val.monthly_pe_source or val.monthly_valuation_source or '月末市盈率'}"})
     elif not val.monthly_pe and val.pe_snapshot is not None and is_finite_number(val.pe_snapshot):
         sampled = val.pe_snapshot_period or val.pe_snapshot_as_of or val.date
         rows.append({"label": "PE（快照）", "value": f"{val.pe_snapshot:.2f}",
@@ -240,8 +240,9 @@ def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -
             first, latest = days[0], days[-1]
             count = len(days)
             basis = ("滚动PE" if label == "PE" else "市净率") if val.symbol == "000300" else "月末加权平均PE"
+            source = val.monthly_pe_source if label == "PE" and val.monthly_pe_source else val.monthly_valuation_source
             rows.append({"label": f"{label}月频历史", "value": f"{monthly[latest]:.2f}",
-                         "note": f"{basis}最新值，{first:%Y-%m}至{latest:%Y-%m}，{count}个月末样本，{val.monthly_valuation_source}"})
+                         "note": f"{basis}最新值，{first:%Y-%m}至{latest:%Y-%m}，{count}个月末样本，{source}"})
             if val.symbol == "000300" and count >= 60:
                 window = days[-60:]
                 offsets = [day.year * 12 + day.month for day in window]

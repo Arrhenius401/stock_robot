@@ -4,12 +4,14 @@ import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlsplit
 
 from curl_cffi import requests
 
+from data.collection_runtime import get as collection_get
 from data.schemas import HKNewsItem, HKNewsLink, HKNewsSnapshot
 
 logger = logging.getLogger(__name__)
@@ -27,9 +29,9 @@ def search_news(keyword: str) -> list[dict[str, Any]]:
              "client": "web", "clientType": "web", "clientVersion": "curr",
              "param": {"cmsArticleWebOld": {"searchScope": "default", "sort": "time",
                        "pageIndex": 1, "pageSize": 100, "preTag": "<em>", "postTag": "</em>"}}}
-    response = requests.get("https://search-api-web.eastmoney.com/search/jsonp",
+    response = collection_get("https://search-api-web.eastmoney.com/search/jsonp",
         params={"cb": "hkNews", "param": json.dumps(query, ensure_ascii=False)},
-        headers={"Referer": "https://so.eastmoney.com/news/s"}, timeout=12)
+        headers={"Referer": "https://so.eastmoney.com/news/s"}, timeout=12, transport=requests.get)
     response.raise_for_status()
     raw = response.text.strip().removesuffix(";").strip()
     if not raw.startswith("hkNews(") or not raw.endswith(")"):
@@ -137,7 +139,7 @@ def fetch_news(symbol: str, name: str, *, now: datetime | None = None) -> HKNews
     errors, rows = [], []
     successes, limit_reached = 0, False
     with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = [(query, executor.submit(search_news, query)) for query in queries]
+        futures = [(query, executor.submit(copy_context().run, search_news, query)) for query in queries]
         for query, future in futures:
             try:
                 records = future.result()

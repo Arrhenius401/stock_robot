@@ -134,7 +134,7 @@ class IndexRequestCache:
                 kwargs["refresh"] = True
         result = adapter.fetch_result(symbol, data_type=kind, **kwargs)
         source = getattr(result.rows[0], "_data_source", "") if result.rows else ""
-        if source:
+        if source and result.record is None:
             result = CollectionResult(result.rows, make_record(source, "complete", diagnostic=result.record), result.errors)
         policy = index_policy_for(kind)
         state = policy.classify(symbol, result.rows, result.record, None, now) if policy else "failed"
@@ -144,7 +144,13 @@ class IndexRequestCache:
             source = "AkShare宏观PMI／银行间利率接口"
         if not source and kind == "index_sentiment":
             source = "；".join(dict.fromkeys(str(item.get("source") or "") for row in result.rows for item in getattr(row, "index_items", []) if item.get("source") not in (None, "", "未记录")))
-        result = CollectionResult(result.rows, make_record(source or (result.record.source if result.record else "来源未记录"), state, diagnostic=result.record, collected_at=now), result.errors)
+        diagnostic = result.record
+        stale = diagnostic if diagnostic is not None and diagnostic.cache_status == "stale" else None
+        result = CollectionResult(result.rows, make_record(
+            source or (diagnostic.source if diagnostic else "来源未记录"),
+            state, diagnostic=diagnostic, collected_at=stale.collected_at if stale is not None else now,
+            cache_status="stale" if stale is not None else "live",
+        ), result.errors)
         failed_notes = any("请求失败" in note for row in result.rows for note in getattr(row, "valuation_notes", []))
         successful = state in ("complete", "partial") and not (result.record and result.record.error_kind) and not failed_notes
         has_study_macro = kind == "index_macro" and kwargs.get("study_evidence") and result.rows

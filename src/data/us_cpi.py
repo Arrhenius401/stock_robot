@@ -2,8 +2,7 @@
 from calendar import monthrange
 from datetime import date
 
-import requests
-
+from data.collection_runtime import get as collection_get
 from data.hk_eastmoney import finite_number
 
 _SERIES = "CUUR0000SA0"
@@ -17,7 +16,7 @@ def cpi_freshness_day(month: date, release: date | None) -> date:
 
 
 def fetch_cpi_yoy(as_of: date) -> tuple[date, float] | None:
-    response = requests.get(_URL, timeout=(3, 5))
+    response = collection_get(_URL, timeout=(3, 5))
     response.raise_for_status()
     payload = response.json()
     if not isinstance(payload, dict) or payload.get("status") != "REQUEST_SUCCEEDED":

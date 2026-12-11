@@ -8,6 +8,8 @@ from typing import Any
 import requests
 from numpy import bool_
 
+from data.collection_runtime import get as collection_get
+
 logger = logging.getLogger(__name__)
 
 def finite_number(value: Any) -> float | None:
@@ -26,7 +28,7 @@ def financial_statement(code: str, statement: str) -> list[dict[str, Any]]:
     report_names = {"利润表": "RPT_HKF10_FN_INCOME_PC", "资产负债表": "RPT_HKF10_FN_BALANCE_PC",
                     "现金流量表": "RPT_HKF10_FN_CASHFLOW_PC"}
     date_column = "STD_REPORT_DATE" if statement == "资产负债表" else "START_DATE"
-    response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+    response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": report_names[statement],
         "columns": "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR,ORG_CODE,REPORT_DATE,DATE_TYPE_CODE,"
                    f"FISCAL_YEAR,{date_column},STD_ITEM_CODE,STD_ITEM_NAME,AMOUNT",
@@ -56,7 +58,7 @@ def financial_statement(code: str, statement: str) -> list[dict[str, Any]]:
 
 def financial_report_directory(code: str) -> list[dict[str, Any]]:
     """复用原版财报目录，单次获取当前标的的逐期币种与会计准则。"""
-    response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+    response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": "RPT_CUSTOM_HKSK_APPFN_CASHFLOW_SUMMARY",
         "columns": "SECUCODE,SECURITY_CODE,SECURITY_NAME_ABBR,START_DATE,REPORT_DATE,FISCAL_YEAR,"
                    "CURRENCY,ACCOUNT_STANDARD,REPORT_TYPE",
@@ -82,7 +84,7 @@ def financial_report_directory(code: str) -> list[dict[str, Any]]:
 
 
 def stock_snapshot(code: str, *, timeout: float = 10) -> dict[str, Any]:
-    response = requests.get("https://push2.eastmoney.com/api/qt/stock/get", params={
+    response = collection_get("https://push2.eastmoney.com/api/qt/stock/get", params={
         "secid": f"116.{code}", "fields": "f43,f57,f58,f84,f85,f86,f100,f116,f117,f164,f167", "fltt": "2", "invt": "2",
     }, timeout=timeout)
     response.raise_for_status()
@@ -94,7 +96,7 @@ def stock_snapshot(code: str, *, timeout: float = 10) -> dict[str, Any]:
 
 def valuation_comparison_snapshot(code: str) -> dict[str, Any]:
     """复用东财估值对比，仅请求目标自身一行，保留指标日期。"""
-    response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+    response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": "RPT_PCF10_INDUSTRY_HKCVALUE",
         "columns": "SECUCODE,CORRE_SECUCODE,REPORT_DATE,PE_TTM,PB_MQR,PS_TTM",
         "filter": f'(SECUCODE="{code}.HK")(CORRE_SECUCODE="{code}.HK")',
@@ -118,7 +120,7 @@ def valuation_comparison_snapshot(code: str) -> dict[str, Any]:
 
 
 def daily_history(code: str, start: str, end: str, limit: int) -> list[str]:
-    response = requests.get("https://push2his.eastmoney.com/api/qt/stock/kline/get", params={
+    response = collection_get("https://push2his.eastmoney.com/api/qt/stock/kline/get", params={
         "secid": f"116.{code}", "klt": "101", "fqt": "0", "beg": start, "end": end,
         "lmt": str(limit), "fields1": "f1,f2,f3,f4,f5,f6",
         "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61",
@@ -157,7 +159,7 @@ def parse_tencent_hk_quotes(text: str) -> dict[str, dict[str, Any]]:
 
 def fetch_industry_label(code: str, *, timeout: float = 10) -> str:
     """东财 F10 公司资料的行业标签；只作非港股通回退，不冒充 HSICS。"""
-    response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+    response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": "RPT_HKF10_INFO_ORGPROFILE",
         "columns": "SECUCODE,SECURITY_CODE,BELONG_INDUSTRY,INDUSTRY_TYPE",
         "filter": f'(SECUCODE="{code}.HK")', "pageNumber": "1", "pageSize": "1",
@@ -192,7 +194,7 @@ def capital_fallback(code: str) -> dict[str, Any]:
         result.update(market_cap=quote["market_cap"], market_cap_as_of=quote["as_of"],
                       market_cap_source=quote["source"], market_cap_currency="HKD")
     try:
-        response = requests.get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
+        response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
             "reportName": "RPT_HKF10_FN_MAININDICATOR", "columns": "ALL",
             "filter": f'(SECUCODE="{code}.HK")', "pageSize": 1, "pageNumber": 1,
             "sortColumns": "REPORT_DATE", "sortTypes": -1,
