@@ -200,6 +200,17 @@ def _csv_digest(data: bytes) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
+def _recovery_path(json_path: Path) -> Path:
+    return json_path.with_suffix(json_path.suffix + ".previous")
+
+
+def _validated_pair(csv_bytes: bytes, json_bytes: bytes) -> bytes:
+    payload = json.loads(json_bytes)
+    if not isinstance(payload, dict) or payload.get("csv_sha256") != _csv_digest(csv_bytes):
+        raise HsicsIndustryError("恒生行业 CSV 哈希与元数据不一致")
+    return csv_bytes
+
+
 def publish_snapshot(snapshot: HsicsSnapshot, rows: list[HsicsMember],
                      csv_path: Path, json_path: Path) -> HsicsSnapshot:
     rows = sorted(rows, key=lambda row: row.symbol)
@@ -219,9 +230,19 @@ def publish_snapshot(snapshot: HsicsSnapshot, rows: list[HsicsMember],
     published = snapshot.model_copy(update={"csv_sha256": digest})
     json_bytes = published.model_dump_json(indent=2).encode("utf-8")
 
-    old_csv = csv_path.read_bytes() if csv_path.exists() else None
-    old_json = json_path.read_bytes() if json_path.exists() else None
     with FileLock(str(csv_path) + ".lock", timeout=10):
+        old_csv = csv_path.read_bytes() if csv_path.exists() else None
+        old_json = json_path.read_bytes() if json_path.exists() else None
+        recovery = _recovery_path(json_path)
+        if old_csv is not None and old_json is not None:
+            try:
+                _validated_pair(old_csv, old_json)
+            except (ValueError, HsicsIndustryError):
+                logger.debug("当前恒生行业快照不完整，沿用已有恢复副本")
+            else:
+                _atomic_write(recovery, json.dumps(
+                    {"csv": old_csv.decode("utf-8"), "metadata": old_json.decode("utf-8")}, ensure_ascii=False,
+                ).encode("utf-8"))
         _atomic_write(csv_path, csv_bytes)
         try:
             _atomic_write(json_path, json_bytes)
@@ -235,19 +256,26 @@ def publish_snapshot(snapshot: HsicsSnapshot, rows: list[HsicsMember],
             elif json_path.exists():
                 json_path.unlink()
             raise
+        try:
+            recovery.unlink(missing_ok=True)
+        except OSError as error:
+            logger.warning("恒生行业旧快照副本稍后清理：%s", error)
     return published
 
 
 def load_members(csv_path: Path, json_path: Path) -> dict[str, HsicsMember]:
     try:
-        payload = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise HsicsIndustryError("恒生行业快照元数据不可读") from exc
-    actual = _csv_digest(csv_path.read_bytes())
-    if payload.get("csv_sha256") != actual:
-        raise HsicsIndustryError("恒生行业 CSV 哈希与元数据不一致")
+        content = _validated_pair(csv_path.read_bytes(), json_path.read_bytes())
+    except (OSError, ValueError, HsicsIndustryError) as exc:
+        try:
+            previous = json.loads(_recovery_path(json_path).read_text(encoding="utf-8"))
+            content = _validated_pair(previous["csv"].encode("utf-8"), previous["metadata"].encode("utf-8"))
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, HsicsIndustryError):
+            if isinstance(exc, HsicsIndustryError):
+                raise exc
+            raise HsicsIndustryError("恒生行业快照元数据不可读") from exc
     members: dict[str, HsicsMember] = {}
-    with csv_path.open(encoding="utf-8", newline="") as stream:
+    with io.StringIO(content.decode("utf-8"), newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != CSV_COLUMNS:
             raise HsicsIndustryError("恒生行业 CSV 列结构不符合预期")

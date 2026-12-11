@@ -3,12 +3,12 @@ import json
 import logging
 import re
 from datetime import date, datetime
-from io import BytesIO
 from typing import Any
 from urllib.parse import quote
 
 from bs4 import BeautifulSoup
 
+from data.announcement_pdf import publish_pdf_excerpt
 from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.us_sec import USER_AGENT, _source_cache
@@ -71,13 +71,7 @@ def fetch_filings(ticker: str) -> list[dict[str, Any]]:
             body = collection_get(row["url"], headers={"User-Agent": USER_AGENT}, timeout=10)
             body.raise_for_status()
             if row["url"].lower().endswith(".pdf"):
-                from pypdf import PdfReader
-
-                text = ""
-                for page in PdfReader(BytesIO(body.content)).pages:
-                    text += page.extract_text() or ""
-                    if len(text) >= 1000:
-                        break
+                text = publish_pdf_excerpt(body.content, row["url"], _source_cache(), published_on=row["filingDate"])
             else:
                 soup = BeautifulSoup(body.content, "html.parser")
                 for tag in soup(["script", "style"]):

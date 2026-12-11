@@ -19,6 +19,26 @@ def test_metadata_survives_pdf_failure(monkeypatch):
     assert announcements.fetch_announcement_text(item["url"]) == ""
 
 
+def test_pdf_excerpt_is_saved_with_original_digest(tmp_path, mocker):
+    import hashlib
+
+    from data.cache import CacheManager
+
+    cache = CacheManager(tmp_path / "cache.db")
+    raw = b"%PDF-test"
+    url = "https://www1.hkexnews.hk/a.pdf"
+    mocker.patch.object(announcements, "current_cache", return_value=cache)
+    mocker.patch.object(announcements, "collection_get", return_value=mocker.Mock(content=raw))
+    pdf = mocker.Mock(pages=[mocker.Mock(extract_text=mocker.Mock(return_value="季度业绩"))])
+    mocker.patch("data.announcement_pdf.PdfReader", return_value=pdf)
+    assert announcements.fetch_announcement_text(url, published_on="2026-11-18") == "季度业绩"
+    entry = cache.get_entry("announcement_pdf_excerpt", url, "v1")
+    assert entry is not None
+    stored = json.loads(entry.value)
+    assert stored["sha256"] == hashlib.sha256(raw).hexdigest()
+    assert stored["published_on"] == "2026-11-18" and stored["excerpt"] == "季度业绩"
+
+
 def test_adapter_keeps_announcements_when_news_fails(monkeypatch):
     from datetime import datetime
 
