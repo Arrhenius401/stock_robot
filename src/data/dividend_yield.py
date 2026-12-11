@@ -2,9 +2,10 @@
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from io import StringIO
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import akshare as ak
 import requests
@@ -18,6 +19,8 @@ SINA_DIVIDEND_SOURCE = "新浪分红明细"
 SINA_CLOSE_SOURCE = "新浪不复权收盘"
 HK_SOURCE = "东方财富港股F10"
 US_SOURCE = "腾讯美股快照"
+HK_HISTORY_SOURCE = "新浪港股分红明细／腾讯港股不复权收盘"
+US_YIELD_SOURCE = "Nasdaq 年化股息及常规行情"
 
 
 @dataclass(frozen=True)
@@ -167,7 +170,7 @@ def a_share_dividend_yield_from_records(
     return DividendYield(total / close * 100, as_of, dividend_source + "／" + close_source, A_TTM_BASIS)
 
 
-def hk_dividend_yield(code: str) -> DividendYield:
+def _hk_f10_dividend_yield(code: str) -> DividendYield:
     """东财港股 F10 报告期股息率；字段单位已为百分比。"""
     try:
         response = requests.get(
@@ -209,7 +212,79 @@ def hk_dividend_yield(code: str) -> DividendYield:
     return DividendYield(value, day, HK_SOURCE, "东财F10报告期股息率（口径未声明）")
 
 
-def us_dividend_yield(ticker: str) -> DividendYield:
+def _hk_sina_dividend_amount(code: str, as_of: date) -> float:
+    url = f"https://stock.finance.sina.com.cn/hkstock/dividends/{int(code)}.html"
+    response = requests.get(url, timeout=(4, 8))
+    response.raise_for_status()
+    html = response.content.decode("gb18030")
+    if response.url != url or not re.search(rf"<title>[^<]+\({code}\)_分红派息_", html):
+        raise ValueError("新浪港股分红证券身份不匹配")
+    tables = read_html(StringIO(html), attrs={"class": "tab05"}, header=0)
+    expected = {"公布日期", "派息内容", "方式", "除净日", "派息日期"}
+    if len(tables) != 1 or not expected <= set(tables[0].columns):
+        raise ValueError("新浪港股分红表缺失或格式错误")
+    start = _previous_year(as_of)
+    periods: list[date] = []
+    covered = False
+    amounts: dict[date, tuple[date, float]] = {}
+    for row in tables[0].to_dict("records"):
+        period = _date(row["公布日期"])
+        if period is None:
+            raise ValueError("新浪港股分红缺少期间")
+        periods.append(period)
+        description = str(row["派息内容"]).strip()
+        if description == "不派息":
+            continue
+        ex_date, paid_on = _date(row["除净日"]), _date(row["派息日期"])
+        if ex_date is None or paid_on is None or paid_on < ex_date:
+            if period > start:
+                raise ValueError("新浪港股分红缺少可核实的实施日期")
+            continue
+        covered |= ex_date <= start
+        if not start < ex_date <= paid_on <= as_of:
+            continue
+        match = re.fullmatch(
+            r"(?:末期|中期|特别|第[一二三四]季度)(?:股息|息)(\d+(?:\.\d+)?)港元;?(?:相当于\d+(?:\.\d+)?人民币;?)?",
+            description,
+        )
+        if row["方式"] != "现金" or match is None:
+            raise ValueError("新浪港股分红存在未核实的每股港元金额")
+        amount = finite_number(match[1])
+        if amount is None or amount <= 0 or amounts.setdefault(ex_date, (paid_on, amount)) != (paid_on, amount):
+            raise ValueError("新浪港股分红同日记录冲突或金额无效")
+    if not covered or not amounts or not any(0 <= (as_of - period).days <= 270 for period in periods):
+        raise ValueError("新浪港股分红缺少近十二个月覆盖证据")
+    return sum(amount for _, amount in amounts.values())
+
+
+def hk_dividend_yield(code: str) -> DividendYield:
+    primary = _hk_f10_dividend_yield(code)
+    if primary.value is not None or not re.fullmatch(r"\d{5}", code) or not 1 <= int(code) <= 2799:
+        return primary
+    from data.hk_alternatives import tencent_history
+
+    today = datetime.now(ZoneInfo("Asia/Hong_Kong")).date()
+    cutoff = today - timedelta(days=1)
+    start = cutoff - timedelta(days=7)
+    try:
+        closes: dict[date, float] = {}
+        for row in tencent_history(code, start.isoformat(), cutoff.isoformat(), 10):
+            day, close = _date(row[0]), finite_number(row[2])
+            if (day is not None and start <= day <= cutoff and close is not None and close > 0
+                    and closes.setdefault(day, close) != close):
+                raise ValueError("腾讯同日港股收盘价冲突")
+        if not closes:
+            raise ValueError("港股缺少近期不复权收盘")
+        as_of = max(closes)
+        amount = _hk_sina_dividend_amount(code, as_of)
+    except Exception as error:  # noqa: BLE001 — 第三方分红页面及行情接口独立降级
+        logger.warning("港股股息率备源不可用 %s: %s", code, type(error).__name__)
+        return DividendYield(None, None, primary.source, "", f"{primary.reason}，备源金额或行情未核实")
+    return DividendYield(amount / closes[as_of] * 100, as_of, HK_HISTORY_SOURCE,
+                         "近12个月已除净且派发的每股港元现金股息／港元不复权收盘价")
+
+
+def _tencent_us_dividend_yield(ticker: str) -> DividendYield:
     """腾讯美股快照第 52 位为股息率百分比；校验代码、币种与行情时间。"""
     # 2026-11-24 实测 AAPL/MSFT/JPM/KO/XOM/PG 的字段 52 与公开股息率一致；
     # 这是未文档化第三方字段，口径未声明，报告必须保留来源与日期。
@@ -235,3 +310,18 @@ def us_dividend_yield(ticker: str) -> DividendYield:
         logger.warning("美股股息率获取失败 %s: %s", ticker, type(error).__name__)
         return DividendYield(None, None, US_SOURCE, "", "腾讯美股快照股息率暂不可用")
     return DividendYield(value, quoted_at, US_SOURCE, "腾讯美股快照股息率字段（口径未声明）")
+
+
+def us_dividend_yield(ticker: str) -> DividendYield:
+    primary = _tencent_us_dividend_yield(ticker)
+    if primary.value is not None:
+        return primary
+    from data.us_nasdaq import indicated_dividend_yield
+    from data.us_stock import US_TZ
+
+    try:
+        value, stamp = indicated_dividend_yield(ticker, now=datetime.now(US_TZ))
+    except (requests.RequestException, OSError, ValueError, TypeError) as error:
+        logger.warning("Nasdaq 股息率备源不可用 %s: %s", ticker, type(error).__name__)
+        return DividendYield(None, None, primary.source, "", f"{primary.reason}，Nasdaq 年化股息或行情未核实")
+    return DividendYield(value, stamp.date(), US_YIELD_SOURCE, "美元年化现金股息／美元常规时段价格（指示股息率）")

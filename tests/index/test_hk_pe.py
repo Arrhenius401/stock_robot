@@ -69,6 +69,26 @@ def test_corrupt_cached_xlsx_is_refetched(monkeypatch, tmp_path):
     assert saved and "sha256" in saved.value
 
 
+def test_hsi_official_failure_keeps_mirror_month_and_source(tmp_path, mocker):
+    from datetime import timedelta
+
+    from data.cache import CacheManager
+    from index.hk_pe import HSI_MIRROR, fetch_hsi_pe
+
+    latest = datetime.now().astimezone().date().replace(day=1) - timedelta(days=1)
+    page = f"""<title>恒生指数市盈率_乐咕乐股网</title><table id="tableID">
+    <tr><th>时间</th><th>恒生指数</th><th>市盈率（PE)</th></tr>
+    <tr><td>{latest.year}年{latest.month}月</td><td>22902.43</td><td>12.82</td></tr>
+    </table>"""
+    mirror = mocker.Mock(content=page.encode("utf-8"))
+    mocker.patch("index.hk_pe.requests.get", side_effect=[OSError("offline"), mirror])
+    result = fetch_hsi_pe("HSI", "00001.00", CacheManager(tmp_path / "pe.db"))
+    assert result.value is not None and result.value.pe_snapshot == 12.82
+    assert result.value.pe_snapshot_period == latest.strftime("%Y-%m")
+    assert result.value.pe_snapshot_as_of is None and result.value.pe_snapshot_source_url == HSI_MIRROR
+    assert result.record.source == "乐咕乐股恒生月末估值"
+
+
 def test_hstech_title_in_first_header_cell_uses_value_column():
     book = Workbook()
     sheet = book.active

@@ -947,7 +947,7 @@ class AkShareAdapter(DataSource):
         return results
 
     def _fetch_valuation(self, symbol: str, **kwargs) -> list[ValuationData]:
-        """估值：腾讯快照为主，东财日频最新行和百度曲线为备源。"""
+        """估值：腾讯快照，东财和 BaoStock 日频历史，百度曲线。"""
         if kwargs.get("market") == "hk":
             return self._fetch_hk_valuation(symbol)
         if kwargs.get("market") == "us":
@@ -955,7 +955,11 @@ class AkShareAdapter(DataSource):
             return us_valuation(symbol)
         import requests as _req
 
-        from data.a_valuation_history import load_history
+        from data.a_valuation_history import (
+            BAOSTOCK_SOURCE,
+            load_baostock_history,
+            load_history,
+        )
         from utils.numbers import is_positive_finite
 
         tx_symbol = f"sh{symbol}" if symbol.startswith("6") else f"sz{symbol}"
@@ -982,23 +986,35 @@ class AkShareAdapter(DataSource):
 
         pe_source = "腾讯估值快照" if pe is not None else ""
         pb_source = "腾讯估值快照" if pb is not None else ""
-        history_result = load_history(symbol, refresh=bool(kwargs.get("refresh_cache", False)))
+        cutoff = datetime.now(timezone(timedelta(hours=8))).date()
+        refresh = bool(kwargs.get("refresh_cache", False))
+        history_result = load_history(symbol, refresh=refresh)
         history = history_result.value or []
-        latest = history[-1] if history else None
+        primary_latest = history[-1] if history else None
+        daily_source = "东财日频估值历史"
         notes: list[str] = []
         if tencent_failed:
-            notes.append("腾讯估值快照失败，继续尝试东财日频最新行与百度曲线")
+            notes.append("腾讯估值快照失败，继续尝试日频历史及百度曲线")
         if history_result.record.cache_status == "stale":
             notes.append(history_result.record.error_message)
         if history_result.value is None:
             notes.append(f"东财日频估值历史不可用：{history_result.record.error_message or '未取得数据'}")
+        if (primary_latest is None or history_result.record.cache_status == "stale"
+                or (cutoff - primary_latest.trade_date).days > 14):
+            try:
+                backup = load_baostock_history(symbol, cutoff, refresh=refresh)
+                if backup and (primary_latest is None or backup[-1].trade_date >= primary_latest.trade_date):
+                    history, daily_source = backup, BAOSTOCK_SOURCE
+            except Exception as error:  # BaoStock 的子进程、网络或解析失败降级到既有历史
+                logger.warning("BaoStock 估值历史不可用 %s: %s", symbol, type(error).__name__)
+        latest = history[-1] if history else None
         if latest is not None:
             if pe is None and latest.pe_ttm is not None:
                 pe, pe_as_of = latest.pe_ttm, latest.trade_date
-                pe_source = "东财日频估值历史最新行"
+                pe_source = f"{daily_source}最新行"
             if pb is None and latest.pb is not None:
                 pb, pb_as_of = latest.pb, latest.trade_date
-                pb_source = "东财日频估值历史最新行"
+                pb_source = f"{daily_source}最新行"
 
         # 东财历史不可用时，保留百度近一年曲线作为历史与快照末值兜底。
         baidu_curves: dict[str, dict[date, float]] = {}
@@ -1026,7 +1042,6 @@ class AkShareAdapter(DataSource):
         if pe is None and pb is None:
             return []
 
-        cutoff = datetime.now().astimezone().date()
         extended_pe: dict[date, float] = {}
         extended_pb: dict[date, float] = {}
         pe_history: dict[date, float] = {}
@@ -1042,16 +1057,16 @@ class AkShareAdapter(DataSource):
             short_start = cutoff - timedelta(days=365)
             pe_history = {day: value for day, value in extended_pe.items() if day >= short_start}
             pb_history = {day: value for day, value in extended_pb.items() if day >= short_start}
-            notes.append("东财日频估值历史：2018 年至今，PE/PB/PS 分别标注日期；PS 仅展示")
-            if latest is not None and latest.total_shares:
-                notes.append(f"东财总股本：{latest.total_shares:.0f}")
+            notes.append(f"{daily_source}：PE/PB/PS 分别标注日期，PS 仅展示")
+            if primary_latest is not None and primary_latest.total_shares:
+                notes.append(f"东财总股本：{primary_latest.total_shares:.0f}")
         else:
             pe_history = baidu_curves.get("pe", {})
             pb_history = baidu_curves.get("pb", {})
             if pe_history or pb_history:
                 notes.append("百度近一年历史：各指标按自身有效日期计算")
 
-        metric_sources = {key: "东财日频估值历史" if history else "百度实测估值（近一年）"
+        metric_sources = {key: daily_source if history else "百度实测估值（近一年）"
                           for key, curve in (("pe", pe_history), ("pb", pb_history)) if curve}
         if not pe_history:
             pe_history = baidu_curves.get("pe", {})
@@ -1075,7 +1090,7 @@ class AkShareAdapter(DataSource):
             notes.append(f"股息率：{dividend.reason}")
         listing_date = None
         observed_dates = []
-        if (history and history_result.record.result_state == "complete"
+        if (history and (daily_source == BAOSTOCK_SOURCE or history_result.record.result_state == "complete")
                 and is_positive_finite(pe) and is_positive_finite(pb)
                 and min(len(pe_history), len(pb_history)) < 120):
             try:
@@ -1094,26 +1109,28 @@ class AkShareAdapter(DataSource):
             pe_source=pe_source, pb_source=pb_source, history_metric_sources=metric_sources,
             ps_ttm=(latest.ps_ttm if latest and is_positive_finite(latest.ps_ttm) else None),
             ps_as_of=(latest.trade_date if latest and is_positive_finite(latest.ps_ttm) else None),
-            ps_source="东财日频估值历史-市销率（口径未声明）" if latest and is_positive_finite(latest.ps_ttm) else "",
+            ps_source=(("BaoStock 市销率（TTM）" if daily_source == BAOSTOCK_SOURCE
+                        else "东财日频估值历史-市销率（口径未声明）")
+                       if latest and is_positive_finite(latest.ps_ttm) else ""),
             dividend_yield=dividend.value, dividend_yield_as_of=dividend.as_of,
             dividend_yield_source=dividend.source, dividend_yield_basis=dividend.basis,
-            total_shares=latest.total_shares if latest else None,
-            total_shares_as_of=latest.trade_date if latest and latest.total_shares is not None else None,
-            total_shares_source="东财日频估值历史" if latest and latest.total_shares is not None else "",
-            market_cap=latest.market_cap if latest else None,
-            market_cap_as_of=latest.trade_date if latest else None,
+            total_shares=primary_latest.total_shares if primary_latest else None,
+            total_shares_as_of=primary_latest.trade_date if primary_latest and primary_latest.total_shares is not None else None,
+            total_shares_source="东财日频估值历史" if primary_latest and primary_latest.total_shares is not None else "",
+            market_cap=primary_latest.market_cap if primary_latest else None,
+            market_cap_as_of=primary_latest.trade_date if primary_latest else None,
             pe_history=pe_history, pb_history=pb_history,
-            history_source=("东财日频估值历史" if has_extended else
+            history_source=(daily_source if has_extended else
                             "百度实测估值（近一年）" if (pe_history or pb_history) else ""),
             history_window_days=1827 if has_extended else 365,
             history_window_label="近五年" if has_extended else "近一年",
             extended_pe_history=extended_pe, extended_pb_history=extended_pb,
             valuation_notes=notes,
-            cache_degraded=history_result.record.cache_status == "stale",
+            cache_degraded=history_result.record.cache_status == "stale" and daily_source != BAOSTOCK_SOURCE,
         )
         item._data_source = "；".join(dict.fromkeys(filter(None, [
             "腾讯估值快照" if not tencent_failed else "",
-            "东财日频估值历史" if latest else "",
+            daily_source if latest else "",
             "百度实测估值" if baidu_curves else "",
         ])))
         return [item]
@@ -2034,7 +2051,10 @@ class AkShareAdapter(DataSource):
     @retry_on_network_error()
     def _fetch_index_valuation(self, symbol: str, *, refresh: bool = False) -> list[IndexValuationData]:
         from data.index_mapping import IndexMapping
-        from index.valuation_data import StrategyValuationProvider
+        from index.valuation_data import (
+            CSI_MONTHLY_PE_SOURCE,
+            StrategyValuationProvider,
+        )
 
         entry = IndexMapping().lookup(symbol)
         if entry is not None and entry.index_style == "overseas":
@@ -2062,16 +2082,27 @@ class AkShareAdapter(DataSource):
         if symbol == "000300":
             end = datetime.now().astimezone().date()
             monthly = provider.fetch_csi300_monthly(end)
+            monthly_pe_source = ""
+            if "monthly_pe" not in monthly:
+                official_monthly = provider.fetch_csi300_official_monthly_pe(end)
+                if official_monthly:
+                    monthly["monthly_pe"] = official_monthly
+                    monthly_pe_source = CSI_MONTHLY_PE_SOURCE
             if monthly:
                 value = value or IndexValuationData(symbol=symbol, date=max(max(series) for series in monthly.values()),
                                                     valuation_valid=False)
-                value = value.model_copy(update={**monthly, "monthly_valuation_source": "乐咕乐股（AkShare）"})
+                value = value.model_copy(update={
+                    **monthly, "monthly_valuation_source": "乐咕乐股（AkShare）", "monthly_pe_source": monthly_pe_source,
+                })
         return [value] if value is not None else []
 
     @retry_on_network_error()
     def _fetch_capital_flow(self, symbol: str, index_style: str, as_of: date | None = None) -> list[CapitalFlowData]:
         if index_style not in {"broad", "sector"}:
             return []
+        from data.cn_margin import SOURCE as EASTMONEY_MARGIN
+        from data.cn_margin import balance_history
+
         source = "上交所、深交所融资融券汇总（AkShare）"
         anchor = as_of or datetime.now().astimezone().date()
         start = anchor - timedelta(days=7)
@@ -2089,7 +2120,6 @@ class AkShareAdapter(DataSource):
                     sh_balances[day] = balance / 1e8
         except Exception as exc:
             self._record_collection_error(source, exc)
-            return []
         for day in sorted(sh_balances, reverse=True):
             try:
                 sz_frame: Any = ak.stock_margin_szse(date=day.strftime("%Y%m%d"))
@@ -2110,6 +2140,13 @@ class AkShareAdapter(DataSource):
                 logger.warning("深交所融资余额 %s 采集失败: %s", day, exc)
                 self._record_collection_error(source, exc)
                 break
+        if len(common) < 2:
+            try:
+                backup = balance_history(start, anchor)
+                if backup and (not common or (len(backup) == 2 and backup[0][0] >= common[0][0])):
+                    source, common = EASTMONEY_MARGIN, backup
+            except Exception as exc:
+                logger.warning("东方财富沪深融资余额备源失败：%s", type(exc).__name__)
         if not common:
             if self.get_collection_error() is None:
                 self._collection_diagnostics.record = make_record(source, "failed", error_kind="empty",

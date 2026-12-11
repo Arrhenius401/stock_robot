@@ -1,8 +1,10 @@
 """三市场个股股息率接口的身份、单位和失败边界。"""
-from datetime import date
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import pytest
+import requests
 
 from data.dividend_yield import (
     A_TTM_BASIS,
@@ -157,3 +159,54 @@ def test_us_tencent_quote_rejects_wrong_currency(mocker):
     result = us_dividend_yield("AAPL")
     assert result.value is None
     assert "暂不可用" in result.reason
+
+
+@pytest.mark.parametrize(("amount", "expected"), [
+    ("末期息5.3港元;", 5.3 / 349.4 * 100),
+    ("末期息0.45美元;相当于3.522942港元;", None),
+])
+def test_hk_fallback_requires_implemented_hkd_cash_and_unadjusted_close(mocker, amount, expected):
+    closed = datetime.now(ZoneInfo("Asia/Hong_Kong")).date() - timedelta(days=1)
+    old, new, future = (closed + timedelta(days=offset) for offset in (-410, -140, 1))
+    captured_url = "https://stock.finance.sina.com.cn/hkstock/dividends/700.html"
+    page = f"""
+    <title>腾讯控股(00700)_分红派息_新浪财经</title><table class="tab05">
+    <tr><td>公布日期</td><td>派息内容</td><td>方式</td><td>除净日</td><td>派息日期</td></tr>
+    <tr><td>{closed}</td><td>末期息9.9港元;</td><td>现金</td><td>{closed}</td><td>{future}</td></tr>
+    <tr><td>{new}</td><td>{amount}</td><td>现金</td><td>{new}</td><td>{new}</td></tr>
+    <tr><td>{old}</td><td>末期息4.5港元;</td><td>现金</td><td>{old}</td><td>{old}</td></tr>
+    </table>"""
+    response = mocker.Mock(url=captured_url, content=page.encode("gb18030"))
+    mocker.patch("data.dividend_yield.requests.get", side_effect=[requests.Timeout(), response])
+    mocker.patch("data.hk_alternatives.tencent_history", return_value=[[str(closed), "349", "349.4"]])
+    result = hk_dividend_yield("00700")
+    if expected is None:
+        assert result.value is None
+    else:
+        assert result.value == pytest.approx(expected) and result.as_of == closed
+        assert "已除净且派发" in result.basis and "不复权" in result.source
+
+
+def test_us_fallback_calculates_indicated_yield_from_same_stock(mocker):
+    now = datetime.now(ZoneInfo("America/New_York"))
+    closed = now.date() - timedelta(days=1)
+    while closed.weekday() >= 5:
+        closed -= timedelta(days=1)
+    mocker.patch("data.us_stock.us_market_session", return_value="pre")
+    mocker.patch("data.us_stock.us_market_holidays", return_value=set())
+    mocker.patch("data.dividend_yield.requests.get", side_effect=requests.Timeout)
+
+    def request(url, **kwargs):
+        if url.endswith("/summary"):
+            data = {"summaryData": {"AnnualizedDividend": {"value": "$3.92"}, "Yield": {"value": "0.86%"}}}
+        else:
+            data = {"marketStatus": "Closed", "primaryData": {
+                "lastSalePrice": "$441.28", "lastTradeTimestamp": closed.strftime("%b %d, %Y")}}
+        response = mocker.Mock()
+        response.json.return_value = {"data": {"symbol": "MSFT", "assetClass": "STOCKS", **data}}
+        return response
+
+    mocker.patch("data.us_nasdaq.get", side_effect=request)
+    result = us_dividend_yield("MSFT")
+    assert result.value == pytest.approx(3.92 / 441.28 * 100) and result.as_of == closed
+    assert "Nasdaq" in result.source and "指示股息率" in result.basis

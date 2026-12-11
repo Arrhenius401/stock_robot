@@ -72,6 +72,21 @@ def test_margin_rejects_mismatched_days(mocker):
     fallback.assert_not_called()
 
 
+def test_margin_backup_checks_two_exchange_sum_and_preserves_source(mocker):
+    mocker.patch("akshare.stock_margin_sse", side_effect=TimeoutError)
+    response = mocker.Mock()
+    response.json.return_value = {"success": True, "result": {"data": [
+        {"DIM_DATE": "2026-11-18", "H_RZYE": 6e9, "S_RZYE": 5e9, "RZYE": 11.7e9},
+        {"DIM_DATE": "2026-11-17", "H_RZYE": 6e9, "S_RZYE": 5e9, "RZYE": 11e9, "TOTAL_RZYE": 11.7e9},
+        {"DIM_DATE": "2026-11-16", "H_RZYE": 6e9, "S_RZYE": 4.5e9, "RZYE": 10.5e9},
+    ]}}
+    mocker.patch("data.cn_margin.get", return_value=response)
+    result = AkShareAdapter().fetch_result("000300", data_type="index_capital_flow", as_of=ANCHOR)
+    row, = result.rows
+    assert row.margin_date == "2026-11-17" and row.margin_balance == 110 and row.margin_change == 5
+    assert result.record and result.record.source == "东方财富沪深融资融券历史汇总"
+
+
 @pytest.mark.parametrize(('symbol', 'style'), [('000300', 'broad'), ('801780', 'sector')])
 def test_margin_and_snapshot_remain_facts_in_default_report(symbol, style):
     day = datetime.now().astimezone().date() - timedelta(days=1)

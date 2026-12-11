@@ -4,6 +4,7 @@ import calendar
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import time
 from datetime import date, datetime
@@ -11,6 +12,7 @@ from io import BytesIO
 from zipfile import BadZipFile
 
 import requests
+from bs4 import BeautifulSoup
 from openpyxl import load_workbook
 
 from data.cache import CacheManager
@@ -23,6 +25,7 @@ logger = logging.getLogger(__name__)
 SOURCES = {"00001.00": ("hsi", "HSI", "Hang Seng Index"),
            "00014.00": ("hscei", "HSCEI", "Hang Seng China Enterprises Index"),
            "02083.00": ("hstech", "HSTECH", "Hang Seng TECH Index")}
+HSI_MIRROR = "https://legulegu.com/stockdata/market/hsi"
 
 
 def _workbook_values(content: bytes, sheet_name: str, index_name: str) -> dict[str, dict[str, float]]:
@@ -81,6 +84,40 @@ def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date
     history = _parse_hsi_pe_history(content, sheet_name, index_name)
     latest = max(history)
     return latest, history[latest]
+
+
+def _hsi_mirror(symbol: str, today: date) -> IndexValuationData:
+    response = requests.get(HSI_MIRROR, headers={"User-Agent": "Mozilla/5.0"}, timeout=(4, 7))
+    response.raise_for_status()
+    page = BeautifulSoup(response.content, "html.parser")
+    if page.title is None or page.title.get_text(strip=True) != "恒生指数市盈率_乐咕乐股网":
+        raise ValueError("乐咕恒生指数身份不匹配")
+    table = page.select_one("table#tableID")
+    if table is None or [cell.get_text(strip=True) for cell in table.select("th")] != ["时间", "恒生指数", "市盈率（PE)"]:
+        raise ValueError("乐咕恒生月末 PE 列不匹配")
+    values: dict[date, float] = {}
+    for row in table.select("tr"):
+        cells = [cell.get_text(strip=True) for cell in row.select("td")]
+        if len(cells) != 3:
+            continue
+        month = re.fullmatch(r"(\d{4})年(\d{1,2})月", cells[0])
+        if month is None:
+            continue
+        year, number = map(int, month.groups())
+        day = date(year, number, calendar.monthrange(year, number)[1])
+        if not 0 <= (today - day).days <= 62:
+            continue
+        ratio = float(cells[-1])
+        if not is_positive_finite(ratio) or values.setdefault(day, ratio) != ratio:
+            raise ValueError("乐咕恒生月末 PE 金额无效或冲突")
+    if not values:
+        raise ValueError("乐咕恒生月末 PE 未更新")
+    period = max(values)
+    return IndexValuationData(
+        symbol=symbol, date=period, pe_snapshot=values[period], pe_snapshot_period=period.strftime("%Y-%m"),
+        pe_snapshot_basis="月末加权平均市盈率（乐咕乐股，同期已对照恒生官方表）",
+        pe_snapshot_source_url=HSI_MIRROR, valuation_valid=False,
+    )
 
 
 def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool = False) -> ValueResult[IndexValuationData]:
@@ -153,6 +190,15 @@ def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool =
             reason = str(exc)
         else:
             reason = "官方估值请求超时" if isinstance(exc, requests.exceptions.Timeout) else "官方估值请求失败"
+        if code == "00001.00":
+            try:
+                current = datetime.now().astimezone()
+                mirror = _hsi_mirror(symbol, current.date())
+                if old is None or mirror.pe_snapshot_period > old.date.strftime("%Y-%m"):
+                    return ValueResult(mirror, make_record("乐咕乐股恒生月末估值", "partial", collected_at=current,
+                                       error_kind="fetch_failed", error_message=reason))
+            except (requests.RequestException, OSError, ValueError, TypeError) as error:
+                logger.warning("乐咕恒生估值备源不可用：%s", type(error).__name__)
         if old is not None and entry is not None:
             return ValueResult(old, make_record("恒生官方月末估值", "partial", cache_status="stale",
                 collected_at=datetime.fromtimestamp(entry.created_at).astimezone(),

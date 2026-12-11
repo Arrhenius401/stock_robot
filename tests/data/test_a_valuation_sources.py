@@ -64,6 +64,27 @@ def test_both_snapshot_sources_fail_uses_baidu_latest(mocker):
     assert "百度" in (row._data_source or "")
 
 
+def test_eastmoney_failure_uses_baostock_with_unadjusted_trading_dates(mocker):
+    mocker.patch("requests.get", side_effect=TimeoutError("腾讯失败"))
+    mocker.patch("data.a_valuation_history.ak.stock_value_em", side_effect=TimeoutError("东财失败"))
+
+    def bao(code, start, end):
+        closed = end - timedelta(days=1)
+        while closed.weekday() >= 5:
+            closed -= timedelta(days=1)
+        prior = closed - timedelta(days=7)
+        return [[str(prior), code, "1450", "0", "22", "6", "10"],
+                [str(closed), code, "1525.52", "1", "23.210895", "7.031678", "10.932646"]]
+
+    mocker.patch("data.a_valuation_history._query_baostock", side_effect=bao)
+    row, = AkShareAdapter().fetch("600519", market="a-shares", data_type="valuation")
+    assert row.pe_ttm == 23.210895 and row.ps_ttm == 10.932646
+    assert row.pe_as_of == row.ps_as_of and row.pe_as_of is not None
+    assert row.extended_pe_history == {row.pe_as_of: 23.210895}
+    assert row.history_metric_sources["pe"].startswith("BaoStock")
+    assert row.total_shares is None and row.market_cap is None
+
+
 def test_default_price_window_is_365_calendar_days(mocker):
     today = datetime.now().astimezone().date()
     captured = {}

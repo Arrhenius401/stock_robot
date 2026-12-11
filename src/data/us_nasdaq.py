@@ -84,3 +84,32 @@ def market_cap(ticker: str, *, now: datetime) -> tuple[float, datetime]:
     if value is None or not is_positive_finite(value):
         raise ValueError("Nasdaq 总市值无效")
     return value, datetime.fromisoformat(quote["quoted_at"])
+
+
+def indicated_dividend_yield(ticker: str, *, now: datetime) -> tuple[float, datetime]:
+    """以 Nasdaq 年化现金股息和该股常规行情计算指示股息率。"""
+    from data.us_stock import us_market_holidays, us_market_session
+
+    ticker = normalize_us_code(ticker)
+    summary = _request(ticker, "summary").get("summaryData")
+    annual = summary.get("AnnualizedDividend") if isinstance(summary, dict) else None
+    text = str(annual.get("value") or "") if isinstance(annual, dict) else ""
+    amount = parse_cn_number(text.removeprefix("$")) if text.startswith("$") else None
+    if amount is None or not is_positive_finite(amount):
+        raise ValueError("Nasdaq 未披露可核实的美元年化股息")
+    info = _request(ticker, "info")
+    trade = info.get("primaryData")
+    session = us_market_session(now)
+    quote = _regular_quote(trade, now, session)
+    if quote is not None:
+        return amount / quote["price"] * 100, datetime.fromisoformat(quote["quoted_at"])
+    if not isinstance(trade, dict) or info.get("marketStatus") != "Closed" or session == "open":
+        raise ValueError("Nasdaq 缺少可核实的常规行情")
+    stamp = datetime.strptime(str(trade.get("lastTradeTimestamp")), "%b %d, %Y").replace(tzinfo=now.tzinfo)
+    price = str(trade.get("lastSalePrice") or "")
+    close = parse_cn_number(price.removeprefix("$")) if price.startswith("$") else None
+    if (close is None or not is_positive_finite(close) or trade.get("currency") not in (None, "", "USD")
+            or not 0 <= (now.date() - stamp.date()).days <= 7 or stamp.weekday() >= 5
+            or stamp.date() in us_market_holidays(stamp.year)):
+        raise ValueError("Nasdaq 收盘价日期、币种或金额无效")
+    return amount / close * 100, stamp
