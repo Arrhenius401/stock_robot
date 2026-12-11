@@ -483,7 +483,8 @@ class AkShareAdapter(DataSource):
 
                 result = fetch_study_valuation(symbol, datetime.now().astimezone().date())
                 return result.rows, result.record
-            return self._fetch_index_valuation(symbol, refresh=bool(kwargs.get("refresh"))), self.get_collection_error()
+            scope = {"current_only": True} if kwargs.get("current_only") else {}
+            return self._fetch_index_valuation(symbol, refresh=bool(kwargs.get("refresh")), **scope), self.get_collection_error()
         if data_type == "index_capital_flow":
             style = kwargs.get("index_style", "broad") if kwargs.get("market", "a-shares") == "a-shares" else "overseas"
             return self._fetch_capital_flow(symbol, style, kwargs.get("as_of")), self.get_collection_error()
@@ -2093,7 +2094,8 @@ class AkShareAdapter(DataSource):
         return results
 
     @retry_on_network_error()
-    def _fetch_index_valuation(self, symbol: str, *, refresh: bool = False) -> list[IndexValuationData]:
+    def _fetch_index_valuation(self, symbol: str, *, refresh: bool = False,
+                               current_only: bool = False) -> list[IndexValuationData]:
         from data.index_mapping import IndexMapping
         from index.valuation_data import (
             CSI_MONTHLY_PE_SOURCE,
@@ -2123,8 +2125,9 @@ class AkShareAdapter(DataSource):
             return []
         provider = StrategyValuationProvider(timeout=10, request_timeout=(5, 10))
         provider.refresh_cache = refresh
-        value = provider.fetch(symbol, provider=entry.provider, include_daily_pe=entry.provider in {"csi", "sse"})
-        if symbol == "000300":
+        value = (provider.fetch_current(symbol) if current_only else
+                 provider.fetch(symbol, provider=entry.provider, include_daily_pe=entry.provider in {"csi", "sse"}))
+        if symbol == "000300" and not current_only:
             end = datetime.now().astimezone().date()
             monthly = provider.fetch_csi300_monthly(end)
             monthly_pe_source = ""

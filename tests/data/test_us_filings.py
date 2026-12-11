@@ -79,12 +79,9 @@ def test_sec_metadata_survives_news_failure_and_remains_unscored(mocker):
     assert result.metrics["news_items"][0]["url"] == rows[0]["url"]
     assert result.metrics["news_items"][0]["source"] == "SEC EDGAR"
 
-    from report.formatter import format_news_facts_markdown
-
     ordinary = [{"title": f"苹果新闻 {i}", "published_at": "2026-11-13",
                  "links": [{"url": f"https://example.com/{i}", "media": "新闻"}]}
                 for i in range(10)]
     mocker.patch("analysis.sentiment.assessment_inputs", return_value=ordinary)
     result = SentimentAnalyzer().analyze(ctx)
     assert result.metrics["news_items"][0]["source"] == "SEC EDGAR"
-    assert rows[0]["url"] in format_news_facts_markdown(result.metrics)

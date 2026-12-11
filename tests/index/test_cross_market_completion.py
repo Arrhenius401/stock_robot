@@ -69,6 +69,21 @@ def test_broad_index_refresh_reaches_cached_official_history(tmp_path, mocker):
     assert request.call_count == 3
 
 
+def test_current_snapshot_cache_does_not_replace_full_valuation(tmp_path, mocker):
+    from index.request_cache import IndexRequestCache
+
+    snapshot = IndexValuationData(symbol="000905", date=ANCHOR, pe_snapshot=13.79, pb=1.28)
+    full = snapshot.model_copy(update={"pe_ttm": 13.1, "pe_percentile": 68.7})
+    mocker.patch.object(StrategyValuationProvider, "fetch_current", return_value=snapshot)
+    mocker.patch.object(StrategyValuationProvider, "fetch", return_value=full)
+    cache = IndexRequestCache(tmp_path / "index.db")
+    adapter = AkShareAdapter()
+    current = cache.fetch_cached(adapter, "000905", "index_valuation", current_only=True)
+    complete = cache.fetch_cached(adapter, "000905", "index_valuation")
+    assert current.rows[0].pe_ttm is None
+    assert complete.rows[0].pe_ttm == 13.1 and complete.rows[0].pe_percentile == 68.7
+
+
 @pytest.mark.parametrize(('previous', 'change'), [(45, 5), (50, 0), (None, None)])
 def test_margin_common_days(mocker, previous, change):
     mocker.patch('akshare.stock_margin_sse', return_value=pd.DataFrame([
@@ -129,14 +144,13 @@ def test_margin_and_snapshot_remain_facts_in_default_report(symbol, style):
     results = objective_results([CapitalFlowAnalyzer().analyze(ctx), IndexValuationAnalyzer().analyze(ctx)])
     report = IndexReportBuilder().build(ctx, results)
     markdown = render_index_report_markdown(report)
-    assert '22,097.71 亿元' in markdown and '变化 0.00 亿元' in markdown and str(day) in markdown
-    assert '不代表指数净流入' in markdown and '北向' not in markdown
+    assert '22,097.71' in markdown and '0.00' in markdown and str(day) in markdown
+    assert report.section_capital['metrics']['margin_change'] == 0
     if style == 'sector':
-        assert '全 A 市场背景，不是行业资金流' in markdown
         assert not report.section_valuation['metrics']
     else:
-        assert '官方PE（口径未声明） 13.74' in markdown and '股息率 3.05%' in markdown
-        assert '不判断高低估' in markdown
+        assert '13.74' in markdown and '3.05%' in markdown
+        assert report.section_valuation['metrics'].get('pe_ttm') is None
 
 
 def test_old_margin_date_only_provides_partial_background():

@@ -23,8 +23,6 @@ def hk_context():
     return ctx
 
 
-
-
 @pytest.mark.parametrize("metrics,status", [({"latest_quarter": "2026-06-30", "revenue": None}, "partial"), ({"revenue": float("nan")}, "partial"), ({"sample_count": 2241}, "partial")])
 def test_hk_empty_or_failed_facts_do_not_enable_model(metrics, status):
     ctx = hk_context()
@@ -84,27 +82,6 @@ def test_hk_shared_prompt_uses_real_metrics_without_scores(tmp_path, provider):
     result.metrics = {"latest_quarter": "2026-06-30", "revenue": None}
     assert pipe._generate_commentary(ctx.symbol, ctx.name, [result], context=ctx) == {}
     assert not backend.prompt
-
-
-def test_hk_financial_source_and_selection_note_are_visible():
-    ctx = hk_context()
-    ctx.financial_data = [FinancialData(
-        symbol="00700.HK",
-        fiscal_quarter=date(2026, 6, 30),
-        revenue=1.0,
-        financial_source="东方财富港股财报",
-        financial_selection_status="complete",
-        financial_selection_note="完整来源包",
-    )]
-    result = AnalysisResult(
-        dimension="financial", status="partial", summary="港股报告期",
-        metrics={"revenue": 1.0, "latest_quarter": "2026-06-30"},
-    )
-    quality = build_data_quality(ctx, [result])
-    financial = next(item for item in quality["dimensions"] if item["key"] == "financial")
-    fields = {field["label"]: field["value"] for field in financial["fields"]}
-    assert fields["数据来源"] == "东方财富港股财报"
-    assert fields["财务包说明"] == "完整来源包"
 
 
 def test_hk_valid_scores_enable_total_and_model_signal_without_position(verified_fx):

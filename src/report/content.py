@@ -190,20 +190,11 @@ def metric_table(content: ReportContent, metrics: dict[str, Any]) -> None:
 
 
 def news_content(content: ReportContent, metrics: dict[str, Any], *, limit: int = 10) -> None:
-    from report.formatter import _news_url
+    from report.formatter import news_table_view, stock_news_rows
 
-    items = metrics.get("news_items") or metrics.get("items") or metrics.get("headlines") or []
-    for item in items[:limit]:
-        if isinstance(item, dict):
-            # 外部文本是资料；保持标题原文，链接仅允许已核验协议。
-            stamp = item.get("publish_date") or item.get("published_at") or "日期未记录"
-            links = item.get("links") or [{"media": item.get("media") or item.get("source"), "url": item.get("url")}]
-            sources = []
-            for link in links:
-                url = _news_url(link.get("url"))
-                sources.append(" ".join(str(v) for v in (link.get("media") or "来源未标注", url) if v))
-            content.text(f"{item.get('title', '')}（{stamp} · {'、'.join(sources)}）")
-        else:
-            content.text(item)
-    if not items:
+    rows = stock_news_rows(metrics, limit=limit, source=metrics.get("source") or "")
+    if rows:
+        view = news_table_view(rows)
+        content.table(view["columns"], view["rows"])
+    else:
         content.text(metrics.get("news_disclaimer") or metrics.get("reason") or "本次暂无可展示新闻。")

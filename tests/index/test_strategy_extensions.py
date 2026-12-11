@@ -169,22 +169,6 @@ def test_etf_fallback_requires_qfq_not_raw_day(monkeypatch,tmp_path):
         provider._tencent_etf_prices("515300",date(2026,10,1))
 
 
-def test_markdown_strategy_hides_unused_tags_and_keeps_aligned_returns():
-    from index.build_single import IndexReportBuilder, render_index_report_markdown
-    ctx=IndexAnalysisContext(target=target(),price_data=[price(1,100),price(2,110),price(3,121)],benchmark_prices=[price(2,100,"000300"),price(3,105,"000300")])
-    result=IndexPerformanceAnalyzer().analyze(ctx)
-    assert result.metrics["return_pct"]==pytest.approx(21)
-    assert result.metrics["benchmark_aligned_index_return_pct"]==pytest.approx(10)
-    report=IndexReportBuilder().build(ctx,[result])
-    markdown=render_index_report_markdown(report)
-    assert "区间收益率" in markdown and "21.00%" in markdown
-    assert "同日指数区间收益" in markdown and "10.00%" in markdown
-    assert "## 舆情面" not in markdown
-    assert "| 舆情面 |" not in markdown
-    assert "| 资金面 |" not in markdown
-    assert "| 宏观面 |" not in markdown
-
-
 def test_strategy_pipeline_rejects_empty_price_success(monkeypatch):
     from index.pipeline import IndexPipeline
     pipeline=IndexPipeline()

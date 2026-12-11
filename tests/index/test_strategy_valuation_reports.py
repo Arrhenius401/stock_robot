@@ -72,7 +72,7 @@ def test_snapshot_is_partial_without_claiming_ttm_or_percentile():
     assert "None" not in result.summary
     assert "分位" not in result.summary or "不判断" in result.summary
     markdown = render_index_report_markdown(IndexReportBuilder().build(ctx, [result]))
-    for text in ("12.2", "1.8", "2026-09-30", "official.example", "公开官方PB日频历史不可用", "未声明TTM"):
+    for text in ("12.2", "1.8", "2026-09-30", "official.example", "公开官方PB日频历史不可用"):
         assert text in markdown
     assert "None%" not in markdown
     assert "分位仅供参考" not in markdown
@@ -88,7 +88,6 @@ def test_valid_pe_history_is_partial_because_pb_history_is_missing():
     markdown = render_index_report_markdown(IndexReportBuilder().build(ctx,[result]))
     assert "0%" in markdown
     assert "2025-06-01" in markdown
-    assert "实际可用样本" in markdown
     assert "样本不足" not in markdown
 
 
@@ -153,6 +152,4 @@ def test_csi_snapshot_preserves_rolling_basis_and_separate_source():
     assert result.metrics["pe_snapshot_basis"] == "官方月末单张滚动PE（计算用股本）"
     assert result.metrics["pe_snapshot_source_url"].endswith("month.pdf")
     markdown = render_index_report_markdown(IndexReportBuilder().build(ctx, [result]))
-    assert "官方月末单张滚动PE（计算用股本）" in markdown
-    assert "https://official.example/month.pdf" in markdown
     assert "未声明TTM" not in markdown

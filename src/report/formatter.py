@@ -81,9 +81,10 @@ def sentiment_display_items(metrics: dict[str, Any]) -> list[dict[str, Any]]:
 STOCK_NEWS_COLUMNS = ["发布日期", "标题", "来源"]
 
 
-def stock_news_rows(metrics: dict[str, Any]) -> list[dict[str, Any]]:
+def stock_news_rows(metrics: dict[str, Any], *, limit: int = STOCK_NEWS_DISPLAY_LIMIT,
+                    source: str = "") -> list[dict[str, Any]]:
     """共用新闻事实，优先保留原始新闻及公告的顺序与来源。"""
-    items = metrics.get("news_items") or metrics.get("all_items") or metrics.get("headlines") or []
+    items = metrics.get("news_items") or metrics.get("items") or metrics.get("all_items") or metrics.get("headlines") or []
     rows = []
     for item in items:
         if isinstance(item, str):
@@ -92,11 +93,25 @@ def stock_news_rows(metrics: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         stamp = item.get("publish_date") or item.get("published_at")
         links = item.get("links") or [{"url": item.get("url"), "media": item.get("media") or item.get("source")}]
-        sources = [{"label": str(link.get("media") or "来源未标注"), "url": _news_url(link.get("url"))}
+        sources = [{"label": str(link.get("media") or link.get("source") or source or "来源未标注"), "url": _news_url(link.get("url"))}
                    for link in links if isinstance(link, dict)]
+        for entry in sources:
+            if entry["label"] in {"未记录", "来源未标注"} and source:
+                entry["label"] = source
         rows.append({"date": str(stamp)[:10] if stamp else "日期未记录", "title": item["title"],
                      "sources": sources or [{"label": "来源未标注", "url": None}]})
-    return rows[:STOCK_NEWS_DISPLAY_LIMIT]
+    return rows[:limit]
+
+
+def news_table_view(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """来源只展示名称；本次展示的新闻均无日期时省略日期列。"""
+    dates = [str(row.get("date") or "")[:10] for row in rows]
+    has_date = any(re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) for day in dates)
+    return {"columns": list(STOCK_NEWS_COLUMNS) if has_date else ["标题", "来源"], "rows": [
+        ([day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else "—"] if has_date else [])
+        + [row["title"], "、".join(dict.fromkeys(link["label"] for link in row["sources"]))]
+        for row, day in zip(rows, dates, strict=True)
+    ]}
 
 
 def stock_news_empty_message(summary: str = "") -> str:
@@ -112,10 +127,8 @@ def stock_news_content(content: "ReportContent", metrics: dict[str, Any], summar
     if not rows:
         content.text(stock_news_empty_message(summary))
         return
-    content.table(STOCK_NEWS_COLUMNS, [
-        [row["date"], row["title"], "、".join(dict.fromkeys(link["label"] for link in row["sources"]))]
-        for row in rows
-    ], source_links=[row["sources"] for row in rows])
+    table = news_table_view(rows)
+    content.table(table["columns"], table["rows"])
 
 
 def format_news_facts_markdown(metrics: dict[str, Any], summary: str = "") -> str:
@@ -357,7 +370,8 @@ def format_metric_value(key: object, value: Any) -> Any:
     if not isinstance(value, (int, float)) or isinstance(value, bool) or not is_finite_number(value):
         return value
     if key in {"north_bound", "margin_balance", "margin_change"}:
-        return (f"{value:.8g}" if value != 0 and round(value, 2) == 0 else _fixed_number(value, 2)) + " 亿"
+        sign = "+" if key == "margin_change" and value > 0 else ""
+        return sign + (f"{value:.8g}" if value != 0 and round(value, 2) == 0 else _fixed_number(value, 2)) + " 亿"
     if key == "main_net_inflow":
         return (f"{value:.8g}" if value != 0 and round(value, 2) == 0 else _fixed_number(value, 2)) + "（原始单位未记录）"
     if key in _AMOUNT_KEYS:

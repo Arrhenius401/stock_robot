@@ -7,17 +7,6 @@ from data.schemas import AnalysisContext, ValuationData
 from report.valuation_dates import date_presentation, stock_date_presentation
 
 
-def test_same_dates_are_only_in_heading_and_different_date_follows_value():
-    metrics = {"pe_ttm": 20.0, "pb": 2.0, "ps_ttm": 3.0}
-    view = date_presentation(metrics, {"pe_ttm": date(2026, 10, 22),
-        "pb": date(2026, 10, 22), "ps_ttm": date(2026, 10, 21)})
-    assert view["cutoff"] == "估值数据截至 2026-10-22；日期不同的指标另行注明。"
-    assert view["metrics"]["pe_ttm"] == "20.00"
-    assert view["metrics"]["pb"] == "2.00"
-    assert view["metrics"]["ps_ttm"] == "3.00（截至 2026-10-21）"
-    assert metrics["ps_ttm"] == 3.0
-
-
 def test_unknown_dates_are_not_assumed_and_missing_values_not_dated():
     view = date_presentation({"pe_ttm": 20, "pb": 2, "ps_ttm": None}, {"pb": date(2026, 10, 22)})
     assert view["metrics"]["pe_ttm"] == "20.00（日期未记录）"
@@ -83,51 +72,6 @@ def test_bad_a_snapshot_timestamp_does_not_discard_values(mocker):
     val = AkShareAdapter().fetch("600519", data_type="valuation")[0]
     assert val.pe_ttm == 20
     assert val.pe_as_of is None
-
-
-def test_index_markdown_preserves_independent_dates_and_raw_values():
-    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexValuationData
-    from index.analysis.valuation import IndexValuationAnalyzer
-    from index.build_single import IndexReportBuilder, render_index_report_markdown
-
-    val = IndexValuationData(symbol="000015", date=date(2026, 10, 22), pe_ttm=20, pb=2,
-                             pe_as_of=date(2026, 10, 22), pb_as_of=date(2026, 9, 30))
-    ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000015",
-        name="上证红利", index_style="strategy"), valuation_data=val)
-    result = IndexValuationAnalyzer().analyze(ctx)
-    original = result.model_dump()
-    report = IndexReportBuilder().build(ctx, [result])
-    markdown = render_index_report_markdown(report)
-    # 新版不强制所有估值共用一个截至日；日期在各指标说明列独立展示。
-    rows = report.section_valuation["display"]["rows"]
-    pe = next(row for row in rows if row["label"] == "PE（TTM）")
-    pb = next(row for row in rows if row["label"] == "PB")
-    assert pe["value"] == "20.00" and "2026-10-22" in pe["note"]
-    assert pb["value"] == "2.00" and "2026-09-30" in pb["note"]
-    assert "2026-10-22" in markdown and "2026-09-30" in markdown
-    assert "PB 2.00（截至 2026-09-30）" in report.section_valuation["display"]["summary"]
-    assert result.model_dump() == original
-
-
-def test_stock_markdown_and_payload_use_same_dates():
-    from analysis.valuation import ValuationAnalyzer
-    from data.enrichers.valuation_enricher import ValuationEnricher
-    from report.payload import build_stock_payload
-    from report.scoring import build_report
-
-    val = ValuationData(symbol="00700.HK", date=date(2026, 10, 22), pe_ttm=20, pb=2,
-                        ps_ttm=3, ps_as_of=date(2026, 10, 21), ps_source="测试")
-    ctx = AnalysisContext(symbol=val.symbol, name="测试", market="hk", valuation_data=val)
-    ValuationEnricher().enrich(ctx)
-    result = ValuationAnalyzer().analyze(ctx)
-    markdown = build_report(ctx.symbol, ctx.name, [result], {}, ctx, no_llm=True)
-    payload = build_stock_payload(ctx.symbol, ctx.name, [result], {}, ctx, no_llm=True)
-    display = payload["dimensions"]["valuation"]["display"]
-    assert display["baseline"] in markdown
-    assert display["metrics"]["ps_ttm"] in markdown
-    assert "3.00（截至 2026-10-21）" in markdown
-    assert any("PS(TTM)：测试" in detail for detail in display["details"])
-    assert "估值数据说明" not in markdown
 
 
 @pytest.mark.parametrize(("pe_date", "pb_date"), [

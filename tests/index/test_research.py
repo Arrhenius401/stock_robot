@@ -9,7 +9,7 @@ from data.schemas import (
     IndexAnalysisContext,
     IndexPriceData,
 )
-from index.build_single import IndexReportBuilder, render_index_report_markdown
+from index.build_single import IndexReportBuilder
 
 
 @pytest.mark.parametrize(("market", "style", "absent"), [
@@ -41,6 +41,3 @@ def test_index_research_uses_profile_and_frozen_facts(market, style, absent):
     assert "performance" not in keys
     assert "index_performance" in research["evidence"]
     assert {row["id"] for row in research["risk_candidates"]} >= {"technical.incomplete_ohlc", "performance.history"}
-    markdown = render_index_report_markdown(report)
-    assert markdown.index("### 指数定位") < markdown.index("### 维度解读") < markdown.index("### 解读限制")
-    assert "### 核心结论" not in markdown

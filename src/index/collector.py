@@ -41,6 +41,20 @@ _STEP_FIELDS = {
 }
 _Step = tuple[str, str, Callable[[IndexAnalysisContext], None]]
 
+
+def _record_step_failure(ctx: IndexAnalysisContext, kind: str, error_kind: str, message: str) -> None:
+    """估值已有快照时保留其来源和日期，后续历史故障仅降低完整性。"""
+    previous = ctx.collection_records.get(kind)
+    available = kind == "index_valuation" and ctx.valuation_data is not None
+    ctx.collection_records[kind] = make_record(
+        previous.source if available and previous else "指数采集",
+        "partial" if available else "failed", diagnostic=previous if available else None,
+        collected_at=previous.collected_at if available and previous else None,
+        cache_status=previous.cache_status if available and previous else "live",
+        error_kind=error_kind,
+        error_message=f"{message}，保留已取得的估值快照" if available else message,
+    )
+
 INDEX_COLLECT_LABELS = {
     "index_price": "采集行情数据",
     "index_valuation": "采集估值数据",
@@ -233,12 +247,29 @@ class IndexDataCollector:
                 ctx.collection_records["index_valuation"] = result.record
                 ctx.valuation_data = result.value
                 return
-            val_result = record(ctx, "index_valuation", _fetch(
+            from index.valuation_data import CURRENT_NAMES
+
+            if target.market == "a-shares" and target.symbol in CURRENT_NAMES:
+                try:
+                    snapshot = _fetch(target.symbol, data_type="index_valuation", current_only=True)
+                    if snapshot.rows:
+                        record(ctx, "index_valuation", snapshot)
+                        ctx.valuation_data = snapshot.rows[0]
+                except Exception as exc:  # noqa: BLE001 — 快照失败不阻断历史估值来源
+                    logger.warning("指数 %s 当前估值快照失败: %s", target.symbol, exc)
+            result = _fetch(
                 target.symbol, data_type="index_valuation",
                 **({"study_evidence": True} if target.symbol in (GLOBAL_STUDY_SYMBOLS - {"000300"}) | {"NDX", "SOX", "DJI"} else {}),
-            ))
-            if val_result:
-                ctx.valuation_data = val_result[0]
+            )
+            if not result.rows and ctx.valuation_data is not None:
+                diagnostic = result.record
+                _record_step_failure(ctx, "index_valuation",
+                                     diagnostic.error_kind if diagnostic and diagnostic.error_kind else "empty",
+                                     "历史估值未完成")
+            else:
+                val_result = record(ctx, "index_valuation", result)
+                if val_result:
+                    ctx.valuation_data = val_result[0]
 
         def _fetch_capital_flow(ctx: IndexAnalysisContext) -> None:
             anchor = max((row.trade_date for row in ctx.price_data), default=None)
@@ -347,8 +378,7 @@ class IndexDataCollector:
                 fetch(stage_ctx)
             except Exception as exc:  # noqa: BLE001 — 单项采集失败不影响其余维度
                 logger.warning("采集 %s 失败: %s", label, exc)
-                stage_ctx.collection_records[kind] = make_record(
-                    "指数采集", "failed", error_kind="fetch_failed", error_message="指数采集失败")
+                _record_step_failure(stage_ctx, kind, "fetch_failed", "指数采集失败")
 
         completed = 0
 
@@ -400,8 +430,12 @@ class IndexDataCollector:
                 del pending[future]
                 if not future.done() or future.result() > deadline:
                     logger.warning("%s %s 达到单项预算 %.1f 秒", ctx.target.symbol, label, budget)
-                    ctx.collection_records[kind] = make_record(
-                        "指数采集", "failed", error_kind="timeout", error_message=f"{label}达到单项预算")
+                    if kind == "index_valuation" and stage_ctx.valuation_data is not None:
+                        # 与尚未退出的线程脱离，避免其迟到结果修改已交付快照。
+                        ctx.valuation_data = stage_ctx.valuation_data.model_copy(deep=True)
+                        if kind in stage_ctx.collection_records:
+                            ctx.collection_records[kind] = stage_ctx.collection_records[kind].model_copy(deep=True)
+                    _record_step_failure(ctx, kind, "timeout", f"{label}达到单项预算")
                 else:
                     field = _STEP_FIELDS[kind]
                     setattr(ctx, field, getattr(stage_ctx, field))

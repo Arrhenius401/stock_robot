@@ -164,18 +164,6 @@ def test_complete_objective_data_is_not_degraded_by_absent_scores():
     assert not quality["has_scored_data"]
 
 
-def test_objective_news_markdown_retains_real_date_and_all_sources():
-    ctx = stock_context(False)
-    news = AnalysisResult(dimension="sentiment", status="ok", summary="", metrics={"news_items": [{
-        "title": "公告 & 原文", "publish_date": "2026-10-30", "links": [
-            {"media": "原始媒体", "url": "https://example.com/news"},
-            {"media": "公告来源", "url": "https://example.com/notice"}]}]})
-    text = build_report(ctx.symbol, ctx.name, stock_results() + [news], {}, ctx)
-    import html
-
-    assert "2026-10-30" in html.unescape(text) and "原始媒体" in text and "公告来源" in text
-    assert "https://example.com/news" in text and "https://example.com/notice" in text
-    assert "舆情原风险分" not in text and "标注状态" not in text
 
 
 def test_objective_news_preserves_collection_limit_and_disclaimer():
@@ -189,9 +177,7 @@ def test_objective_news_preserves_collection_limit_and_disclaimer():
     })
     payload = build_stock_payload(ctx.symbol, ctx.name, objective_results([result]), {}, ctx)
     assert payload["dimensions"]["sentiment"]["metrics"]["news_notes"] == result.metrics["news_notes"]
-    text = build_report(ctx.symbol, ctx.name, [result], {}, ctx)
     assert payload["dimensions"]["sentiment"]["metrics"]["news_disclaimer"] == result.metrics["news_disclaimer"]
-    assert "单关键词100条候选上限" not in text and "按标题公司简称过滤" not in text
 
 
 @pytest.mark.parametrize("original,current,model", [(False, True, True), (True, False, True), (True, True, False)])

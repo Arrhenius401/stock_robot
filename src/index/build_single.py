@@ -7,12 +7,17 @@ from jinja2 import Environment, FileSystemLoader
 from data.global_index import GLOBAL_INDEX_MARKETS
 from data.nasdaq_index import NASDAQ_BASE_DATES, NASDAQ_PRICE_SOURCE, US_INDEX_MARKET
 from data.schemas import AnalysisResult, IndexAnalysisContext, IndexReport
-from index.presentation import build_quality, display_rows, valuation_rows
+from index.presentation import (
+    build_quality,
+    display_rows,
+    prepare_index_report,
+    valuation_rows,
+)
 from index.profile import profile_for
 from index.research import build_index_research, render_index_research
 from report.builder import build_disclaimer
 from report.capital_display import capital_presentation
-from report.formatter import _news_text, _news_url, format_metric_value
+from report.formatter import format_metric_value
 from report.valuation_dates import index_date_presentation
 from utils.numbers import is_finite_number, is_positive_finite, is_valid_percentile
 
@@ -199,6 +204,7 @@ class IndexReportBuilder:
             index_style=profile.style,
             index_profile=profile.report_payload(),
         )
+        prepare_index_report(report)
         if ctx.extra_analysis_enabled:
             report.index_research = build_index_research(ctx, report, results, profile)
             report.commentary = render_index_research(report.index_research)
@@ -264,6 +270,9 @@ def render_index_report_markdown(report: IndexReport) -> str:
     valuation = report.section_valuation
     if "table_notes" not in (valuation.get("display") or {}):
         valuation["display"] = index_valuation_table(valuation.get("display") or {}, valuation.get("metrics", {}).get("valuation_notes", []))
+    prepare_index_report(report)
+    if report.index_research and not report.index_research.get("model"):
+        report.commentary = render_index_research(report.index_research)
     if report.analysis_mode == "objective":
         from report.objective import index_content
 
@@ -275,9 +284,11 @@ def render_index_report_markdown(report: IndexReport) -> str:
         lstrip_blocks=True,
     )
     from index.enricher import INDEX_TAG_LABELS
-    from report.builder import _md_table, _quality_table
-    env.filters["news_text"] = _news_text
-    env.filters["news_url"] = _news_url
+    from report.builder import _md_table, _quality_table, _report_table
+    from report.content import format_quality_limitations
+
+    env.filters["report_table"] = lambda view: _report_table(view["columns"], view["rows"])
+    env.filters["quality_notes"] = format_quality_limitations
     env.filters["quality_table"] = _quality_table
     env.filters["md_table"] = _md_table
     env.filters["metric_value"] = lambda value, key: format_metric_value(key, value)

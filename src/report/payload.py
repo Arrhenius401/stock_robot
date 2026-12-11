@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 
 from data.schemas import AnalysisContext, AnalysisResult
 from report.formatter import (
-    STOCK_NEWS_COLUMNS,
+    news_table_view,
     stock_news_empty_message,
     stock_news_rows,
 )
@@ -34,7 +34,7 @@ def dimension_table_view(result: AnalysisResult, display: dict | None = None, *,
 
     if result.dimension == "sentiment":
         rows = stock_news_rows(result.metrics)
-        return {"columns": STOCK_NEWS_COLUMNS, "news_rows": rows,
+        return {**news_table_view(rows), "news_rows": rows,
                 **({"empty_message": stock_news_empty_message(result.summary)} if not rows else {})}
     if result.dimension == "industry" and result.metrics.get("comparison"):
         return {"markdown": format_peer_comparison_markdown(result.metrics["comparison"], **(peer_display or {}))}

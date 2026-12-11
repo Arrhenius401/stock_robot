@@ -95,64 +95,46 @@ def _relation(delta: float) -> str:
 
 def _market_summary(pairs: list[tuple[str, dict[str, Any]]], fast: str) -> str:
     changes = [_market_return(market, "5") if market.get("status") == "ok" else None for _, market in pairs]
-    headline = "**本期行情。**"
-    domestic, international = changes
-    if domestic is not None and international is not None and domestic * international < 0:
-        headline = "**国内与国际金价近 5 日走势分化。**"
-    details = []
-    for (label, market), change in zip(pairs, changes, strict=True):
-        gap = _average_gap(market, "ma20")
-        parts = []
-        if change is not None:
-            parts.append(f"近 5 个观察日 **{_pct(change)}**")
-        if gap is not None:
-            parts.append(f"收盘{_relation(gap)} {fast} 日均线")
-        if parts:
-            details.append(f"{label} " + "，".join(parts) + "。")
-    if all(
-        market.get("status") == "ok" and all(
-            (change := _market_return(market, window)) is not None and change < 0
-            for window in ("20", "60")
-        )
-        for _, market in pairs
-    ):
-        details.append("拉长到近 20 和 60 个观察日，两地金价都在下跌。")
-    return " ".join([headline, *details]) if details else "行情过期或样本不足，暂无法判断当前走势。"
+    if any(change is None for change in changes):
+        return "行情过期或样本不足，暂无法判断当前走势。"
+    directions = ["上涨" if change > 0 else "下跌" if change < 0 else "持平" for change in changes if change is not None]
+    headline = (f"两地金价近5个观察日均{directions[0]}。" if directions[0] == directions[1]
+                else "国内与国际金价近5个观察日走势分化。")
+    if all(all((change := _market_return(market, window)) is not None and change < 0
+               for window in ("20", "60")) for _, market in pairs):
+        headline = headline.rstrip("。") + "，近20和60个观察日仍下跌。"
+    return headline
 
 
 def _technical_lines(
     pairs: list[tuple[str, dict[str, Any]]], fast: str, slow: str, slope_window: str
 ) -> list[str]:
-    lines = []
-    high_volatility = []
+    lines, observations, high_volatility = [], [], []
     for label, market in pairs:
         if market.get("status") != "ok":
-            lines.append(f"- **{label}**的行情过期或不可用，无法判断当前技术状态和风险。")
+            lines.append(f"{label}的行情过期或不可用，无法判断当前技术状态和风险。")
             continue
-        indicators = _mapping(market.get("indicators"))
-        unit = _cell(market.get("unit"), "")
         relations = []
         for field, days in (("ma20", fast), ("ma60", slow)):
             gap = _average_gap(market, field)
             if gap is not None:
-                value = f"{_number(indicators[field])} {unit}".rstrip()
-                relations.append(f"{_relation(gap)} {days} 日均线（{value}）")
-        detail = "收盘" + "，".join(relations) if relations else "均线数据不足，无法判断收盘位置"
-        slope = _finite(indicators.get("slope_pct"))
-        if slope is not None:
-            trend = "上涨" if slope > 0 else "下降" if slope < 0 else "持平"
-            detail += f"，{slow} 日均线近 {slope_window} 个观察日{trend} {abs(slope):.2f}%"
-        lines.append(f"- **{label}**{detail}。")
+                relations.append(f"{_relation(gap)}{days}日均线")
+        if relations:
+            observations.append((label, "，".join(relations)))
         risks = [risk.get("key") for risk in _records(market.get("risks")) if risk.get("active") is True]
         if "high_volatility" in risks:
             high_volatility.append(label)
         captions = [_RISK_LABELS[key] for key in risks if isinstance(key, str) and key in _RISK_LABELS]
         if captions:
-            lines.append(f"- **{label}**" + "、".join(captions) + "。")
+            lines.append(label + "：" + "、".join(captions) + "。")
+    if len(observations) == len(pairs) and len({text for _, text in observations}) == 1:
+        lines.insert(0, "两地收盘均" + observations[0][1] + "。")
+    else:
+        lines[:0] = [label + "收盘" + text + "。" for label, text in observations]
     if high_volatility:
         label = "两地" if len(high_volatility) == len(pairs) else high_volatility[0]
-        lines.append(f"- **波动风险**方面，{label}近期波动率处于各自历史样本的较高位置。")
-    return [*lines, ""]
+        lines.append(label + "近期波动率处于各自历史样本的较高位置。")
+    return lines
 
 
 def _observation_status(obs: dict[str, Any]) -> str:
@@ -222,24 +204,22 @@ def macro_table(observations: list[dict[str, Any]]) -> tuple[list[str], list[lis
             continue
         name = str(obs.get("name") or key or "指标未命名")
         monthly = key in ("china_reserves", "global_reserves")
-        value = _MISSING
+        value = "暂无数据"
         if latest is not None:
             unit = str(obs.get("unit") or "")
             formatted = _number(latest, decimals=0 if monthly and latest == int(latest) else 2)
             value = formatted + ("%" if unit == "%" else f" {unit}".rstrip())
             if obs.get("source_status") not in ("ok", None) or obs.get("state") == "数据缺失":
                 value = f"历史参考值 {value}"
-                if obs.get("as_of"):
-                    value += f"，观察日期 {obs['as_of']}"
         status = _observation_status(obs)
-        if status != "有效":
+        if latest is not None and status != "有效":
             value += f"（{status}）"
         changes = [
             _window_value(_mapping(obs.get(window)), monthly)
-            if _current_change(obs, window) is not None else _MISSING
+            if _current_change(obs, window) is not None else "—"
             for window in ("main", "marginal")
         ]
-        rows.append([name, value, *changes, obs.get("as_of") or "未记录"])
+        rows.append([name, value, *changes, obs.get("as_of") or "—"])
         if isinstance(key, str) and key in sample_notes:
             groups[(name,)] = [sample_notes[key]]
     return ["指标", "最新值", "较长窗口变化", "较短窗口变化", "观察日期"], rows, groups

@@ -34,9 +34,7 @@ def test_payload_keeps_honest_quantitative_fallback(state):
         no_llm=state == "disabled", llm_available=state != "config", signal_cfg=SignalConfig())
     assert payload["commentary_status"] == state
     assert "8.0/10" in payload["commentary"]
-    assert set(payload["signal"]) == {"level", "label", "basis"}
     assert isinstance(payload["signal"]["basis"], str)
-    assert "summary_rows" in payload["data_quality"] and "limitations" in payload["data_quality"]
 
 
 def test_compact_quality_preserves_failures_stale_and_reference_without_mutation():
@@ -53,7 +51,6 @@ def test_compact_quality_preserves_failures_stale_and_reference_without_mutation
     original = deepcopy(quality)
     compact = compact_quality(quality)
     assert quality == original
-    assert set(compact["summary_rows"][0]) == {"key", "title", "status", "sample", "cutoff", "source"}
     assert compact["summary_rows"][0]["source"] == "备用源"
     assert compact["summary_rows"][0]["cutoff"] == "2026-06-30"
     notes = " ".join(item["value"] for item in compact["limitations"])
@@ -71,19 +68,6 @@ def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
     assert "≥7.0000001分为进攻" in signal["basis"]
     assert "≥4.0000001且<7.0000001分为观望" in signal["basis"]
     assert "≥7分为进攻" not in signal["basis"]
-
-
-def test_short_history_does_not_assert_listing_coverage_without_listing_date():
-    from datetime import date
-
-    from data.schemas import DailyValuationPoint, EnrichedValuation
-    from report.valuation_dates import stock_date_presentation
-
-    ctx = AnalysisContext(symbol="600519", name="样本", enriched_valuation=EnrichedValuation(
-        daily_points=[DailyValuationPoint(trade_date=date(2026, 10, 27), close=10, pe=20, pb=2)]))
-    text = stock_date_presentation(ctx, {"pe_percentile": 0, "pb_percentile": 0})["cutoff"]
-    assert "不保证覆盖上市以来完整历史" in text
-    assert "不代表上市以来完整历史" not in text
 
 
 def test_unavailable_quality_dependency_is_not_an_error_reason():

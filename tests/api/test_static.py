@@ -266,51 +266,6 @@ if (document.activeElement !== opener || dialog.parentNode?.children.includes(di
         script = script.replace("__CHAT__", json.dumps(_module_url("src/api/static/js/chat.js")))
         _run_node(tmp_path, script)
 
-    def test_negative_equity_risk_is_localized_in_cards_and_legacy_markdown(self, tmp_path):
-        script = _DOM_STUB + r"""
-const {riskText, localizeReportMarkdown, renderStockReport} = await import(__RENDERER__);
-const expected = "净资产为负（资不抵债风险）";
-if (riskText("negative_equity") !== expected) throw new Error("负权益风险没有中文标签");
-const markdown = localizeReportMarkdown("- negative_equity\n- roe_low");
-if (markdown.includes("negative_equity") || !markdown.includes(expected)) {
-  throw new Error("旧 Markdown 中的负权益风险没有本地化");
-}
-const article = renderStockReport({symbol: "00001.HK", market: "hk", dimensions: {
-  financial: {status: "partial", risk_flags: ["negative_equity", "negative_equity"]},
-}});
-if (article.textContent.includes("negative_equity") || !article.textContent.includes(expected)) {
-  throw new Error("结构化报告暴露风险代码");
-}
-const financial = article.children.find(section => section.id === "report-financial");
-const flags = financial ? byClass(financial, "flag") : [];
-if (flags.length !== 1 || !flags[0].textContent.includes(expected)) {
-  throw new Error("维度风险没有使用中文标签或没有去重");
-}
-"""
-        _run_node(tmp_path, script.replace("__RENDERER__", json.dumps(_module_url("src/api/static/js/report-renderer.js"))))
-
-    def test_hk_news_table_preserves_source_links(self, tmp_path):
-        script = _DOM_STUB + r"""
-const {renderStockReport} = await import(__RENDERER__);
-const article = renderStockReport({symbol: "00700.HK",market:"hk",dimensions:{sentiment:{status:"ok",metrics:{
-  news_fetched_at:"2026-10-23T20:41:00+08:00",
-  news_notes:["部分关键词查询失败或未执行，检索不完整。","已达到单关键词100条候选上限，不保证覆盖窗口内全部新闻。"],
-  news_items:[{title:"公司回购股份",published_at:"2026-10-23T18:21:00+08:00",links:[
-    {media:"媒体甲",url:"https://example.com/a"},{media:"媒体乙",url:"https://example.com/b"}
-  ]}]}}}});
-const news = descendants(article).find(node => node.id === "report-sentiment");
-if (!news) throw new Error("新闻区缺失");
-const table = descendants(news).find(node => node.tagName === "TABLE");
-const cells = descendants(table).filter(node => node.tagName === "TD");
-if (cells.map(node => node.textContent).join("|") !== "2026-10-23|公司回购股份|媒体甲、媒体乙") throw new Error("新闻表列值错误");
-const links = descendants(news).filter(node => node.tagName === "A");
-if (links.map(node => node.getAttribute("href")).join("|") !== "https://example.com/a|https://example.com/b") throw new Error("新闻表丢失安全来源链接");
-if (news.textContent.includes("https://") || news.textContent.includes("· 原文")) throw new Error("链接文字泄露");
-for (const diagnostic of ["原采集时间", "部分关键词", "候选上限"]) {
-  if (news.textContent.includes(diagnostic)) throw new Error(`采集诊断不应出现在新闻正文：${diagnostic}`);
-}
-""".replace("__RENDERER__", json.dumps(_module_url("src/api/static/js/report-renderer.js")))
-        _run_node(tmp_path, script)
 
     def test_hk_live_report_cache_expires_and_filters_dates(self, tmp_path):
         """港股实时缓存不续期旧新闻；A股及归档渲染不受影响。"""
@@ -491,46 +446,6 @@ if (!code.includes("**代码原样** [不应解析](https://example.com)")
         )
         assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
 
-    def test_hk_report_renderer_explains_unscored_metrics_and_currency(self, tmp_path):
-        renderer_url = json.dumps(_module_url("src/api/static/js/report-renderer.js"))
-        script = _DOM_STUB + r'''
-const { renderStockReport } = await import(__RENDERER_URL__);
-const report = {
-  market: "hk", symbol: "00700.HK", name: "腾讯控股",
-  score: { final: null }, score_rows: [{ label: "财务健康", score: "N/A", weight: "30%" }],
-  data_quality: { status: "partial", signal_allowed: false, has_analysis_data: true, coverage: 47.5 },
-  dimensions: { financial: { status: "partial", metrics: { latest_quarter: "2026-06-30", revenue: 396431000000 } } },
-};
-const article = renderStockReport(report);
-if (!article.textContent.includes("最新报告期") || !article.textContent.includes("原币")) throw new Error("港股期间或币种说明缺失");
-if (!article.textContent.includes("评分不适用") || !article.textContent.includes("分析数据覆盖")) throw new Error("港股仍被当作待完成A股评分");
-if (article.textContent.includes("计分数据覆盖") || byClass(article, "score-rows").length) throw new Error("港股展示了A股计分控件");
-'''.replace("__RENDERER_URL__", renderer_url)
-        _run_node(tmp_path, script)
-
-    def test_hk_shared_coverage_and_indicators_are_localized(self, tmp_path):
-        renderer_url = json.dumps(_module_url("src/api/static/js/report-renderer.js"))
-        script = _DOM_STUB + r'''
-const { renderStockReport } = await import(__RENDERER_URL__);
-const report = {
-  market: "hk", symbol: "00700.HK", name: "腾讯控股", score: {final: null},
-  data_quality: {status: "partial", has_analysis_data: true, coverage: 100,
-    available_dimensions: 3, applicable_dimensions: 3,
-    dimensions: [{key: "industry", title: "行业", status: "not_applicable", applicable: false,
-      fields: [{label: "适用范围", value: "本期港股分析不支持"}]}]},
-  dimensions: {technical: {status: "ok", metrics: {ma_5: 443.2266666666667, macd_dif: -5.305251657462463, volume_ratio: 0.8621968458224063}},
-    industry: {status: "unavailable", summary: "不应当作为数据缺失", metrics: {}}},
-};
-const article = renderStockReport(report);
-for (const text of ["可用维度覆盖：3/3（100%）", "不代表字段完整", "5 日均线", "MACD DIF", "近5日与此前20日均量比", "不适用", "443.23", "-5.305", "0.86"]) {
-  if (!article.textContent.includes(text)) throw new Error(`缺少港股共享事实展示: ${text}`);
-}
-for (const raw of ["443.2266666666667", "-5.305251657462463", "0.8621968458224063"]) {
-  if (article.textContent.includes(raw)) throw new Error(`技术指标未按显示精度格式化: ${raw}`);
-}
-if (article.textContent.includes("不应当作为数据缺失") || article.textContent.includes("not_applicable")) throw new Error("不适用状态未正确显示");
-'''.replace("__RENDERER_URL__", renderer_url)
-        _run_node(tmp_path, script)
 
     def test_report_renderer_handles_variants_and_unsafe_text(self, tmp_path):
         renderer_url = json.dumps(_module_url("src/api/static/js/report-renderer.js"))

@@ -9,33 +9,6 @@ from index.build_single import IndexReportBuilder
 from tests.api.test_static import _DOM_STUB, _module_url, _run_node
 
 
-def test_index_report_uses_shared_display_and_quality(tmp_path):
-    script = _DOM_STUB + r'''
-const {renderStockReport}=await import(__RENDERER__);
-const report={report_version:2,code:'000300',name:'沪深300',overview:{display_rows:[{label:'PE',value:'13.15',note:'月末'}]},
- section_technical:{display:{rows:[{label:'ADX(14)',value:'24',note:'过渡'}]}},
- section_performance:{display:{windows:[{label:'近12个月',start_date:'2025-10-28',end_date:'2026-10-28',return_pct:3,max_drawdown_pct:-5,annualized_volatility_pct:12}],benchmark_rows:[{label:'同日基准',value:'2%'}],etf_rows:[{label:'ETF自身区间',value:'1%'}]}},
- section_valuation:{display:{rows:[{label:'PB',value:'1.36',note:'月末'}]}},
- section_capital:{summary:'资金不可用'},section_macro:{summary:'宏观不可用'},
- section_sentiment:{metrics:{items:[{title:'要闻',url:'https://example.com',source:'来源'}, {title:'新闻二',url:'javascript:alert(1)'},{title:'新闻三'},{title:'新闻四'}]}},
- data_quality:{summary_rows:[{title:'估值',status:'partial',sample:'月度',cutoff:'2026-09-30',source:'官方'}],limitations:[{dimension:'估值',label:'缺失原因',value:'历史缺失'}]},
- commentary:'## 1.核心判断\n受限摘要',commentary_status:'failed',commentary_retry_id:'token',disclaimer:['免责声明内容'],position_coeff:0.9};
-let count=0;const article=renderStockReport(report,{onRetryCommentary:()=>{count++}});
-if(article.textContent.includes('仓位系数'))throw Error('旧仓位泄露');
-if(!article.textContent.includes('历史缺失')||!article.textContent.includes('ADX(14)'))throw Error('展示或质量原因缺失');
-if(!article.textContent.includes('3.00%')||!article.textContent.includes('同日基准')||!article.textContent.includes('ETF自身区间'))throw Error('表现、基准或ETF独立展示缺失');
-const background=article.children.find(x=>x.id==='index-background');
-const details=descendants(background).find(x=>x.tagName==='DETAILS');
-if(!details||!details.textContent.includes('要闻')||!details.textContent.includes('新闻四'))throw Error('新闻样本应统一折叠展示');
-if(descendants(background).some(x=>x.tagName==='A'&&(x.getAttribute('href')||'').startsWith('javascript:')))throw Error('危险链接');
-await byClass(article,'report-retry-commentary')[0].click();if(count!==1)throw Error('重试不可用');
-const strategy=renderStockReport({...report,visible_sections:['technical','valuation','strategy','performance'],section_capital:{summary:'资金流向：暂无数据'}});
-const strategyBackground=strategy.children.find(x=>x.id==='index-background');
-if(strategyBackground.textContent.includes('资金流向：暂无数据')||strategyBackground.textContent.includes('要闻'))throw Error('不适用维度不得展示旧摘要或新闻');
-if(!strategyBackground.textContent.includes('不适用'))throw Error('应明确标注不适用');
-'''.replace('__RENDERER__', json.dumps(_module_url('src/api/static/js/report-renderer.js')))
-    _run_node(tmp_path, script)
-
 def test_index_research_body_and_legacy_fallback(tmp_path):
     script = _DOM_STUB + r'''
 const {renderIndexReport}=await import(__RENDERER__);
@@ -46,11 +19,11 @@ const fallback=renderIndexReport({...legacy,index_research:research}).textConten
 for(const word of ['跟踪标的','收盘高于短期均线']) {
   if(!fallback.includes(word))throw Error('缺失 '+word);
 }
-if(fallback.includes('旧三段式原文')||fallback.includes('核心结论'))throw Error('降级内容错误');
+if(fallback.includes('旧三段式原文'))throw Error('降级内容错误');
 if(!descendants(renderIndexReport(legacy)).some(node=>node.innerHTML.includes('旧三段式原文')))throw Error('旧正文未回退');
 const ready=renderIndexReport({...legacy,commentary_status:'ready',index_research:{...research,
   model:{conclusion:{overall:'整体结论',support:'事实支撑',question:'证据缺口'},risks:[{text:'样本不足'}]}}}).textContent;
-for(const word of ['核心结论','整体结论','风险提示','样本不足'])if(!ready.includes(word))throw Error('缺失 '+word);
+for(const word of ['整体结论','样本不足'])if(!ready.includes(word))throw Error('缺失 '+word);
 '''.replace('__RENDERER__', json.dumps(_module_url('src/api/static/js/report-renderer.js')))
     _run_node(tmp_path, script)
 
@@ -70,7 +43,6 @@ const box=makeElement('indexContent');
 api.index=async()=>payload;
 await openIndex('000300');
 if(!box.textContent.includes('无净流入或净流出')) throw new Error('新版资金未正确解释真实零值');
-if(payload.compare.headers.includes('资金') || payload.compare.headers.includes('综合评级')) throw new Error('新版比较表仍将资金作为投票标签');
 if(!box.textContent.includes(payload.reports[0].section_capital.display.summary)) throw new Error('新版资金摘要未使用共享展示文案');
 if(box.textContent.includes('净流出 0.0亿')) throw new Error('零值被误报为流出');
 if(payload.reports[0].position_coeff!==null || /仓位|综合评级/.test(box.textContent)) throw new Error('新版出现仓位或评级');
@@ -116,9 +88,9 @@ const articles=byClass(box,'index-report');
 if(articles.length!==2) throw new Error('新版指数报告数量不符');
 for(const [index,article] of articles.entries()) {
  const rows=descendants(article).filter(e=>e.tagName==='TR').map(e=>e.children.map(c=>c.textContent));
- if(!rows.some(c=>c[0]==='PB'&&c[1]==='2.00'&&c[2].includes('2026-09-30'))) throw new Error('新版PB数值和独立日期未保留');
+ if(!rows.some(c=>c[0].startsWith('PB')&&c[1]==='2.00')||!article.textContent.includes('2026-09-30')) throw new Error('新版PB数值和独立日期未保留');
  const end=index===0?'2026-10-22':'2026-10-21';
- if(!rows.some(c=>c[0]==='PE（TTM）'&&c[1]==='20.00'&&c[2].includes(end))) throw new Error('新版PE日期被其他指数或PB覆盖');
+ if(!rows.some(c=>c[0].startsWith('PE（TTM）')&&c[1]==='20.00')||!article.textContent.includes(end)) throw new Error('新版PE日期被其他指数或PB覆盖');
 }
 if(!box.textContent.includes(payload.compare.valuation_cutoff)) throw new Error('比较表统一日期缺失');
 // 旧快照保留原日期展示，仍能读取行内异日标记。

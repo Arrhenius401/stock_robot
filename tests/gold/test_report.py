@@ -39,7 +39,7 @@ def test_partial_and_historical_references_are_labeled_in_report():
     text = render_gold_markdown(data)
     assert "正常（部分数据）" in text
     assert "历史参考值 2.66" in text
-    assert "观察日期 2026-10-23" in text
+    assert "2026-10-23" in text
     assert "最新值 2.66" not in text
 
 

@@ -1591,6 +1591,25 @@ body.subs-modal-open { overflow: hidden; }
 .stock-report .report-section-heading .panel-title { margin: 0; }
 .stock-report .md td { font-size: 15px; }
 .stock-report .md th { font-size: 13px; }
+/* 新闻表为标题保留剩余宽度，来源与日期只占短文本所需空间。 */
+.stock-report table.report-news-table,
+.report-content table.report-news-table,
+#reportDrawerContent table.report-news-table,
+.md table.report-news-table,
+.msg.agent .md table.report-news-table {
+  display: table; width: 100%; min-width: 0; max-width: 100%; table-layout: fixed;
+}
+table.report-news-table :is(th, td) {
+  text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere;
+}
+table.report-news-table .news-source { width: 6.5em; }
+table.report-news-table .news-date { width: 7em; }
+table.report-news-table .news-title { width: auto; }
+table.report-news-table .sentiment-source-link { margin-left: 0; }
+@media(max-width:760px) {
+  table.report-news-table .news-source { width: 5em; font-size: 12px; }
+  table.report-news-table .news-date { width: 6.75em; font-size: 12px; }
+}
 .stock-report .report-score-unavailable { font-size: 20px; }
 .stock-report .llm { border: 1px solid var(--border-soft); border-radius: 12px; background: var(--panel); }
 .stock-report .report-risk-item .v { color: #a44932; }
@@ -1611,7 +1630,8 @@ body.subs-modal-open { overflow: hidden; }
 .stock-report .report-pending-list { padding-left: 20px; display: grid; gap: 8px; }
 .stock-report .report-commentary-error { color: var(--warn); font-size: 13px; margin-top: 8px; }
 .stock-report .report-research h3 { margin: 18px 0 8px; font-size: 15px; }
-.stock-individual-report :is(h3, h4, .report-data-dimension .panel-title) { font-size: 15px; font-weight: 650; }
+.stock-individual-report :is(h3, h4, .report-data-dimension .panel-title),
+.index-report :is(h3, h4) { font-size: 15px; font-weight: 650; }
 .report-signal-basis,
 .report-quality-note { font-size: 13px; color: var(--text-3); margin: 4px 0 0; overflow-wrap: anywhere; }
 .stock-report .report-research p { margin: 8px 0; }

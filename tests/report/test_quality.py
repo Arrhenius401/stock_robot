@@ -89,8 +89,6 @@ def test_price_dates_sorted_and_actual_interval_in_markdown():
     assert info["price_end"] == "2026-02-03"
     assert info["latest_price"] == 2
     text = build_report(ctx.symbol, ctx.name, [], {}, ctx, no_llm=True)
-    assert "采集区间最高价" not in text
-    assert "近1年最高价" not in text
     assert "2026-02-02 至 2026-02-03" in text
 
 

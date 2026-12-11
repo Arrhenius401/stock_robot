@@ -91,21 +91,34 @@ def test_budget_recovers_checkpoint_and_marks_unfinished(mocker, tmp_path):
     process.wait.assert_called_once()
 
 
-def test_slow_valuation_leaves_macro_and_news_available(monkeypatch):
+@pytest.mark.parametrize("has_snapshot", [False, True])
+@pytest.mark.parametrize("failure", ["timeout", "exception", "empty"])
+def test_slow_valuation_leaves_macro_and_news_available(monkeypatch, has_snapshot, failure):
+    from datetime import datetime
     from threading import Event
 
     from data.base import CollectionResult
-    from data.schemas import MacroContext, NewsData
+    from data.collection_state import make_record
+    from data.schemas import IndexValuationData, MacroContext, NewsData
     from index.collector import IndexDataCollector
 
     blocked = Event()
     ctx = context()
     day = ctx.price_data[-1].trade_date
     collector = IndexDataCollector(isolate_requests=False, stage_budget=0.25)
+    sampled_at = datetime.now().astimezone() - timedelta(hours=1)
+    snapshot = IndexValuationData(symbol=ctx.target.symbol, date=day, pe_snapshot=13.79,
+                                 pe_snapshot_as_of=day, pb=1.28, pb_as_of=day, valuation_valid=False)
 
     def fetch(symbol, *, data_type, **kwargs):
         if data_type == "index_valuation":
-            blocked.wait(3)
+            if kwargs.get("current_only"):
+                return CollectionResult([snapshot] if has_snapshot else [],
+                                        make_record("官方当前估值", "partial", collected_at=sampled_at))
+            if failure == "timeout":
+                blocked.wait(3)
+            elif failure == "exception":
+                raise RuntimeError("历史估值不可用")
         if data_type == "index_price":
             return CollectionResult(ctx.price_data)
         if data_type == "index_macro":
@@ -120,11 +133,25 @@ def test_slow_valuation_leaves_macro_and_news_available(monkeypatch):
         result = collector.collect(ctx.target, on_progress=lambda *event: progress.append(event[-1]))
     finally:
         blocked.set()
-    assert result.collection_records["index_valuation"].error_kind == "timeout"
+    record = result.collection_records["index_valuation"]
+    assert record.result_state == ("partial" if has_snapshot else "failed")
+    if failure == "timeout":
+        assert record.error_kind == "timeout"
+    if has_snapshot:
+        assert result.valuation_data is not None
+        assert result.valuation_data.pb == 1.28 and result.valuation_data.pe_snapshot == 13.79
+        assert result.valuation_data.date == day
+        assert result.valuation_data.pe_ttm is result.valuation_data.pe_percentile is None
+        assert record.source == "官方当前估值" and record.collected_at == sampled_at
+        if failure == "timeout":
+            assert result.valuation_data is not snapshot
+    else:
+        assert result.valuation_data is None
     assert result.macro is not None and result.macro.pmi == 50
     assert result.news_items[0]["title"] == "市场新闻"
-    assert progress.index("采集宏观数据") < progress.index("采集估值数据")
-    assert progress.index("采集资金流向数据") < progress.index("采集估值数据")
+    if failure == "timeout":
+        assert progress.index("采集宏观数据") < progress.index("采集估值数据")
+        assert progress.index("采集资金流向数据") < progress.index("采集估值数据")
 
 
 def test_pb_history_is_independent_of_missing_pe():

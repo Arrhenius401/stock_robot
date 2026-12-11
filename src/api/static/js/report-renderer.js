@@ -1,5 +1,5 @@
 // 结构化股票报告共享渲染器：不读取业务状态，也不发起网络请求。
-import { renderMarkdown, splitTableNotes } from "./markdown.js";
+import { newsTableColumns, renderMarkdown, splitTableNotes } from "./markdown.js";
 import { el, kv, priceBar, statusBadge } from "./components.js";
 
 export const STOCK_NEWS_DISPLAY_LIMIT = 10;
@@ -247,7 +247,9 @@ export function formatMetricValue(key, value, context = {}) {
       ? compact.toExponential().replace(/e([+-])(\d)$/, (_,sign,digit)=>`e${sign}0${digit}`)
       : String(compact);
   };
-  if (key === 'north_bound' || (MARGIN_KEYS.includes(key) && hasMarginDate(context))) return flowNumber()+' 亿';
+  if (key === 'north_bound' || (MARGIN_KEYS.includes(key) && hasMarginDate(context))) {
+    return (key === 'margin_change' && value > 0 ? '+' : '') + flowNumber()+' 亿';
+  }
   if (['main_net_inflow','margin_balance'].includes(key)) return flowNumber()+'（原始单位未记录）';
   if (AMOUNT_KEYS.has(key)) {
     const [divisor,unit] = Math.abs(value)>=1e8 ? [1e8,' 亿'] : Math.abs(value)>=1e4 ? [1e4,' 万'] : [1,''];
@@ -576,11 +578,14 @@ function comparisonNumber(value, unit = "") {
 
 function comparisonTable(headers, rows, className, captionText) {
   const table = el("table", className);
+  const columns = newsTableColumns(headers);
+  if (columns) table.classList.add("report-news-table");
   table.appendChild(el("caption", "peer-sr-only", captionText));
   const head = el("thead"), header = el("tr");
-  for (const label of headers) {
+  for (const [index, label] of headers.entries()) {
     const suffix = splitTableNotes(label);
     const cell = el("th", "", suffix ? suffix[0] : label);
+    if (columns) cell.classList.add(columns[index]);
     if (suffix) cell.appendChild(el("sup", "", suffix[1]));
     cell.setAttribute("scope", "col");
     header.appendChild(cell);
@@ -593,6 +598,7 @@ function comparisonTable(headers, rows, className, captionText) {
     cells.forEach((value, index) => {
       const suffix = index === 0 ? splitTableNotes(value) : null;
       const cell = el("td", "", suffix ? suffix[0] : value);
+      if (columns) cell.classList.add(columns[index]);
       if (suffix) cell.appendChild(el("sup", "", suffix[1]));
       cell.setAttribute("data-label", headers[index]);
       row.appendChild(cell);
@@ -847,13 +853,13 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
   return card;
 }
 
-function safeNewsUrl(value) {
-  try {
-    const url = new URL(String(value || ""));
-    return ["http:", "https:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
+function newsFactsTable(rows, marked = false) {
+  const dated = rows.some(row => /^\d{4}-\d{2}-\d{2}/.test(String(row.date || "")));
+  const columns = [...(dated ? ["发布日期"] : []), "标题", marked ? "来源¹" : "来源"];
+  return comparisonTable(columns, rows.map(row => [
+    ...(dated ? [/^\d{4}-\d{2}-\d{2}/.test(String(row.date || "")) ? String(row.date).slice(0, 10) : "—"] : []),
+    readable(row.title), [...new Set((row.sources || []).map(link => link.label || "来源未标注"))].join("、") || "来源未标注",
+  ]), "report-metrics", "相关新闻");
 }
 
 function newsFactsSection(data, title, sectionIdPrefix) {
@@ -875,27 +881,7 @@ function newsFactsSection(data, title, sectionIdPrefix) {
     card.appendChild(el("p", "dim-sum", view.empty_message || "本次暂无可展示新闻。"));
     return card;
   }
-  const table = comparisonTable(view.columns || ["发布日期", "标题", "来源"],
-    rows.map(row => [row.date, row.title, ""]), "report-metrics", "相关新闻");
-  const body = table.children[2];
-  rows.forEach((row, index) => {
-    const sourceCell = body.children[index].children[2];
-    const seen = new Set();
-    for (const link of row.sources) {
-      const url = safeNewsUrl(link.url), label = link.label || "来源未标注";
-      const key = JSON.stringify([label, url]);
-      if (seen.has(key)) continue;
-      if (seen.size) sourceCell.appendChild(el("span", "", "、"));
-      seen.add(key);
-      const source = el(url ? "a" : "span", "sentiment-source-link", label);
-      if (url) {
-        source.setAttribute("href", url);
-        source.setAttribute("target", "_blank");
-        source.setAttribute("rel", "noopener noreferrer");
-      }
-      sourceCell.appendChild(source);
-    }
-  });
+  const table = newsFactsTable(rows);
   card.appendChild(table);
   return card;
 }
@@ -1202,6 +1188,12 @@ export function renderIndexReport(report, options = {}) {
     card.appendChild(comparisonTable([`指标${marker}`, "数值", "说明"], rows.map(row => [
       readable(row.label), readable(row.value), readable(row.note, "")]), "index-metrics", "指数指标"));
   };
+  const addPart = (card, part) => {
+    const view = part?.display?.table;
+    if (!view) { addRows(card, part?.display?.rows, part?.display?.table_note_marker || ""); return; }
+    if (view.rows?.length) card.appendChild(comparisonTable(view.columns, view.rows, "index-metrics", "指数指标"));
+    for (const note of view.notes || []) card.appendChild(el("p", "dim-sum report-table-note", note));
+  };
   const overview = make("index-overview", "概览");
   overview.appendChild(reportHeader(report));
     const indexQuality = record(report.data_quality);
@@ -1210,28 +1202,33 @@ export function renderIndexReport(report, options = {}) {
       {complete:"完整评估", partial:"部分评估（参考）", facts_only:"事实报告"}[indexQuality.assessment_status] || "评估状态未记录"));
   if (report.analysis_mode === "objective") overview.appendChild(el("p", "dim-sum", "客观数据模式"));
   if (report.generated_at) overview.appendChild(el("p", "dim-sum", `生成时间：${reportTime(report.generated_at)}`));
-  addRows(overview, report.overview?.display_rows);
+  const price = report.overview || {};
+  const priceTable = price.price_table || {columns:["最新点位", "日涨跌幅", "行情日期"], rows:[[
+    formatMetricValue("latest_close", price.latest_close), formatMetricValue("change_pct", price.change_pct), readable(price.price_date),
+  ]]};
+  overview.appendChild(comparisonTable(priceTable.columns, priceTable.rows, "index-metrics", "指数概览"));
+  for (const note of priceTable.notes || []) overview.appendChild(el("p", "dim-sum report-table-note", note));
   const instrument = report.requested_instrument;
   if (instrument) overview.appendChild(el("p", "dim-sum", `输入为ETF ${readable(instrument.name)}（${readable(instrument.symbol)}），本报告分析跟踪指数；ETF自身表现单独披露。`));
   article.appendChild(overview);
   const technical = make("index-technical", "历史表现与技术面");
-  const indexTags = {bull:"多头",shake:"震荡",bear:"空头",undervalued:"低估",neutral:"中性",overvalued:"高估",invalid:"无效"};
-  const indexTagClass = tag => `tag ${{bull:"good",shake:"mid",bear:"bad",undervalued:"good",neutral:"mid",overvalued:"bad",invalid:"gray"}[tag] || "gray"}`;
-  if (report.tag_technical) technical.appendChild(el("span", indexTagClass(report.tag_technical), indexTags[report.tag_technical] || report.tag_technical));
-  for (const part of [report.section_performance, report.section_technical, report.section_strategy]) {
+  for (const [title, part] of [["1. 历史表现", report.section_performance], ["2. 技术状态", report.section_technical], ["3. 策略专项分析", report.section_strategy]]) {
     if (!part) continue;
-    if (part.summary) technical.appendChild(el("p", "dim-sum", part.summary));
-    addRows(technical, part.display?.rows, part.display?.table_note_marker || "");
+    technical.appendChild(el("h3", "", title));
+    if (!part.display?.windows?.length && (part.display?.summary || part.summary)) technical.appendChild(el("p", "dim-sum", part.display?.summary || part.summary));
+    addPart(technical, part);
     const windows = part.display?.windows;
     if (Array.isArray(windows) && windows.length) {
-      technical.appendChild(comparisonTable(["区间", "起始", "截止", "交易日", "收益", "最大回撤", "年化波动"], windows.map(w => [
+      technical.appendChild(comparisonTable(["区间", "起始", "截止", "交易日", "收益", "最大回撤", "年化波动¹"], windows.map(w => [
         readable(w.label), readable(w.start_date), readable(w.end_date), readable(w.sample_count), formatMetricValue("return_pct", w.return_pct),
         formatMetricValue("max_drawdown_pct", w.max_drawdown_pct), formatMetricValue("annualized_volatility_pct", w.annualized_volatility_pct)]), "index-performance", "历史表现"));
+      technical.appendChild(el("p", "dim-sum report-table-note", part.display?.method_note || "¹ 年化波动率按252个交易日折算，以已取得的相邻样本计算。"));
       for (const window of windows) for (const note of window.notes || []) technical.appendChild(el("p", "dim-sum", `${window.label}：${note}`));
     }
     addRows(technical, part.display?.benchmark_rows);
     if (part.metrics?.benchmark_sample_count >= 2) technical.appendChild(el("p", "dim-sum", `基准 ${readable(part.metrics.benchmark_symbol)}；共同交易日 ${readable(part.metrics.benchmark_start_date)} 至 ${readable(part.metrics.benchmark_end_date)}，${part.metrics.benchmark_sample_count} 日。`));
     addRows(technical, part.display?.etf_rows);
+    if (part.display?.table) continue;
     if (Array.isArray(part.display?.table_notes)) {
       for (const note of part.display.table_notes) technical.appendChild(el("p", "dim-sum report-table-note", note));
     } else {
@@ -1241,22 +1238,31 @@ export function renderIndexReport(report, options = {}) {
   }
   article.appendChild(technical);
   const valuation = make("index-valuation", "估值面");
-  if (report.section_valuation?.summary) valuation.appendChild(el("p", "dim-sum", report.section_valuation.summary));
-  addRows(valuation, report.section_valuation?.display?.rows, report.section_valuation?.display?.table_note_marker || "");
-  if (report.tag_valuation) valuation.appendChild(el("span", indexTagClass(report.tag_valuation), indexTags[report.tag_valuation] || report.tag_valuation));
+  if (!report.section_valuation?.display?.rows?.length && report.section_valuation?.summary) valuation.appendChild(el("p", "dim-sum", report.section_valuation.summary));
+  addPart(valuation, report.section_valuation);
   const valuationDisplay = record(report.section_valuation?.display);
   const valuationNotes = Array.isArray(valuationDisplay.table_notes) ? valuationDisplay.table_notes
     : [...(valuationDisplay.details || []), ...(report.section_valuation?.metrics?.valuation_notes || [])];
-  for (const note of valuationNotes) valuation.appendChild(el("p", "dim-sum report-table-note", note));
+  if (!valuationDisplay.table) for (const note of valuationNotes) valuation.appendChild(el("p", "dim-sum report-table-note", note));
   article.appendChild(valuation);
   const background = make("index-background", "资金、宏观与新闻");
-  for (const [key, title, part] of [["capital", "资金流向", report.section_capital], ["macro", "宏观环境", report.section_macro], ["sentiment", "相关新闻", report.section_sentiment]]) {
+  for (const [key, title, part] of [["capital", "1. 资金流向", report.section_capital], ["macro", "2. 宏观环境", report.section_macro], ["sentiment", "3. 市场新闻", report.section_sentiment]]) {
     background.appendChild(el("h3", "", title));
     if ((Array.isArray(visibleSections) && !visibleSections.includes(key)) || !part) {
       background.appendChild(el("p", "dim-sum", profile?.placeholders?.[key]?.web ?? "当前指数不适用或未接入该项数据。"));
       continue;
     }
-    if (part.summary) background.appendChild(el("p", "dim-sum", part.summary));
+    if (key === "sentiment") {
+      const display = part.display || {};
+      const items = display.items || part.metrics?.items || [];
+      const news = display.news_rows || items.slice(0, 5).map(item => ({date:item.published_at, title:item.title,
+        sources:[{label:item.source && item.source !== "未记录" ? item.source : "来源未标注"}]}));
+      if (news.length) background.appendChild(newsFactsTable(news, Boolean(display.note)));
+      else background.appendChild(el("p", "dim-sum", display.empty_message || "本次暂无可展示新闻。"));
+      if (display.note && news.length) background.appendChild(el("p", "dim-sum report-table-note", `¹ ${display.note}`));
+      continue;
+    }
+    if (!part.display?.rows?.length && part.summary) background.appendChild(el("p", "dim-sum", part.summary));
     const metrics = record(part.metrics);
     const marginFallback = key === "capital" && part.status !== "unavailable"
       && part.display?.rows == null && hasMarginDate(metrics);
@@ -1265,24 +1271,9 @@ export function renderIndexReport(report, options = {}) {
         label: metricLabel(field), value: formatMetricValue(field, metrics[field], metrics), note: metrics.margin_date,
       }))
       : part.display?.rows;
-    addRows(background, rows);
-    const items = part.display?.items || part.metrics?.items || [];
-    if (Array.isArray(items) && items.length) {
-      const list = el("ul", "report-metric-list sentiment-source-list");
-      for (const item of items) {
-        const li = el("li");
-        const published = readable(item.published_at, "");
-        li.appendChild(el("span", "", `${readable(item.title, "未记录标题")}${published ? `（${published}）` : ""}`));
-        const url = safeNewsUrl(item.url);
-        const rawSource = readable(item.source, "");
-        const source = rawSource && rawSource !== "未记录" ? rawSource : "";
-        if (url) { const link = el("a", "sentiment-source-link", source || "来源"); link.setAttribute("href", url); link.setAttribute("target", "_blank"); link.setAttribute("rel", "noopener noreferrer"); li.appendChild(link); }
-        else if (source) li.appendChild(el("span", "peer-caption", ` · ${source}`));
-        list.appendChild(li);
-      }
-      const details = el("details", "sentiment-sources");
-      details.appendChild(el("summary", "", "查看采集样本与来源")); details.appendChild(list); background.appendChild(details);
-    }
+    if (part.display?.table) addPart(background, part);
+    else addRows(background, rows);
+
   }
   article.appendChild(background);
   const commentary = make("report-commentary", "综合研判");
@@ -1296,16 +1287,18 @@ export function renderIndexReport(report, options = {}) {
     configure.addEventListener("click", options.onConfigure); commentary.appendChild(configure);
   }
   if (options.commentaryError) commentary.appendChild(el("p", "report-commentary-error", options.commentaryError));
-  if (report.index_research?.version === 2) {
+  if (report.overview?.price_table && report.commentary) {
+    commentary.appendChild(markdownBlock(report.commentary, "md report-research"));
+  } else if (report.index_research?.version === 2) {
     commentary.appendChild(indexResearchBody(report.index_research, report.commentary_status));
-  } else if (report.commentary) commentary.appendChild(markdownBlock(report.commentary, "md dim-sum"));
+  } else if (report.commentary) commentary.appendChild(markdownBlock(report.commentary, "md report-research"));
   if (report.analysis_mode !== "objective") article.appendChild(commentary);
   if (report.risk_list?.length) {
     const risks = make("index-risks", "风险提示");
     for (const risk of report.risk_list) risks.appendChild(el("p", "dim-sum", riskText(risk)));
     article.appendChild(risks);
   }
-  article.appendChild(qualitySection(report, prefix));
+  article.appendChild(qualitySection(report, prefix, true));
   const disclaimer = make("report-disclaimer", "免责声明");
   for (const paragraph of report.disclaimer || []) disclaimer.appendChild(el("p", "dim-sum", paragraph));
   article.appendChild(disclaimer);

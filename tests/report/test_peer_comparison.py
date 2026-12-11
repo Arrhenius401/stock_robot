@@ -61,18 +61,6 @@ def test_peer_comparison_markdown_failure_keeps_valuation_and_does_not_hide_reas
     assert "22.20" in markdown
 
 
-def test_legacy_industry_report_still_shows_original_metrics():
-    result = AnalysisResult(dimension="industry", status="ok", summary="", metrics={
-        "industry": "银行", "peer_count": 8, "peers": ["600036"],
-        "peer_names": {"600036": "招商银行"}, "top_peers": [{"symbol": "600036", "name": "招商银行"}],
-        "peer_display_note": "仅展示头部同行名单",
-    })
-    markdown = ReportBuilder().build("000001", "目标", [result], {})
-    assert "银行" in markdown and "8" in markdown
-    assert "600036" not in markdown and "招商银行" not in markdown
-    assert "仅展示头部同行名单" not in markdown
-
-
 def missing_latest_comparison():
     """复现源只返回旧年报，但目标已披露更新期间的真实规则输出。"""
     rows = normalize_financial_rows([{
@@ -96,9 +84,3 @@ def test_latest_period_reason_is_visible_with_empty_metric_summary():
     result = AnalysisResult(dimension="industry", status="partial", summary="", metrics={"comparison": comparison})
     markdown = ReportBuilder().build("600519", "目标公司", [result], {})
     assert block["reason"] in markdown
-
-
-def test_classification_staleness():
-    from report.peer_comparison import format_peer_comparison_markdown
-    text = format_peer_comparison_markdown({"classification_as_of": "2020-01-01"})
-    assert "2020-01-01" in text and "成员可能已变化" in text

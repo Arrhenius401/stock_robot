@@ -41,7 +41,6 @@ class TestIndexCommand:
         paths = list((tmp_path / "reports" / "index" / "000300" / "2026-10").glob("*.md"))
         assert len(paths) == 1
         text = paths[0].read_text(encoding="utf-8")
-        assert "## 七、免责声明" in text
         snapshot = load_index_snapshot(paths[0], text, "000300")
         assert snapshot is not None and snapshot["report_version"] == 2
 

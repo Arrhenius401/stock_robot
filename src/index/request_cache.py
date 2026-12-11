@@ -97,6 +97,8 @@ class IndexRequestCache:
     def fetch_cached(self, adapter: Any, symbol: str, kind: str, *, refresh: bool = False, **kwargs: Any) -> CollectionResult:
         now = datetime.now().astimezone()
         key = f'{symbol}:{kwargs.get("index_style", "")}'
+        if kind == "index_valuation" and kwargs.get("current_only"):
+            key = f"{key}:current"
         nasdaq_price = kind == "index_price" and bool(kwargs.get("nasdaq_symbol"))
         global_price = kind == "index_price" and (kwargs.get("market") in GLOBAL_INDEX_MARKETS or nasdaq_price)
         if nasdaq_price:

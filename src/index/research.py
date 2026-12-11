@@ -62,6 +62,8 @@ def _positioning(ctx: IndexAnalysisContext, report: IndexReport, profile: IndexP
 
 
 def _technical_text(section: dict) -> str:
+    if (section.get("display") or {}).get("summary"):
+        return section["display"]["summary"]
     metrics = section.get("metrics", {})
     close = metrics.get("latest_close")
     if not is_finite_number(close):
@@ -161,21 +163,58 @@ def build_index_research(
 
 def render_index_research(research: dict[str, Any]) -> str:
     """以与 Web 相同的顺序生成综合研判 Markdown。"""
-    lines = ["### 指数定位", ""]
-    for row in research["positioning"]:
-        value = f"{row['value']} {row['note']}".strip()
-        lines.append(f"- **{row['label']}**：{_safe(value)}")
+    lines = ["### 1. 指数定位", ""]
+    positioning = {row["label"]: row for row in research["positioning"]}
+    for label in ("市场/风格", "指数/ETF"):
+        row = positioning.get(label)
+        if row:
+            lines.append(_safe(f"{row['value']} {row['note']}".strip()))
+    number = 2
+
+    def heading(title: str) -> None:
+        nonlocal number
+        lines.extend(("", f"### {number}. {title}", ""))
+        number += 1
     model = research.get("model")
     if model:
-        lines.extend(("", "### 核心结论", ""))
+        heading("核心结论")
         for key, label in (("overall", "整体判断"), ("support", "主要支撑"), ("question", "主要疑问")):
             lines.append(f"- **{label}**：{_safe(model['conclusion'][key])}")
-    lines.extend(("", "### 维度解读", ""))
-    lines.extend(f"- **{row['label']}**：{_safe(row['text'])}" for row in research["dimensions"])
+    heading("维度解读")
+    for row in research["dimensions"]:
+        if not row["text"].strip() or row["key"] == "index_sentiment":
+            continue
+        text = row["text"]
+        metrics = (research.get("evidence", {}).get(row["key"]) or {}).get("metrics") or {}
+        if not model:
+            if row["key"] == "index_technical":
+                text = _technical_text({"metrics": metrics})
+                close = metrics.get("latest_close")
+                if isinstance(close, (int, float)) and is_finite_number(close):
+                    parts = []
+                    for days in (5, 20, 60):
+                        average = metrics.get(f"ma_{days}")
+                        if isinstance(average, (int, float)) and is_finite_number(average):
+                            parts.append(f"{'高于' if close > average else '低于' if close < average else '等于'}{days}日均线")
+                    text = "收盘" + "，".join(parts) + "。" if parts else text
+            elif row["key"] == "index_valuation" and is_finite_number(metrics.get("pe_ttm")):
+                parts = [f"PE(TTM)为{metrics['pe_ttm']:.2f}"]
+                if is_finite_number(metrics.get("pe_percentile")):
+                    parts.append(f"处于近{metrics.get('percentile_lookback_years', 5)}年日频样本的{metrics['pe_percentile']:.1f}%分位")
+                if is_finite_number(metrics.get("pb")):
+                    parts.append(f"PB为{metrics['pb']:.2f}")
+                text = "，".join(parts) + "。"
+            elif row["key"] == "index_capital_flow" and is_finite_number(metrics.get("margin_change")):
+                change = metrics["margin_change"]
+                action = "增加" if change > 0 else "减少" if change < 0 else "不变"
+                amount = f"{abs(change):.2f}亿元" if change else ""
+                text = f"沪深两市融资余额较前一交易日{action}{amount}，仅反映全市场融资背景。"
+        lines.append(f"**{row['label']}：** {_safe(text)}\n")
     if model:
-        lines.extend(("", "### 风险提示", ""))
+        heading("风险提示")
         lines.extend(f"- {_safe(risk['text'])}" for risk in model["risks"])
         if not model["risks"]:
             lines.append("本次未形成有充分依据的独立风险提示。")
-    lines.extend(("", "### 解读限制", "", _safe(research["limitation"])))
+    if model:
+        lines.extend(("", "解读限制：" + _safe(research["limitation"])))
     return "\n".join(lines)
