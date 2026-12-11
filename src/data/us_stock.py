@@ -1076,9 +1076,12 @@ def us_news(ticker: str, name: str = "") -> list[NewsData]:
 def us_ttm(financials: list[FinancialData]) -> dict[str, float | None]:
     """最近四个财季合计；不足四期返回空值，不补造。"""
     rows = sorted(financials, key=lambda item: item.fiscal_quarter)[-4:]
-    if len(rows) < 4:
-        return {"revenue": None, "net_profit": None, "operating_cash_flow": None,
-                "equity": rows[-1].common_equity or rows[-1].total_equity if rows else None}
+    equity = (rows[-1].common_equity or rows[-1].total_equity or rows[-1].parent_equity) if rows else None
+    sec_window = any(row.financial_source == "SEC XBRL" for row in rows)
+    if len(rows) < 4 or (sec_window and not all(
+        b.period_start == a.fiscal_quarter + timedelta(days=1) for a, b in pairwise(rows)
+    )):
+        return {"revenue": None, "net_profit": None, "operating_cash_flow": None, "equity": equity}
     def total(field: str) -> float | None:
         from data.financial_metrics import native_amounts
 
@@ -1090,5 +1093,5 @@ def us_ttm(financials: list[FinancialData]) -> dict[str, float | None]:
         "revenue": total("revenue"),
         "net_profit": total("net_profit"),
         "operating_cash_flow": total("operating_cash_flow"),
-        "equity": rows[-1].common_equity or rows[-1].total_equity,
+        "equity": equity,
     }

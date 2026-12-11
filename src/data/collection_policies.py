@@ -86,10 +86,12 @@ class IndexPolicy(_Policy):
         }[self.kind]
         if self.kind == "index_capital_flow" and getattr(rows[0], "margin_date", ""):
             fields = ("margin_balance", "margin_change")
-        if self.kind == "index_macro" and any(
-            key in getattr(rows[0], "indicator_dates", {}) for key in ("us_cpi_yoy", "us_10y_yield")
-        ):
-            fields = ("us_cpi_yoy", "us_10y_yield")
+        if self.kind == "index_macro":
+            dates = getattr(rows[0], "indicator_dates", {})
+            if {"us_cpi_yoy", "us_10y_yield"}.intersection(dates):
+                fields = ("us_cpi_yoy", "us_10y_yield")
+            elif {"pmi", "shibor_3m"}.intersection(dates):
+                fields = ("pmi", "shibor_3m")
         values = [getattr(rows[0], name, None) for name in fields]
         if self.kind == "index_valuation" and values[0] is None:
             values[0] = getattr(rows[0], "pe_snapshot", None)

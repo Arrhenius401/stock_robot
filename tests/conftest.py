@@ -45,6 +45,7 @@ def _test_defaults(mocker, tmp_path_factory):
 
     mocker.patch("data.a_valuation_history._source_cache", side_effect=source_cache)
     mocker.patch("data.us_sec._source_cache", side_effect=source_cache)
+    mocker.patch("data.us_sec.get", side_effect=ConnectionError("mock: SEC unavailable"))
     mocker.patch("data.fx_rates._source_cache", side_effect=source_cache)
     mocker.patch("data.fx_rates._request", side_effect=ConnectionError("mock: FX unavailable"))
     mocker.patch("data.fx_rates._request_ecb", side_effect=ConnectionError("mock: ECB unavailable"))

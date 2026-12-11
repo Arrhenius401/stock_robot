@@ -46,3 +46,42 @@ def test_failed_sec_refresh_keeps_success_with_stale_marker(mocker):
     stale = load_brk_revenue(refresh=True)
     assert stale[-1].value == first[-1].value and stale[-1].filed == first[-1].filed
     assert stale[-1].cache_stale
+
+
+def test_companyfacts_fallback_preserves_usd_and_cash_flow_period(mocker):
+    from data.akshare import AkShareAdapter
+
+    def fact(start, end, amount, accession, filed):
+        return {"start": start, "end": end, "val": amount, "form": "10-Q", "filed": filed, "accn": accession}
+
+    first = "0000019617-26-000001"
+    second = "0000019617-26-000002"
+    end = "2026-09-30"
+    filed = "2026-11-03"
+
+    def usd(*rows):
+        return {"units": {"USD": rows}}
+
+    concepts = {
+        "NetIncomeLoss": usd(fact("2026-07-01", end, 15305, second, filed)),
+        "NetCashProvidedByUsedInOperatingActivities": usd(
+            fact("2026-01-01", "2026-06-30", -237044, first, "2026-08-04"),
+            fact("2026-01-01", end, -203883, second, filed),
+        ),
+        "Assets": usd(fact(None, end, 5091545, second, filed)),
+        "StockholdersEquity": usd(fact(None, end, 372368, second, filed)),
+        "RevenuesNetOfInterestExpense": usd(fact("2026-07-01", end, 50172, second, filed)),
+    }
+    response = mocker.Mock()
+    response.json.return_value = {"cik": 19617, "facts": {"us-gaap": concepts}}
+    mocker.patch("data.us_stock.us_financials", side_effect=TimeoutError)
+    mocker.patch("data.us_sec.get", return_value=response)
+    result = AkShareAdapter().fetch_result("JPM", data_type="financial", market="us")
+    row = result.rows[-1]
+    assert row.report_currency == "USD" and row.fiscal_quarter == date(2026, 9, 30)
+    assert row.operating_cash_flow == 33161 and row.cash_flow_period_start == date(2026, 7, 1)
+    assert row.total_assets == 5091545 and row.parent_equity == 372368
+    assert row.revenue is None and row.total_equity is None
+    assert row.disclosed_on == date(2026, 11, 3)
+    assert f"{second} 减 {first}" in row.field_sources["operating_cash_flow"]
+    assert result.record and result.record.source == "SEC XBRL" and result.record.result_state == "partial"

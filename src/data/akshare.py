@@ -646,27 +646,53 @@ class AkShareAdapter(DataSource):
         if kwargs.get("market") == "hk":
             return self._fetch_hk_financial(symbol)
         if kwargs.get("market") == "us":
-            from data.analysis_cache import capture_cache_observations
+            from data.analysis_cache import (
+                capture_cache_observations,
+                observe_statement_failure,
+            )
+            from data.financial_selection import FinancialPackage, select_financial
+            from data.us_sec import SOURCE, load_financials
             from data.us_stock import us_financials
 
+            refresh = bool(kwargs.get("refresh_cache", False))
+            primary_source = "东方财富美股F10"
+            required = frozenset({"net_profit", "total_assets", "operating_cash_flow"})
             with capture_cache_observations() as observations:
-                rows = us_financials(symbol, refresh_cache=bool(kwargs.get("refresh_cache", False)))
-            successful = [item for item in observations if "collected_at" in item]
+                selection = select_financial(
+                    [(primary_source, lambda: FinancialPackage(
+                        primary_source, us_financials(symbol, refresh_cache=refresh), {})),
+                     (SOURCE, lambda: FinancialPackage(SOURCE, load_financials(symbol, refresh=refresh), {}))],
+                    symbol=symbol, required=required,
+                    completeness=lambda package: package.rows[-1].financial_selection_status == "complete",
+                    on_error=lambda source, error: observe_statement_failure(
+                        symbol, "三表", type(error).__name__, source=source),
+                )
+            if selection.package is None:
+                record = make_record(primary_source, "failed", error_kind="source_failed", error_message="未取得美股财报")
+                record.sources = observations
+                self._collection_diagnostics.record = record
+                return []
+            rows = selection.package.rows
+            source = selection.package.source
+            selected_observations = [item for item in observations if item.get("source") == source]
+            successful = [item for item in selected_observations if "collected_at" in item]
             collected_at = (
                 datetime.fromtimestamp(min(item["collected_at"] for item in successful), UTC)
                 if successful else None
             )
             for item in successful:
                 item["collected_at"] = datetime.fromtimestamp(item["collected_at"], UTC).isoformat()
+            for row in rows:
+                row._data_source = source
             partial = rows[-1].financial_selection_status == "partial"
             self._collection_diagnostics.record = make_record(
-                "东方财富美股F10", "partial" if partial else "complete",
+                source, "partial" if partial else "complete",
                 collected_at=collected_at,
                 cache_status="cache" if any(item["cache_status"] == "cache" for item in successful) else "live",
                 error_kind="incomplete" if partial else "",
                 error_message=rows[-1].financial_selection_note if partial else "",
             )
-            self._collection_diagnostics.record.sources = observations
+            self._collection_diagnostics.record.sources = selected_observations
             return rows
         from data.a_financial_policy import (
             DEPENDENCIES,
@@ -2105,60 +2131,115 @@ class AkShareAdapter(DataSource):
             # sector 保留 MacroContext 实例但字段全 None
             return [MacroContext(symbol=symbol, fetch_date=datetime.now().astimezone().date())]
 
-        result = MacroContext(symbol=symbol, fetch_date=datetime.now().astimezone().date())
-        try:
-            # PMI（兼容新旧 akshare：新版本降序且列为"制造业-指数"，旧版本升序且列为"制造业"）
-            df_pmi: Any = ak.macro_china_pmi()
-            if df_pmi is not None and not df_pmi.empty:
-                if "制造业-指数" in df_pmi.columns:
-                    latest = df_pmi.iloc[0]
-                    pmi_val = latest.get("制造业-指数")
-                else:
-                    latest = df_pmi.iloc[-1]
-                    pmi_val = latest.get("制造业")
-                result.pmi = float(pmi_val) if pmi_val else None
-                result.indicator_dates["pmi"] = str(latest.get("月份") or latest.get("日期") or "未记录")
+        from data import cn_macro
 
-            # Shibor（3 个月期；兼容新旧 akshare 参数）
-            try:
-                df_shibor: Any = ak.rate_interbank(market="上海银行间同业拆放利率", indicator="Shibor")
-                three_month = df_shibor[df_shibor["期限"] == "3M"]
-                if not three_month.empty:
-                    result.shibor_3m = float(three_month.iloc[-1]["利率"])
-                    result.indicator_dates["shibor_3m"] = str(three_month.iloc[-1].get("报告日") or three_month.iloc[-1].get("日期") or "未记录")
-            except Exception:
-                df_shibor: Any = ak.rate_interbank(market="上海银行同业拆借市场", symbol="Shibor人民币", indicator="3月")
-                if df_shibor is not None and not df_shibor.empty:
-                    result.shibor_3m = float(df_shibor.iloc[-1]["利率"])
-                    result.indicator_dates["shibor_3m"] = str(df_shibor.iloc[-1].get("报告日") or df_shibor.iloc[-1].get("日期") or "未记录")
+        day = datetime.now(timezone(timedelta(hours=8))).date()
+        result = MacroContext(symbol=symbol, fetch_date=day)
+        sources: list[dict[str, str]] = []
 
-            # USD/CNY（仅海外指数需要）
-            if index_style == "overseas":
-                usd_cny = None
+        def pmi_primary() -> tuple[str, float]:
+            frame: Any = ak.macro_china_pmi()
+            rows = frame.to_dict("records") if frame is not None else []
+            candidates = []
+            for row in rows:
+                period = cn_macro.pmi_period(str(row.get("月份") or row.get("日期") or ""), day)
+                value = finite_number(row.get("制造业-指数", row.get("制造业")))
+                if period and value is not None and 0 < value < 100:
+                    candidates.append((period, value))
+            if not candidates:
+                raise ValueError("东财缺少有效制造业 PMI")
+            return max(candidates)
+
+        def shibor_primary() -> tuple[str, float]:
+            frame: Any = ak.rate_interbank(market="上海银行同业拆借市场", symbol="Shibor人民币", indicator="3月")
+            rows = frame.to_dict("records") if frame is not None else []
+            candidates = []
+            for row in rows:
                 try:
-                    df_fx: Any = ak.fx_spot_quote()
-                    if df_fx is not None and not df_fx.empty:
-                        usd_row = df_fx[df_fx["货币对"] == "美元/人民币"]
-                        if not usd_row.empty:
-                            usd_cny = float(usd_row.iloc[-1]["最新价"])
+                    period = _parse_date(row.get("报告日") or row.get("日期"))
+                except (ValueError, TypeError):
+                    continue
+                value = finite_number(row.get("利率"))
+                if period <= day and period.weekday() < 5 and value is not None:
+                    candidates.append((period, value))
+            if not candidates:
+                raise ValueError("东财缺少有效三个月期 Shibor")
+            observed, value = max(candidates)
+            return observed.isoformat(), value
+
+        def collect_indicator(key, primary, backup, backup_source):
+            attempts = []
+            for label, fetch in (("东方财富（AkShare）", primary), (backup_source, backup)):
+                try:
+                    period, value = start_network_request(fetch, name=key).result(timeout=6)
+                except Exception as error:  # 第三方指标独立降级，继续尝试备源
+                    logger.warning("宏观%s来源%s不可用：%s", key, label, type(error).__name__)
+                    attempts.append({"indicator": key, "source": label, "status": "failed",
+                                     "error": type(error).__name__})
+                    continue
+                attempts.append({"indicator": key, "source": label, "status": "ok", "as_of": period})
+                return (period, value, label), attempts
+            return None, attempts
+
+        observations = {
+            "pmi": start_network_request(
+                lambda: collect_indicator("pmi", pmi_primary, lambda: cn_macro.pmi(day), cn_macro.PMI_SOURCE),
+                name="cn-pmi"),
+            "shibor_3m": start_network_request(
+                lambda: collect_indicator("shibor_3m", shibor_primary, lambda: cn_macro.shibor_3m(day),
+                                          cn_macro.SHIBOR_SOURCE),
+                name="cn-shibor"),
+        }
+        selected: dict[str, str] = {}
+        for key, future in observations.items():
+            item, attempts = future.result()
+            sources.extend(attempts)
+            if item is not None:
+                period, value, source = item
+                setattr(result, key, value)
+                result.indicator_dates[key] = period
+                selected[key] = source
+                if key == "pmi":
+                    result.notes.append(f"制造业 PMI（{period}）来自{source}")
+                else:
+                    result.notes.append(f"三个月期 Shibor（{period}）来自{source}")
+
+        # USD/CNY（仅海外指数需要）
+        if index_style == "overseas":
+            usd_cny = None
+            try:
+                df_fx: Any = ak.fx_spot_quote()
+                if df_fx is not None and not df_fx.empty:
+                    usd_row = df_fx[df_fx["货币对"] == "美元/人民币"]
+                    if not usd_row.empty:
+                        usd_cny = float(usd_row.iloc[-1]["最新价"])
+            except Exception:
+                logger.debug("外汇即期接口失败，回退中行牌价")
+            if usd_cny is None:
+                # 回退：中国银行外汇牌价（央行中间价，单位分 → 元）
+                try:
+                    start = (datetime.now().astimezone().date() - timedelta(days=7)).strftime("%Y%m%d")
+                    end = datetime.now().astimezone().date().strftime("%Y%m%d")
+                    df_boc: Any = ak.currency_boc_sina(symbol="美元", start_date=start, end_date=end)
+                    if df_boc is not None and not df_boc.empty:
+                        usd_cny = float(df_boc.iloc[-1]["央行中间价"]) / 100.0
                 except Exception:
-                    logger.debug("外汇即期接口失败，回退中行牌价")
-                if usd_cny is None:
-                    # 回退：中国银行外汇牌价（央行中间价，单位分 → 元）
-                    try:
-                        start = (datetime.now().astimezone().date() - timedelta(days=7)).strftime("%Y%m%d")
-                        end = datetime.now().astimezone().date().strftime("%Y%m%d")
-                        df_boc: Any = ak.currency_boc_sina(symbol="美元", start_date=start, end_date=end)
-                        if df_boc is not None and not df_boc.empty:
-                            usd_cny = float(df_boc.iloc[-1]["央行中间价"]) / 100.0
-                    except Exception:
-                        logger.debug("中行外汇牌价接口失败")
-                result.usd_cny = usd_cny
+                    logger.debug("中行外汇牌价接口失败")
+            result.usd_cny = usd_cny
 
-        except Exception as e:
-            logger.warning(f"获取宏观数据失败: {e}")
 
-        return [result]
+        source = "／".join(dict.fromkeys(selected.values())) or "A股宽基宏观"
+        result._data_source = source
+        missing = [label for key, label in (("pmi", "制造业 PMI"), ("shibor_3m", "三个月期 Shibor"))
+                   if key not in selected]
+        record = make_record(
+            source, "complete" if not missing else "partial" if selected or result.usd_cny else "failed",
+            error_kind="partial_source" if missing else "",
+            error_message="、".join(missing) + "未取得" if missing else "",
+        )
+        record.sources = sources
+        self._collection_diagnostics.record = record
+        return [result] if selected or result.usd_cny else []
 
     def _fetch_us_index_macro(self, symbol: str) -> list[MacroContext]:
         import requests
