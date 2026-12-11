@@ -766,10 +766,72 @@ function industryComparisonSection(dimension, titleText, sectionIdPrefix, newSco
   return card;
 }
 
+function annualCashflowPeriod(value) {
+  const text = String(value), currency = text.match(/\b(CNY|HKD|USD|EUR|JPY|GBP)\b/)?.[1];
+  return text.split("；")[0] + (currency && currency !== "CNY" && !text.includes("展示 CNY") ? `；金额币种 ${currency}` : "")
+    + (text.includes("汇率未核实") ? "；汇率未核实" : "");
+}
+
+function individualTableView(name, view) {
+  const metrics = {}, notes = [...(view.notes || [])];
+  let annualPeriod = "";
+  for (const [key, value] of Object.entries(record(view.metrics))) {
+    const label = key.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹ˋ⸴、]+$/g, "");
+    if (label === "评分模板" || (name === "valuation" && label === "股息率")) continue;
+    if (name === "financial" && label === "最近完整年度现金流期间与币种") {
+      annualPeriod = annualCashflowPeriod(value);
+      continue;
+    }
+    metrics[key.replace(/^最新财报季度/, "最新报告期")] = value;
+  }
+  if (annualPeriod) {
+    const digits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+    const last = Math.max(0, ...notes.map(note => Number(Array.from(String(note).match(/^[⁰¹²³⁴⁵⁶⁷⁸⁹]+/)?.[0] || "")
+      .map(digit => digits.indexOf(digit)).join(""))));
+    const marker = String(last + 1).replace(/\d/g, digit => digits[Number(digit)]);
+    const targets = Object.keys(metrics).filter(key => /^最近完整年度(?:资本开支|自由现金流)/.test(key));
+    if (!targets.length && Object.keys(metrics).length) targets.push(Object.keys(metrics)[0]);
+    const ordered = targets.length ? Object.fromEntries(Object.entries(metrics).map(([key, value]) => [
+      targets.includes(key) ? key + (/[⁰¹²³⁴⁵⁶⁷⁸⁹]$/.test(key) ? "ˋ" : "") + marker : key, value,
+    ])) : {["数据口径" + marker]: "见表注"};
+    notes.push(`${marker} 年度现金流期间：${annualPeriod}。`);
+    return {...view, metrics: ordered, notes};
+  }
+  return {...view, metrics, notes};
+}
+
+function normalizeArchivedStockTables(card) {
+  let dimension = "";
+  const digits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+  const label = cell => Array.from(cell.childNodes).map(node => node.nodeName === "SUP"
+    ? node.textContent.replace(/\d/g, digit => digits[Number(digit)]) : node.textContent).join("");
+  for (const block of card.querySelectorAll("h3, h4, table")) {
+    if (block.tagName !== "TABLE") {
+      dimension = /财务.*数据/.test(block.textContent) ? "financial" : /估值.*数据/.test(block.textContent) ? "valuation" : "";
+      continue;
+    }
+    const rows = Array.from(block.querySelectorAll("tr"));
+    if (!dimension || !rows.length || rows[0].children.length !== 2) continue;
+    const metrics = Object.fromEntries(rows.slice(1).filter(row => row.children.length === 2)
+      .map(row => [label(row.children[0]), row.children[1].textContent]));
+    const noteNodes = [];
+    for (let next = block.nextElementSibling; next?.tagName === "P" && /^[⁰¹²³⁴⁵⁶⁷⁸⁹]+\s/.test(next.textContent); next = next.nextElementSibling) {
+      noteNodes.push(next);
+    }
+    const original = {metrics, notes: noteNodes.map(node => node.textContent)};
+    const view = individualTableView(dimension, original);
+    if (JSON.stringify(original) === JSON.stringify(view)) continue;
+    const table = comparisonTable(Array.from(rows[0].children).map(label), Object.entries(view.metrics), "report-metrics", block.querySelector("caption")?.textContent || "");
+    block.replaceWith(table);
+    for (const node of noteNodes) node.remove();
+    table.after(...view.notes.map(note => el("p", "report-table-note", note)));
+  }
+}
+
 function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, applicable = true, newScoring = false, objective = false) {
   // 新快照由服务端统一生成表格与表注；旧快照继续使用兼容展示。
-  const tableView = record(record(data).table_view);
-  if (Object.keys(tableView).length && applicable) {
+  const tableView = individualTableView(name, record(record(data).table_view));
+  if (Object.keys(record(record(data).table_view)).length && applicable) {
     const card = section(`report-${name}`, label, "panel", sectionIdPrefix);
     const dimension = record(data);
     card.appendChild(statusBadge(dimension.status));
@@ -817,6 +879,8 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
     for (const [metric, rawValue] of Object.entries(metrics)) {
       const value = name === "sentiment" && ["headlines", "news_items", "all_items"].includes(metric) && Array.isArray(rawValue)
         ? rawValue.slice(0, STOCK_NEWS_DISPLAY_LIMIT) : rawValue;
+      if (metric === "评分模板" || (name === "valuation" && ["dividend_yield", "dividend_yield_basis"].includes(metric))) continue;
+      if (name === "financial" && metric === "cash_flow_latest_period") continue;
       if (metric === "trend_note" && !naturalText(value)) continue;
       if (name === "financial" && (value == null || value === "")) {
         const reason = metric === "common_equity"
@@ -837,10 +901,14 @@ function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, 
         const rawPs = record(dimension.metrics).ps_ttm;
         const notes = value.filter(note => !(rawPs == null && /^PS\(TTM\)\s*[:：]\s*暂无数据\s*$/.test(String(note))));
         if (notes.length) appendReadableMetric(grid, metric, notes, metrics);
+      } else if (name === "financial" && metrics.cash_flow_latest_period && ["capital_expenditure_latest", "free_cash_flow_latest"].includes(metric)) {
+        grid.appendChild(kv(`${metricLabel(metric)}¹`, metricText(formatMetricValue(metric, value))));
       } else appendReadableMetric(grid, metric, value, metrics);
     }
     card.appendChild(grid);
     if (name === "financial") {
+      if (metrics.cash_flow_latest_period) card.appendChild(el("p", "dim-sum report-table-note",
+        `¹ 年度现金流期间：${annualCashflowPeriod(metrics.cash_flow_latest_period)}。`));
       for (const key of ["amount_basis", "gross_margin_basis"]) {
         if (naturalText(metrics[key])) card.appendChild(el("p", "dim-sum", `${metricLabel(key)}：${naturalText(metrics[key])}`));
       }
@@ -1004,6 +1072,7 @@ function commentarySection(report, sectionIdPrefix, options) {
 function qualitySection(report, sectionIdPrefix, individual = false) {
   const card = section("report-quality", "数据覆盖与时效", "panel", sectionIdPrefix);
   const quality = record(report.data_quality);
+  const stock = !Object.hasOwn(report, "section_technical");
   const currentPrice = record(record(report.overview).current_price);
   const currentPriceSource = currentPrice.kind === "close_fallback" ? "" : currentPrice.source;
   if (currentPriceSource) card.appendChild(el("p", "dim-sum", `当前价格来源：${naturalText(currentPriceSource)}`));
@@ -1013,12 +1082,14 @@ function qualitySection(report, sectionIdPrefix, individual = false) {
     const raw = label => fields.find(field => field.label === label)?.value;
     const value = label => raw(label) ?? "未记录";
     const sample = [value("样本范围")];
-    if (raw("评估窗口")) sample.push(`评估窗口 ${raw("评估窗口")}`);
-    if (raw("有效评估")) sample.push(`有效评估 ${raw("有效评估")}`);
+    if (!stock && raw("评估窗口")) sample.push(`评估窗口 ${raw("评估窗口")}`);
+    if (!stock && raw("有效评估")) sample.push(`有效评估 ${raw("有效评估")}`);
     return {key:d.key, title:d.title, status:d.status, sample:sample.join("；"), cutoff:value("数据截止"),
       source:value("完整来源") !== "未记录" ? value("完整来源") : value("数据来源")};
   });
-  const rows = Array.isArray(quality.summary_rows) ? quality.summary_rows.map(record) : fallbackRows;
+  const rows = (Array.isArray(quality.summary_rows) ? quality.summary_rows.map(record) : fallbackRows)
+    .map(row => stock ? {...row, sample: String(row.sample || "未记录").split("；")
+      .filter(part => !/^(?:评估窗口|有效评估)/.test(part.trim())).join("；")} : row);
   const qualityRange = (sample, cutoff) => {
     const cleanSample = readable(sample, "未记录");
     const cleanCutoff = readable(cutoff, "未记录");
@@ -1411,6 +1482,10 @@ export function renderStockMarkdownReport(markdown, options = {}) {
     const card = section(`report-library-${index}`, label, "panel", sectionIdPrefix);
     const body = part.replace(/^##\s+.+\n?/, "");
     card.appendChild(markdownBlock(localizeReportMarkdown(isDisclaimer ? cleanDisclaimer(body) : body), "md"));
+    if (!options.preserveLegacySignal) normalizeArchivedStockTables(card);
+    if (/数据覆盖与时效/.test(title)) {
+      for (const cell of card.querySelectorAll("td")) cell.textContent = cell.textContent.replace(/；(?:评估窗口|有效评估)[^；]*/g, "");
+    }
     if (isDisclaimer) disclaimers.push(card);
     else article.appendChild(card);
     if (isCommentary) commentary = card;

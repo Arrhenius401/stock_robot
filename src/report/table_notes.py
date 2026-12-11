@@ -18,7 +18,7 @@ _FINANCIAL_DETAILS = {
     "dividend_yield_basis", "cash_flow_source", "cash_flow_period", "cash_flow_limitation",
     "yoy_basis", "trend_note", "annual_roe", "scoring_basis", "roe_trend", "operating_trends",
     "revenue_basis", "reported_revenue_basis", "reported_revenue_source",
-    "reported_revenue_period",
+    "reported_revenue_period", "cash_flow_latest_period",
 }
 
 
@@ -201,14 +201,15 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
             continue
         if key in {"valuation_applicability", "historical_valuation_applicability"}:
             continue
+        if dimension == "valuation" and key == "dividend_yield":
+            continue
         if currency_in_overview and key == "display_currency" and value in {"CNY", "USD", "人民币", "美元"}:
             continue
         # 新增元数据必须显式声明展示名称，不能自动泄漏内部英文键。
         if key not in METRIC_DISPLAY_NAMES:
             continue
         label = metric_display_name(key)
-        shown[label] = (str(value).split("；")[0] + "；展示 CNY" if key == "cash_flow_latest_period" and "展示 CNY" in str(value)
-                        else format_metric_value(key, value))
+        shown[label] = format_metric_value(key, value)
     if dimension == "financial":
         if metrics.get("revenue_period"):
             notes.append(f"营业收入、净利润为单季数据（截至{metrics['revenue_period']}）。")
@@ -252,6 +253,15 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
             limitation = str(metrics.get("cash_flow_limitation") or "")
             if limitation:
                 notes.append(limitation)
+        if metrics.get("cash_flow_latest_period"):
+            raw_period = str(metrics["cash_flow_latest_period"])
+            period = raw_period.split("；", 1)[0]
+            currency = re.search(r"(?<![A-Z])(CNY|HKD|USD|EUR|JPY|GBP)(?![A-Z])", raw_period)
+            if currency and not (currency_in_overview and ("展示 CNY" in raw_period or currency[1] == "CNY")):
+                period += f"；金额币种 {currency[1]}"
+            if "汇率未核实" in raw_period:
+                period += "；汇率未核实"
+            notes.append(f"年度现金流期间：{period}。")
         if metrics.get("yoy_basis") and not currency_in_overview:
             text = str(metrics["yoy_basis"])
             methods = [method for method in ("源披露", "精确金额复算") if method in text]
@@ -331,6 +341,7 @@ def _note_fields(text: str, dimension: str) -> list[str]:
             return ["market_cap"]
         return ["pe_ttm", "pb", "ps_ttm"]
     groups = [
+        (("年度现金流期间",), ["capital_expenditure_latest", "free_cash_flow_latest"]),
         (("普通权益",), ["common_equity"]),
         (("ROE",), ["roe"]),
         (("毛利率",), ["gross_margin"]),

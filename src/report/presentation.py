@@ -116,8 +116,11 @@ def compact_quality(quality: dict[str, Any], *, stock: bool = False) -> dict[str
     """汇总每维元数据，异常、降级和历史参考仍逐项直出。"""
     dimensions = [item for item in (quality.get("dimensions") or []) if isinstance(item, dict)]
     if not dimensions:
-        # 已压缩副本再次传入时保持原值，避免覆盖上游结果。
-        return {"summary_rows": quality.get("summary_rows") or [],
+        rows = quality.get("summary_rows") or []
+        if stock:
+            rows = [{**row, "sample": "；".join(part for part in str(row.get("sample") or "未记录").split("；")
+                                             if not part.strip().startswith(("评估窗口", "有效评估")))} for row in rows]
+        return {"summary_rows": rows,
                 "limitations": quality.get("limitations") or []}
     rows: list[dict[str, Any]] = []
     limitations: list[dict[str, str]] = []
@@ -131,9 +134,9 @@ def compact_quality(quality: dict[str, Any], *, stock: bool = False) -> dict[str
         fields = [item for item in (dimension.get("fields") or []) if isinstance(item, dict)]
         values = {item.get("label"): item.get("value") for item in fields}
         sample = str(values.get("样本范围") or "未记录")
-        if values.get("评估窗口"):
+        if not stock and values.get("评估窗口"):
             sample += f"；评估窗口 {values['评估窗口']}"
-        if values.get("有效评估"):
+        if not stock and values.get("有效评估"):
             sample += f"；有效评估 {values['有效评估']}"
         status = str(dimension.get("status") or "unavailable")
         rows.append({"key": dimension.get("key", ""), "title": title, "status": status,

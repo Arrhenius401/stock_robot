@@ -232,13 +232,7 @@ class ReportBuilder:
               profile: MarketProfile | None = None, currency_conversion: dict | None = None) -> str:
         profile = profile or profile_for_label(market)
         results_map = {r.dimension: r for r in results}
-        if profile.period_basis == "report_period" and "financial" in results_map:
-            financial = results_map["financial"]
-            metrics = dict(financial.metrics)
-            if "latest_quarter" in metrics:
-                metrics["report_period"] = metrics.pop("latest_quarter")
-            results_map["financial"] = financial.model_copy(update={"metrics": metrics})
-        if data_quality and "summary_rows" not in data_quality:
+        if data_quality:
             data_quality = {**data_quality, **compact_quality(data_quality, stock=True)}
         from report.table_notes import stock_table_view
 
