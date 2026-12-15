@@ -54,13 +54,20 @@ def store_year(
             conn.execute("INSERT INTO versions VALUES(?,?,?,?,?) ON CONFLICT(year,digest) DO UPDATE SET fetched=max(fetched,excluded.fetched)",
                          (year, receipt.sha256, fetched, url, json.dumps(values, sort_keys=True)))
             if receipt.owned_path is not None:
-                conn.execute("CREATE TABLE IF NOT EXISTS cleanup(path TEXT, digest TEXT, size INTEGER, year INTEGER, PRIMARY KEY(path,digest))")
-                conn.execute("INSERT OR IGNORE INTO cleanup VALUES(?,?,?,?)",
-                             (str(receipt.owned_path), receipt.sha256, receipt.size, year))
+                conn.execute("CREATE TABLE IF NOT EXISTS cleanup(path TEXT, digest TEXT, size INTEGER, year INTEGER, "
+                             "identity TEXT, PRIMARY KEY(path,digest))")
+                if not _has_identity(conn):
+                    conn.execute("ALTER TABLE cleanup ADD COLUMN identity TEXT")
+                conn.execute("INSERT OR IGNORE INTO cleanup(path,digest,size,year,identity) VALUES(?,?,?,?,?)",
+                             (str(receipt.owned_path), receipt.sha256, receipt.size, year, json.dumps(receipt.identity)))
         return receipt
 
     return ingest_source_file(content, parse=lambda raw, _: _parse_year(raw, year),
                               publish=publish, owned_path=legacy_path)
+
+
+def _has_identity(conn: sqlite3.Connection) -> bool:
+    return any(row[1] == "identity" for row in conn.execute("PRAGMA table_info(cleanup)"))
 
 
 def _committed_original(db: Path, path: Path, digest: str, year: int) -> SourceFileReceipt | None:
@@ -69,11 +76,15 @@ def _committed_original(db: Path, path: Path, digest: str, year: int) -> SourceF
     with closing(sqlite3.connect(db)) as conn:
         if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cleanup'").fetchone():
             return None
+        identity = "c.identity" if _has_identity(conn) else "NULL"
         row = conn.execute(
-            "SELECT c.size FROM cleanup c JOIN versions v ON v.year=c.year AND v.digest=c.digest "
+            f"SELECT c.size, {identity} FROM cleanup c JOIN versions v ON v.year=c.year AND v.digest=c.digest "
             "WHERE c.path=? AND c.digest=? AND c.year=?", (str(path), digest, year)
         ).fetchone()
-    return SourceFileReceipt(digest, row[0], path) if row is not None else None
+    if row is None:
+        return None
+    # 历史凭据缺少身份时保留原件，也不重复提交已入库的观测。
+    return SourceFileReceipt(digest, row[0], path, tuple(json.loads(row[1])) if row[1] else None)
 
 
 def migrate_legacy_year(folder: Path, year: int, url: str) -> None:

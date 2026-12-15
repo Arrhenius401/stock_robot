@@ -27,6 +27,7 @@ from data.collection_runtime import (
     source_request,
 )
 from data.collection_state import make_record
+from data.source_files import stream_source
 from radar.stocks.atomic import replace_with_retry
 
 logger = logging.getLogger(__name__)
@@ -236,23 +237,13 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
                             raise ValueError(f'HTTP {status}')
                         descriptor, name = tempfile.mkstemp(prefix='.download-', dir=root)
                         try:
-                            digest = hashlib.sha256()
-                            size = 0
-                            head = b''
-                            with os.fdopen(descriptor, 'wb') as handle:
-                                for chunk in response.iter_content(chunk_size=65536):
+                            def chunks(reply=response):
+                                for chunk in reply.iter_content(chunk_size=65536):
                                     check_deadline()
-                                    if not chunk:
-                                        continue
-                                    head = (head + chunk)[:5]
-                                    handle.write(chunk)
-                                    digest.update(chunk)
-                                    size += len(chunk)
-                                handle.flush()
-                                os.fsync(handle.fileno())
-                            if head != b'%PDF-':
-                                raise ValueError('响应不是 PDF，禁止绕过 HTML 验证页面')
-                            sha = digest.hexdigest()
+                                    yield chunk
+                            with os.fdopen(descriptor, 'wb') as handle:
+                                receipt = stream_source(chunks(), handle, magic=b'%PDF-')
+                            sha, size = receipt.sha256, receipt.size
                             path = root / f'{sha}.pdf'
                             if path.is_symlink():
                                 raise ValueError('目标文件不能是符号链接')
