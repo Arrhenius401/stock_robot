@@ -1,5 +1,5 @@
 """美股取数：行情、财务、估值、新闻与 TTM 的离线单元测试。"""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -366,7 +366,14 @@ def test_us_valuation_marks_single_metric_failure(mocker):
     assert "pe_history" in item.failed_components
 
 
-def test_us_news_filters_relevance_and_deduplicates(mocker):
+@pytest.fixture
+def news_observation_day(mocker):
+    """让固定样本始终位于检索窗口内。"""
+    clock = mocker.patch("data.us_stock.datetime", wraps=datetime)
+    clock.now.side_effect = lambda tz: datetime(2026, 11, 14, tzinfo=tz)
+
+
+def test_us_news_filters_relevance_and_deduplicates(mocker, news_observation_day):
     rows = [
         {"date": "2026-11-13 10:00:00", "title": "微软发布新服务", "content": "微软表示服务恢复",
          "mediaName": "财联社", "url": "https://example.com/1"},
@@ -383,7 +390,7 @@ def test_us_news_filters_relevance_and_deduplicates(mocker):
     assert result._raw_sentiment.items[0].media == "财联社"
 
 
-def test_us_news_drops_ambiguous_agriculture_and_futures_titles(mocker):
+def test_us_news_drops_ambiguous_agriculture_and_futures_titles(mocker, news_observation_day):
     rows = [
         {"date": "2026-11-13 10:00:00", "title": "苹果股价升至360美元/股", "content": "续刷纪录新高",
          "mediaName": "第一财经", "url": "https://example.com/1"},
