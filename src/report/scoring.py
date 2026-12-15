@@ -207,7 +207,7 @@ def build_report(symbol: str, name: str, results: list[AnalysisResult],
     profile = profile_for(ctx.market)
     summary, quality, signal = assess_report_signal(ctx, results, signal_cfg)
     facts_only = quality.get("report_scope") == "facts_only"
-    if facts_only:
+    if facts_only and ctx.extra_analysis_enabled:
         if any(result.dimension == "technical" for result in results):
             commentary = {}
         results = [result for result in results if result.dimension != "technical"]

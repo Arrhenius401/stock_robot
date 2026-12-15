@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
@@ -43,12 +43,12 @@ def lookup_stock_id(code: str) -> int:
     return stock_id
 
 
-def parse_announcements(payload: dict[str, Any]) -> list[dict[str, Any]]:
+def parse_announcements(payload: dict[str, Any], *, limit: int = 20) -> list[dict[str, Any]]:
     rows = json.loads(payload["result"])
     if not isinstance(rows, list):
         raise TypeError("HKEXnews 公告列表格式异常")
     items = []
-    for row in rows[:20]:
+    for row in rows[:limit]:
         try:
             url = urljoin(BASE, row["FILE_LINK"])
             if urlsplit(url).hostname != "www1.hkexnews.hk" or urlsplit(url).scheme != "https":
@@ -75,20 +75,25 @@ def fetch_announcement_text(url: str, *, published_on: str | None = None) -> str
         return ""
 
 
-def fetch_announcements(code: str, days: int = 45) -> list[dict[str, Any]]:
+def search_announcements(code: str, start: date, end: date, *, language: str = "ZH",
+                         limit: int = 20) -> list[dict[str, Any]]:
     stock_id = lookup_stock_id(code)
-    now = datetime.now(HK_TZ)
-    start = now - timedelta(days=days)
     response = collection_get(BASE + "/search/titleSearchServlet.do", params={
         "sortDir": "0", "sortByOptions": "DateTime", "category": "0", "market": "SEHK",
-        "stockId": str(stock_id), "r": "1", "lang": "ZH", "rowRange": "20",
-        "fromDate": start.strftime("%Y%m%d"), "toDate": now.strftime("%Y%m%d"),
+        "stockId": str(stock_id), "r": "1", "lang": language, "rowRange": str(limit),
+        "fromDate": start.strftime("%Y%m%d"), "toDate": end.strftime("%Y%m%d"),
         "searchType": "0", "documentType": "-1", "t1code": "-2", "t2Gcode": "-2",
         "t2code": "-2", "title": ""}, timeout=12)
     response.raise_for_status()
-    items = [item for item in parse_announcements(response.json())
-             if start.date() <= item["published_at"].date() <= now.date() and item["published_at"] <= now]
-    items.sort(key=lambda item: item["published_at"], reverse=True)
+    items = [item for item in parse_announcements(response.json(), limit=limit)
+             if start <= item["published_at"].date() <= end]
+    return sorted(items, key=lambda item: item["published_at"], reverse=True)
+
+
+def fetch_announcements(code: str, days: int = 45) -> list[dict[str, Any]]:
+    now = datetime.now(HK_TZ)
+    items = [item for item in search_announcements(code, (now - timedelta(days=days)).date(), now.date())
+             if item["published_at"] <= now]
     for item in items[:5]:
         item["content"] = fetch_announcement_text(item["url"], published_on=item["published_at"].date().isoformat())
     return items

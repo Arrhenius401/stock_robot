@@ -58,7 +58,7 @@ def build_stock_payload(
     method = A_SHARE_SCORING_METHOD if ctx.market == "a-shares" else SCORING_METHOD
     summary, quality, signal = assess_report_signal(ctx, results, signal_cfg)
     facts_only = quality.get("report_scope") == "facts_only"
-    if facts_only:
+    if facts_only and ctx.extra_analysis_enabled:
         if any(result.dimension == "technical" for result in results):
             commentary = {}
         results = [result for result in results if result.dimension != "technical"]
@@ -112,8 +112,6 @@ def build_stock_payload(
     peer_display = {"symbol": symbol, "name": name, "current_price": price["current_price"],
                     "stock_pb": valuation.metrics.get("pb") if valuation else None}
     for result in results:
-        if facts_only and result.dimension == "technical":
-            continue
         if method == A_SHARE_SCORING_METHOD and result.dimension in {"industry", "sentiment"}:
             result = result.model_copy(update={"score": None, "score_detail": "仅展示，不计分"})
         display = stock_date_presentation(ctx, result.metrics, result.summary) if result.dimension == "valuation" else None

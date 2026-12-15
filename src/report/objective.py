@@ -20,12 +20,9 @@ def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportC
     content.text(overview["note"])
     quality = data["data_quality"]
     content.section("五维度数据")
-    number = 0
-    for key, label in (("financial", "财务数据"), ("technical", "技术面数据"),
-                       ("valuation", "估值数据"), ("industry", "行业对比数据"), ("sentiment", "相关新闻")):
-        if key == "technical" and quality.get("report_scope") == "facts_only":
-            continue
-        number += 1
+    dimensions = (("financial", "财务数据"), ("technical", "技术面数据"),
+                  ("valuation", "估值数据"), ("industry", "行业对比数据"), ("sentiment", "舆情数据"))
+    for number, (key, label) in enumerate(dimensions, start=1):
         content.section(f"{number}. {label}", level=3)
         result = results.get(key)
         if key == "sentiment":

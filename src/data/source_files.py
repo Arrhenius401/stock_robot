@@ -6,10 +6,10 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import BinaryIO, Protocol, TypeVar
 
 from filelock import FileLock, Timeout
 
@@ -25,10 +25,54 @@ class SourceFileReceipt:
     sha256: str
     size: int
     owned_path: Path | None = None
+    identity: tuple[int, int, int] | None = None
 
     @classmethod
     def from_content(cls, content: bytes, owned_path: Path | None = None) -> "SourceFileReceipt":
-        return cls(hashlib.sha256(content).hexdigest(), len(content), owned_path)
+        identity = file_identity(owned_path.stat()) if owned_path is not None else None
+        return cls(hashlib.sha256(content).hexdigest(), len(content), owned_path, identity)
+
+    @classmethod
+    def inspect(cls, path: Path, *, owned: bool = False) -> "SourceFileReceipt":
+        """只读核验共享原件，独占文件另外记录设备、文件编号与修改时间。"""
+        with path.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            digest = hashlib.file_digest(stream, "sha256")
+            after = os.fstat(stream.fileno())
+        if file_identity(before) != file_identity(after) or before.st_size != after.st_size:
+            raise ValueError("核验时文件发生变化")
+        return cls(digest.hexdigest(), after.st_size, path if owned else None,
+                   file_identity(after) if owned else None)
+
+
+def file_identity(info: os.stat_result) -> tuple[int, int, int]:
+    return info.st_dev, info.st_ino, info.st_mtime_ns
+
+
+def stream_source(chunks: Iterable[bytes], target: BinaryIO, *, magic: bytes = b"",
+                  limit: int | None = None, expected_size: int | None = None) -> SourceFileReceipt:
+    """向调用方独占的文件分块写入。按实际长度限流，不依赖响应头。"""
+    digest = hashlib.sha256()
+    size = 0
+    head = b""
+    for chunk in chunks:
+        if not chunk:
+            continue
+        size += len(chunk)
+        if limit is not None and size > limit:
+            raise ValueError("来源文件超过大小预算")
+        if len(head) < len(magic):
+            head += chunk[:len(magic) - len(head)]
+            if not magic.startswith(head):
+                raise ValueError("响应不是 PDF，禁止绕过 HTML 验证页面" if magic == b"%PDF-" else "文件头错误")
+        if target.write(chunk) != len(chunk):
+            raise OSError("文件未写完")
+        digest.update(chunk)
+    if not size or head != magic or (expected_size is not None and expected_size != size):
+        raise ValueError("来源文件不完整")
+    target.flush()
+    os.fsync(target.fileno())
+    return SourceFileReceipt(digest.hexdigest(), size)
 
 
 def json_digest(payload: object) -> str:
@@ -77,17 +121,23 @@ def ingest_source_file(
 def cleanup_source_file(receipt: SourceFileReceipt) -> None:
     """凭已提交的记录清理原件。删除失败留待下次采集重试。"""
     path = receipt.owned_path
-    if path is None:
+    if path is None or receipt.identity is None:
         return
     try:
         if path.is_symlink() or path.resolve() != path:
             return
-        content = path.read_bytes()
-        if len(content) == receipt.size and hashlib.sha256(content).hexdigest() == receipt.sha256:
+        before = path.stat()
+        if before.st_nlink != 1 or before.st_size != receipt.size:
+            return
+        actual = SourceFileReceipt.inspect(path, owned=True)
+        if (actual.sha256 == receipt.sha256 and actual.size == receipt.size
+                and actual.identity == receipt.identity
+                and actual.identity == file_identity(before) == file_identity(path.stat())
+                and path.resolve() == path and not path.is_symlink()):
             path.unlink(missing_ok=True)
     except FileNotFoundError:
         return
-    except OSError as error:
+    except (OSError, ValueError) as error:
         logger.warning("采集原件清理稍后重试 %s：%s", path, error)
 
 
@@ -117,7 +167,7 @@ def _prune(folder: Path, reserve: int, exclude: Path | None = None) -> None:
         total -= size
 
 
-def keep_failure(folder: Path, source: str, error_kind: str, content: bytes) -> Path | None:
+def keep_failure(folder: Path, source: str, error_kind: str, content: bytes | Path) -> Path | None:
     """原子发布诊断副本，诊断写入失败不覆盖原采集错误。"""
     root = folder / "source-diagnostics"
     try:
@@ -127,14 +177,20 @@ def keep_failure(folder: Path, source: str, error_kind: str, content: bytes) -> 
         key = hashlib.sha256(json.dumps([source, error_kind]).encode()).hexdigest()
         target = root / (key + ".sample")
         with FileLock(str(root / "write.lock"), timeout=5):
-            if len(content) > MAX_SAMPLE_BYTES:
+            size = content.stat().st_size if isinstance(content, Path) else len(content)
+            if size > MAX_SAMPLE_BYTES:
                 _prune(root, 0)
                 return None
-            _prune(root, len(content), target)
+            _prune(root, size, target)
             with tempfile.NamedTemporaryFile(dir=root, prefix="ingest-", suffix=".part", delete=False) as handle:
                 temp = Path(handle.name)
             try:
-                temp.write_bytes(content)
+                if isinstance(content, Path):
+                    with content.open("rb") as stream, temp.open("wb") as output:
+                        stream_source(iter(lambda: stream.read(65536), b""), output,
+                                      limit=MAX_SAMPLE_BYTES, expected_size=size)
+                else:
+                    temp.write_bytes(content)
                 os.replace(temp, target)
             finally:
                 temp.unlink(missing_ok=True)

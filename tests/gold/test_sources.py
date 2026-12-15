@@ -116,7 +116,8 @@ def test_treasury_receipt_failure_rolls_back_and_preserves_original(tmp_path):
     assert read_year(tmp_path, 2025) is not None
 
 
-def test_treasury_retries_only_cleanup_after_commit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("scenario", ["original", "replacement", "legacy"])
+def test_treasury_retries_only_cleanup_after_commit(tmp_path, monkeypatch, scenario):
     from gold import treasury_store
 
     original = tmp_path / 'treasury-real-2026.xml'
@@ -137,8 +138,15 @@ def test_treasury_retries_only_cleanup_after_commit(tmp_path, monkeypatch):
         pytest.fail('提交成功后应只重试清理')
 
     monkeypatch.setattr(treasury_store, 'store_year', unexpected_publish)
+    if scenario == "replacement":
+        replacement = tmp_path / "replacement.xml"
+        replacement.write_bytes(original.read_bytes())
+        replacement.replace(original)
+    elif scenario == "legacy":
+        with closing(sqlite3.connect(tmp_path / "treasury.sqlite")) as conn, conn:
+            conn.execute("ALTER TABLE cleanup DROP COLUMN identity")
     treasury_store.migrate_legacy_year(tmp_path, 2026, url)
-    assert not original.exists()
+    assert original.exists() == (scenario != "original")
     assert treasury_store.read_year(tmp_path, 2026) == saved
 
 

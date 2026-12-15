@@ -98,6 +98,8 @@ def stock_news_rows(metrics: dict[str, Any], *, limit: int = STOCK_NEWS_DISPLAY_
         for entry in sources:
             if entry["label"] in {"未记录", "来源未标注"} and source:
                 entry["label"] = source
+            if entry["label"] == "announcement":
+                entry["label"] = "公司公告"
         rows.append({"date": str(stamp)[:10] if stamp else "日期未记录", "title": item["title"],
                      "sources": sources or [{"label": "来源未标注", "url": None}]})
     return rows[:limit]

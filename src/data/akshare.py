@@ -1234,6 +1234,7 @@ class AkShareAdapter(DataSource):
             if minimum_end is not None else None)
 
     def _fetch_hk_financial(self, symbol: str) -> list[FinancialData]:
+        from data.collection_runtime import current_cache
         from data.financial_selection import FinancialPackage, select_financial
         from data.hk_financial_policy import (
             HK_DEPENDENCIES,
@@ -1252,7 +1253,21 @@ class AkShareAdapter(DataSource):
             dependencies=HK_DEPENDENCIES,
             on_error=self._append_collection_error,
         )
-        return annotate_selection(selection)
+        rows = annotate_selection(selection)
+        cache = current_cache()
+        if cache is not None and rows:
+            from data.hk_cashflow_filings import supplement_cash_flows
+
+            backup = supplement_cash_flows(cache, symbol, rows)
+            if backup is not None:
+                previous = self.get_collection_error()
+                messages = [previous.error_message] if previous and previous.error_message else []
+                messages.extend(backup.errors)
+                self._collection_diagnostics.record = backup.record.model_copy(update={
+                    "error_kind": previous.error_kind if previous and previous.error_kind else backup.record.error_kind,
+                    "error_message": "；".join(messages),
+                })
+        return rows
 
     def _fetch_hk_eastmoney_financial(self, symbol: str) -> list[FinancialData]:
         code = symbol.removesuffix(".HK")
@@ -1656,6 +1671,7 @@ class AkShareAdapter(DataSource):
         item.dividend_yield_source = dividend.source
         item.dividend_yield_basis = dividend.basis
         if dividend.value is None:
+            item.dividend_yield_missing_reason = dividend.reason
             notes.append(f"股息率：{dividend.reason}")
         item.pe_history, item.pb_history = pe_curve, pb_curve
         item.history_source = "百度港股估值（近一年）" if curves else ""
