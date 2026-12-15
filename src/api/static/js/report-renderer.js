@@ -926,7 +926,9 @@ function newsFactsTable(rows, marked = false) {
   const columns = [...(dated ? ["发布日期"] : []), "标题", marked ? "来源¹" : "来源"];
   return comparisonTable(columns, rows.map(row => [
     ...(dated ? [/^\d{4}-\d{2}-\d{2}/.test(String(row.date || "")) ? String(row.date).slice(0, 10) : "—"] : []),
-    readable(row.title), [...new Set((row.sources || []).map(link => link.label || "来源未标注"))].join("、") || "来源未标注",
+    readable(row.title), [...new Set((row.sources || []).map(({ label }) =>
+      label === "announcement" ? "公司公告" : label || "来源未标注"
+    ))].join("、") || "来源未标注",
   ]), "report-metrics", "相关新闻");
 }
 
@@ -1389,10 +1391,10 @@ export function renderStockReport(report, options = {}) {
   const applicability = Array.isArray(data.data_quality?.dimensions) ? data.data_quality.dimensions : [];
   let dimensionNumber = 0;
   for (const [name] of DIMENSIONS) {
-    if (data.report_scope === "facts_only" && name === "technical") continue;
+    if (!objective && data.report_scope === "facts_only" && name === "technical") continue;
     dimensionNumber += 1;
     if (name === "sentiment") {
-      const title = objective ? "相关新闻" : legacyHk(data) ? "相关新闻检索" : "舆情数据";
+      const title = !objective && legacyHk(data) ? "相关新闻检索" : "舆情数据";
       const card = newsFactsSection(dimensions[name], `${dimensionNumber}. ${title}`, sectionIdPrefix);
       card.classList.add("report-data-dimension");
       article.appendChild(card);

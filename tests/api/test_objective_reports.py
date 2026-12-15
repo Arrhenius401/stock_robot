@@ -1,9 +1,10 @@
 """客观工具响应须绑定本次归档，单次模式不得修改共享管道。"""
-from datetime import date
+from datetime import date, timedelta
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from analysis.technical import TechnicalAnalyzer
 from api.app import create_app
 from data.schemas import (
     AnalysisContext,
@@ -22,8 +23,13 @@ class StockPipeline:
     def run(self, symbol, name, market="a-shares", **kwargs):
         assert self._extra_analysis_enabled is False and self._llm_enabled is False
         ctx = AnalysisContext(symbol=symbol, name=name, market=market, extra_analysis_enabled=False)
-        ctx.price_data = [PriceData(symbol=symbol, trade_date=date(2026, 12, 4), open=10, high=12, low=9, close=11, volume=100)]
-        return [AnalysisResult(dimension="financial", status="partial", summary="财报期间缺失", metrics={"revenue": 0})], {}, ctx
+        ctx.price_data = [
+            PriceData(symbol=symbol, trade_date=date(2026, 11, 30) + timedelta(days=offset),
+                      open=10, high=16, low=9, close=11 + offset, volume=100)
+            for offset in range(5)
+        ]
+        financial = AnalysisResult(dimension="financial", status="partial", summary="财报期间缺失", metrics={"revenue": 0})
+        return [financial, TechnicalAnalyzer().analyze(ctx)], {}, ctx
 
 
 class IndexPipeline:
@@ -52,6 +58,17 @@ def test_exact_objective_archive_and_tampered_snapshot(tmp_path, monkeypatch):
         assert result["report_id"] != other["report_id"]
         detail = client.get(f"/api/v1/reports/{result['report_id']}").json()
         assert detail[field]["objective_report"]["sections"] == result["sections"]
+        if kind == "stock":
+            # 五条行情足以计算五日均线，客观报告应保留该事实。
+            stock_payload = detail[field]
+            technical = stock_payload["dimensions"]["technical"]
+            assert technical["metrics"]["ma_5"] == 13
+            assert technical["metrics"]["ma_20"] is None
+            assert technical["score"] is None
+            assert stock_payload["score"]["final"] is None and stock_payload["signal"] is None
+            assert ["5 日均线", "13.00"] in [
+                row for section in result["sections"] for block in section["blocks"] for row in block.get("rows", [])
+            ]
         assert client.get(f"/api/v1/reports/{result['report_id']}/objective").json()["sections"] == result["sections"]
         # 合法 JSON 中的内容结构损坏同样明确失效。
         import json
