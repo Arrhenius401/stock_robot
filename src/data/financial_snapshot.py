@@ -90,10 +90,31 @@ def get_financials(
     """按交易日查询，最新一期排首位。差分和比较所需原始累计数可在 inputs 中追溯。"""
     if not 1 <= periods <= 400:
         raise ValueError("期数应在 1 到 400 之间")
-    visible = {
-        r.period: r for r in history.reports(symbol, market=market) if r.notice < as_of
-    }
-    dataset = history.batch["dataset_id"]
+    return snapshot_from_reports(
+        history.reports(symbol, market=market),
+        symbol,
+        as_of,
+        dataset=history.batch["dataset_id"],
+        periods=periods,
+        market=market,
+    )
+
+
+def snapshot_from_reports(
+    reports: tuple[Report, ...],
+    symbol: str,
+    as_of: date,
+    *,
+    dataset: str,
+    periods: int,
+    market: str = "CN",
+) -> Snapshot:
+    """季度库和发布批次内单股读取共用公告日、口径与差分规则。"""
+    if not 1 <= periods <= 400 or any(
+        r.symbol != symbol or r.market != market for r in reports
+    ):
+        raise ValueError("财报期数或证券身份不符")
+    visible = {r.period: r for r in reports if r.notice < as_of}
     if not visible:
         return Snapshot(market, symbol, as_of, dataset, (), (), ("无已公告财报",), None)
     latest = visible[max(visible)]

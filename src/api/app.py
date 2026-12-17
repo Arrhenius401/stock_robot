@@ -3,6 +3,8 @@ import ast
 import asyncio
 import json
 import logging
+import re
+import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -779,6 +781,33 @@ def create_app(
         else:
             report_id = payload["report_id"]
         return tool_report(document, report_id=report_id, kind=kind, symbol=symbol)
+
+    # 仅校验本地批次。避免同时启动多个大文件摘要核验。
+    research_lock = asyncio.Lock()
+
+    @app.get("/api/v1/deep-research")
+    async def deep_research(symbol: str):
+        from data.deep_research import NotCovered, read_research
+        from report.deep_research import Report
+
+        match = re.fullmatch(r"(sh|sz)?([036][0-9]{5})", symbol.strip().lower())
+        if not match:
+            raise HTTPException(422, "深度研究请输入六位沪深 A 股代码。")
+        prefix, code = match.groups()
+        if prefix and prefix != ("sh" if code.startswith("6") else "sz"):
+            raise HTTPException(422, "证券代码与交易所前缀不符。")
+
+        def generate():
+            return Report(read_research(code)).build()
+
+        try:
+            async with research_lock:
+                return await asyncio.to_thread(generate)
+        except NotCovered as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, IndexError) as exc:
+            logger.exception("深度研究读取失败 %s", code)
+            raise HTTPException(503, "本地研究数据不可用，请核对发布批次及目录清单后重试。") from exc
 
     @app.post("/api/v1/analyze")
     async def analyze(request: Request):
