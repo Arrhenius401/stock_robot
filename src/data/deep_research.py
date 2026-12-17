@@ -41,6 +41,10 @@ class ResearchData:
     # 除权除息日对应每股现金和送转比例。None 表示资料缺失。
     actions: dict[str, tuple[float, float]] | None
     version: str
+    # 联网报告单独说明覆盖和失败原因。旧批次不填，保持历史输出。
+    coverage_notes: tuple[str, ...] = ()
+    issues: tuple[str, ...] = ()
+    provenance: tuple[str, ...] = ()
 
 
 def positive(x: object) -> float:

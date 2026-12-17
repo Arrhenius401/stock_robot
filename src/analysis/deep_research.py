@@ -473,6 +473,8 @@ def assess(data: ResearchData) -> Assessment:
     pending = [t.name for t in theses if t.status == "条件未齐"]
     if not f.ordinary:
         decision, reason = theses[0].buy, theses[0].reason
+    elif data.issues:
+        decision, reason = "暂不能判断", "资料未取全，见下方数据说明。可独立核实的条件见第八章。"
     elif warning:
         decision, reason = (
             "暂不支持买入",

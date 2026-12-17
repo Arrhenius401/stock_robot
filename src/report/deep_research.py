@@ -812,7 +812,8 @@ class Report:
         data = self.data
         snap = data.stock.snapshot
         current = snap.quarters[0].report if snap.quarters else None
-        meta = f"历史观察日 {snap.as_of}　｜　{clean(data.industry)}　｜　{'当日在池' if data.member else '历史成分，观察日已不在池'}"
+        label = "收盘日" if data.provenance else "历史观察日"
+        meta = f"{label} {snap.as_of}　｜　{clean(data.industry)}　｜　{'当日在池' if data.member else '历史成分，观察日已不在池'}"
         if current:
             meta += f"　｜　报告期 {current.period}　｜　公告日 {current.notice}"
         basis = f"按观察日收盘价 {show(data.stock.close)} 元及此前公告测算，不代表实时行情。扣非利润指扣除非经常性损益后的归母净利润。"
@@ -832,6 +833,11 @@ class Report:
             f"**持有风险　{risk.result}。** {risk.evidence}",
             basis,
         ]
+        if data.provenance:
+            parts.append(
+                "**数据说明**　"
+                + "".join(clean(v) for v in (*data.issues, *data.coverage_notes))
+            )
         for i, label in enumerate(LABELS, 1):
             chapter = self.chapters[next(j for j, end in enumerate(ENDS) if i <= end)]
             unavailable = (
@@ -849,10 +855,35 @@ class Report:
                 }
             )
         parts.extend(c.markdown() for c in self.chapters)
+        source = (
+            f"行情、指数和成分股对齐至 {snap.as_of}。财报按公告日严格早于收盘日筛选，分红送转按实际除权除息日计入。下列采集时间均为北京时间，复用资料保留原采集时间。"
+            if data.provenance
+            else f"行情、财报及除息记录来自本地沪深 300 发布批次 {clean(data.version)}，"
+        )
         notes = [
-            f"行情、财报及除息记录来自本地沪深 300 发布批次 {clean(data.version)}，摘要 {snap.dataset_id[:12]}。{snap.limitation}",
+            f"{source}摘要 {snap.dataset_id[:12]}。{snap.limitation}",
+            *(["\n".join(data.provenance)] if data.provenance else []),
             *snap.warnings,
         ]
+        if data.provenance and current:
+            fields = {
+                "revenue": "营业收入",
+                "total_revenue": "营业总收入",
+                "profit": "归母利润",
+                "adjusted": "扣非利润",
+                "cashflow": "经营现金流",
+                "assets": "总资产",
+                "equity": "权益合计",
+                "parent_equity": "归母权益",
+                "shares": "总股本",
+                "eps": "基本每股收益",
+            }
+            missing = [fields.get(k, k) for k, v in current.values.items() if v is None]
+            if missing:
+                notes = [v for v in notes if v != "最新报告有字段缺失"]
+                notes.append(
+                    "本期财报来源未提供" + "、".join(missing) + "，未用其他口径填补。"
+                )
         if snap.as_of >= CUTOFF and self.f.ordinary:
             notes.append(
                 f"历史汇总 {VERSION}，截至 {CUTOFF}。第 10、24、40、46 项来自 2014—2023 年 5、9、11 月末非金融历史成分，四年窗口截至 2021 年起算。第 17 项按 2013—2025 年新公告统计，第 47 项为另一组两年等待实验。"
