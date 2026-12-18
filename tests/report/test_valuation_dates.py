@@ -3,8 +3,11 @@ from datetime import date
 
 import pytest
 
-from data.schemas import AnalysisContext, ValuationData
-from report.valuation_dates import date_presentation, stock_date_presentation
+from stock_robot.data.schemas import AnalysisContext, ValuationData
+from stock_robot.report.valuation_dates import (
+    date_presentation,
+    stock_date_presentation,
+)
 
 
 def test_unknown_dates_are_not_assumed_and_missing_values_not_dated():
@@ -34,7 +37,7 @@ def test_a_history_summary_date_can_differ_from_current_snapshot():
 
 
 def test_quality_footer_does_not_promote_a_collection_date():
-    from report.quality import _sample_dates
+    from stock_robot.report.quality import _sample_dates
 
     ctx = AnalysisContext(symbol="600519", name="测试", valuation_data=ValuationData(
         symbol="600519", date=date(2026, 10, 23), pe_ttm=20))
@@ -53,7 +56,7 @@ def test_legacy_cache_does_not_promote_a_share_collection_day(symbol, market, kn
 
 
 def test_real_a_snapshot_date_is_not_collection_date(mocker):
-    from data.akshare import AkShareAdapter
+    from stock_robot.data.providers.akshare import AkShareAdapter
 
     fields = [""] * 50
     fields[30], fields[39], fields[46] = "20261021150000", "20", "2"
@@ -64,7 +67,7 @@ def test_real_a_snapshot_date_is_not_collection_date(mocker):
 
 
 def test_bad_a_snapshot_timestamp_does_not_discard_values(mocker):
-    from data.akshare import AkShareAdapter
+    from stock_robot.data.providers.akshare import AkShareAdapter
 
     fields = [""] * 50
     fields[30], fields[39], fields[46] = "not-a-date", "20", "2"
@@ -81,11 +84,13 @@ def test_bad_a_snapshot_timestamp_does_not_discard_values(mocker):
     (None, None),
 ])
 def test_hk_independent_snapshot_dates_reach_analysis_markdown_payload_and_quality(pe_date, pb_date):
-    from analysis.valuation import ValuationAnalyzer
-    from data.enrichers.valuation_enricher import ValuationEnricher
-    from data.schemas import DataCollectionRecord
-    from report.payload import build_stock_payload
-    from report.scoring import build_report
+    from stock_robot.analysis.valuation import ValuationAnalyzer
+    from stock_robot.data.processing.enrichers.valuation_enricher import (
+        ValuationEnricher,
+    )
+    from stock_robot.data.schemas import DataCollectionRecord
+    from stock_robot.report.payload import build_stock_payload
+    from stock_robot.report.scoring import build_report
 
     val = ValuationData(
         symbol="00700.HK", date=date(2026, 10, 23), pe_ttm=20, pb=2,
@@ -119,10 +124,14 @@ def test_hk_independent_snapshot_dates_reach_analysis_markdown_payload_and_quali
 
 
 def test_index_comparison_has_one_baseline_and_dates_on_exceptions():
-    from data.schemas import AnalysisTarget, IndexAnalysisContext, IndexValuationData
-    from index.analysis.valuation import IndexValuationAnalyzer
-    from index.build_compare import IndexCompareReportBuilder
-    from index.build_single import IndexReportBuilder
+    from stock_robot.data.schemas import (
+        AnalysisTarget,
+        IndexAnalysisContext,
+        IndexValuationData,
+    )
+    from stock_robot.domains.index.analysis.valuation import IndexValuationAnalyzer
+    from stock_robot.domains.index.build_compare import IndexCompareReportBuilder
+    from stock_robot.domains.index.build_single import IndexReportBuilder
 
     contexts, reports = [], []
     for index, end in enumerate((date(2026, 10, 22), date(2026, 10, 21), None)):

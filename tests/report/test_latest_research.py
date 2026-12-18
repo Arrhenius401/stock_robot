@@ -8,9 +8,9 @@ from time import monotonic
 
 import pytest
 
-from data import latest_research as latest
-from data.collection_runtime import CollectionRuntime
-from data.research_sources import (
+from stock_robot.data.collection_runtime import CollectionRuntime
+from stock_robot.data.providers import latest_research as latest
+from stock_robot.data.providers.research_sources import (
     CHINA,
     INDEX,
     Sources,
@@ -19,9 +19,9 @@ from data.research_sources import (
     reports,
     trade_day,
 )
-from data.research_store import Store
-from report.deep_research import Report
-from report.latest_research import generate
+from stock_robot.data.storage.research_store import Store
+from stock_robot.report.deep_research import Report
+from stock_robot.report.latest_research import generate
 
 DAY = "2026-12-17"
 CODE = "600519"
@@ -159,7 +159,7 @@ def test_previous_report_never_replaces_failed_refresh(sources, tmp_path, monkey
     class Clock:
         now = staticmethod(lambda tz: NOW)
 
-    monkeypatch.setattr("report.latest_research.datetime", Clock)
+    monkeypatch.setattr("stock_robot.report.latest_research.datetime", Clock)
     state = tmp_path / "state"
     path = generate(CODE, tmp_path, state)
     original = path.read_bytes()
@@ -183,7 +183,7 @@ def test_outdated_industry_and_partial_file(sources, tmp_path, monkeypatch):
     class Clock:
         now = staticmethod(lambda tz: NOW)
 
-    monkeypatch.setattr("report.latest_research.datetime", Clock)
+    monkeypatch.setattr("stock_robot.report.latest_research.datetime", Clock)
     state = tmp_path / "state"
     original = generate(CODE, tmp_path, state)
     with FileLock(state / "update.lock"), pytest.raises(ValueError, match="正在更新"):

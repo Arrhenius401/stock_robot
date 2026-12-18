@@ -5,13 +5,13 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from backtest.data import BacktestDataError, HistoricalPriceProvider
-from backtest.models import BacktestRequest
-from backtest.runner import BacktestRunner
-from backtest.strategy import StrategyConfigError, StrategyRepository
-from data.collection_state import ValueResult, make_record
-from data.schemas import PriceData
-from utils.config import Config
+from stock_robot.backtest.data import BacktestDataError, HistoricalPriceProvider
+from stock_robot.backtest.models import BacktestRequest
+from stock_robot.backtest.runner import BacktestRunner
+from stock_robot.backtest.strategy import StrategyConfigError, StrategyRepository
+from stock_robot.core.config import Config
+from stock_robot.data.collection_state import ValueResult, make_record
+from stock_robot.data.schemas import PriceData
 
 START = date(2024, 1, 2)
 END = date(2024, 6, 30)

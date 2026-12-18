@@ -3,10 +3,10 @@
 import pandas as pd
 import pytest
 
-from analysis.config_loader import ConfigLoader
-from backtest.models import BacktestStrategy
-from backtest.signal import build_target_weights
-from data.schemas import PriceData
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.backtest.models import BacktestStrategy
+from stock_robot.backtest.signal import build_target_weights
+from stock_robot.data.schemas import PriceData
 
 
 def _strategy() -> BacktestStrategy:

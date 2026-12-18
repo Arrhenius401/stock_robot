@@ -31,9 +31,9 @@ def test_wheel_and_sdist_contain_runtime_resources(tmp_path):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
         expected = {
-            "api/static/index.html", "api/static/css/app.css", "api/static/js/chat.js",
-            "report/templates/report_v2.jinja2", "llm/prompt_templates/summary_openai.jinja2",
-            "analysis/config/global_const.yaml", "stock_robot/metadata.py",
+            "stock_robot/interfaces/api/static/index.html", "stock_robot/interfaces/api/static/css/app.css", "stock_robot/interfaces/api/static/js/chat.js",
+            "stock_robot/report/templates/report_v2.jinja2", "stock_robot/ai/llm/prompt_templates/summary_openai.jinja2",
+            "stock_robot/analysis/config/global_const.yaml", "stock_robot/metadata.py",
             "stock_robot/resources/data/industry_mapping.csv", "stock_robot/resources/data/index_mapping.csv",
             "stock_robot/resources/config/radar_benchmarks.yaml",
             "stock_robot/resources/config/strategies/report_technical.yaml",
@@ -42,6 +42,7 @@ def test_wheel_and_sdist_contain_runtime_resources(tmp_path):
             "stock_robot/resources/models/nitori/twin-250/v1/model-250-q0.25.json",
             "stock_robot/resources/models/nitori/twin-250/v1/manifest.json",
         }
+        assert {name.split("/")[0] for name in names if ".dist-info/" not in name} == {"stock_robot"}
         assert expected <= names, expected - names
         assert not any(".stock_robot/" in name or "__pycache__" in name for name in names)
     with tarfile.open(next((source / "dist").glob("*.tar.gz"))) as archive:
@@ -80,22 +81,22 @@ import importlib.metadata
 from pathlib import Path
 import stock_robot.metadata
 from stock_robot.metadata import VERSION
-from utils.paths import resource_root, runtime_root
-from analysis.config_loader import ConfigLoader
-from data.index_mapping import IndexMapping, ETFIndexMapping
-from data.industry_classifier import IndustryClassifier
-from report.builder import ReportBuilder
-from radar.universe import UniverseRepository
-from api.app import create_app
+from stock_robot.core.paths import resource_root, runtime_root
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.data.storage.index_mapping import IndexMapping, ETFIndexMapping
+from stock_robot.data.processing.industry_classifier import IndustryClassifier
+from stock_robot.report.builder import ReportBuilder
+from stock_robot.domains.radar.universe import UniverseRepository
+from stock_robot.interfaces.api.app import create_app
 from fastapi.testclient import TestClient
-from radar.collector_startup import CollectorStartup
+from stock_robot.domains.radar.collector_startup import CollectorStartup
 from xml.etree import ElementTree as ET
 assert Path(stock_robot.metadata.__file__).is_relative_to(Path(sys.prefix))
 assert Path(importlib.metadata.distribution('stock-robot').locate_file('')).is_relative_to(Path(sys.prefix))
 assert importlib.metadata.version('stock-robot') == VERSION
 assert runtime_root() == Path.cwd()
 assert ConfigLoader().load('银行')
-from analysis.nitori import _models
+from stock_robot.analysis.nitori import _models
 assert len(_models()) == 2
 assert len(IndexMapping()) > 0
 assert ETFIndexMapping()

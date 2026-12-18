@@ -1,7 +1,7 @@
 from datetime import date
 
-from analysis.valuation import ValuationAnalyzer
-from data.schemas import (
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,

@@ -1,15 +1,18 @@
 """资金展示与分析判断隔离，防止报告修辞改变综合研判。"""
 from datetime import date
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisTarget,
     CapitalFlowData,
     IndexAnalysisContext,
 )
-from index.analysis.capital_flow import CapitalFlowAnalyzer
-from index.build_compare import IndexCompareReportBuilder
-from index.build_single import IndexReportBuilder, render_index_report_markdown
-from report.capital_display import capital_presentation
+from stock_robot.domains.index.analysis.capital_flow import CapitalFlowAnalyzer
+from stock_robot.domains.index.build_compare import IndexCompareReportBuilder
+from stock_robot.domains.index.build_single import (
+    IndexReportBuilder,
+    render_index_report_markdown,
+)
+from stock_robot.report.capital_display import capital_presentation
 
 
 def test_invalid_and_missing_flows_remain_distinguishable():

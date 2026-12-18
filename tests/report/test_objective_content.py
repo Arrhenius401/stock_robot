@@ -3,8 +3,13 @@ import json
 
 import pytest
 
-from gold.objective import gold_content
-from report.content import ReportContent, render_content, tool_report, validate_content
+from stock_robot.domains.gold.objective import gold_content
+from stock_robot.report.content import (
+    ReportContent,
+    render_content,
+    tool_report,
+    validate_content,
+)
 
 
 def test_content_edits_drive_both_outputs_without_an_export_field_list():

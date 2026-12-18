@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent / "src"))
 
-from core.circuit_breaker import CircuitBreaker
+from stock_robot.core.circuit_breaker import CircuitBreaker
 
 
 class TestCircuitBreaker:

@@ -5,15 +5,15 @@ from typing import Literal
 
 import pytest
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DimensionSufficiency,
     PriceData,
     SufficiencyLevel,
 )
-from report.payload import build_stock_payload
-from report.signal import SignalConfig
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.signal import SignalConfig
 
 
 def scored_context():
@@ -38,7 +38,7 @@ def test_payload_keeps_honest_quantitative_fallback(state):
 
 
 def test_compact_quality_preserves_failures_stale_and_reference_without_mutation():
-    from report.presentation import compact_quality
+    from stock_robot.report.presentation import compact_quality
     quality = {"dimensions": [{"key": "financial", "title": "财务", "status": "ok", "fields": [
         {"label": "样本范围", "value": "12期财报"}, {"label": "数据来源", "value": "备用源"},
         {"label": "数据截止", "value": "2026-06-30"},
@@ -61,7 +61,7 @@ def test_compact_quality_preserves_failures_stale_and_reference_without_mutation
 
 
 def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
-    from report.presentation import signal_presentation
+    from stock_robot.report.presentation import signal_presentation
     config = SignalConfig(thresholds={"attack": 7.0000001, "watch": 4.0000001})
     signal = signal_presentation(7.0, config)
     assert signal["label"] == "观望"
@@ -71,7 +71,7 @@ def test_signal_basis_retains_exact_threshold_at_rounding_boundary():
 
 
 def test_unavailable_quality_dependency_is_not_an_error_reason():
-    from report.presentation import compact_quality
+    from stock_robot.report.presentation import compact_quality
 
     result = compact_quality({"dimensions": [{"title": "估值", "status": "unavailable", "fields": [
         {"label": "依赖说明", "value": "由行情和财务派生"},

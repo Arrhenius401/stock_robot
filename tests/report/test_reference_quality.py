@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 
 from markdown_it import MarkdownIt
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DataCollectionRecord,
@@ -18,11 +18,11 @@ from data.schemas import (
     RawSentimentData,
     RawSentimentItem,
 )
-from report.payload import build_stock_payload
-from report.quality import build_data_quality
-from report.scoring import build_report
-from report.signal import SignalConfig
-from tests.api.test_static import _DOM_STUB, _module_url, _run_node
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.quality import build_data_quality
+from stock_robot.report.scoring import build_report
+from stock_robot.report.signal import SignalConfig
+from tests.interfaces.api.test_static import _DOM_STUB, _module_url, _run_node
 
 STAMP = datetime(2026, 10, 20, 12, tzinfo=UTC)
 
@@ -151,7 +151,7 @@ def test_web_existing_quality_fields_keep_reference_news_plain_text(tmp_path):
     ctx = news_context(title)
     payload = build_stock_payload(ctx.symbol, ctx.name, [], {}, ctx, no_llm=True)
     script = _DOM_STUB + "\nconst payload=" + json.dumps(payload, ensure_ascii=False) + ";\n"
-    script += "const {renderStockReport}=await import(" + json.dumps(_module_url("src/api/static/js/report-renderer.js")) + ");\n"
+    script += "const {renderStockReport}=await import(" + json.dumps(_module_url("src/stock_robot/interfaces/api/static/js/report-renderer.js")) + ");\n"
     script += r'''
 const report=renderStockReport(payload);
 const nodes=descendants(report);

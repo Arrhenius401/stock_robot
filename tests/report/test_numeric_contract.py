@@ -4,8 +4,12 @@ from copy import deepcopy
 
 import pytest
 
-from report.formatter import format_metric_value, format_metrics
-from utils.numbers import is_finite_number, is_positive_finite, is_valid_percentile
+from stock_robot.core.numbers import (
+    is_finite_number,
+    is_positive_finite,
+    is_valid_percentile,
+)
+from stock_robot.report.formatter import format_metric_value, format_metrics
 
 
 @pytest.mark.parametrize("value", [None, True, math.nan])

@@ -1,5 +1,5 @@
-from analysis.industry import IndustryAnalyzer
-from data.schemas import (
+from stock_robot.analysis.industry import IndustryAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,
@@ -23,7 +23,7 @@ def make_ctx(**kwargs) -> AnalysisContext:
 
 class TestIndustryAnalyzer:
     def test_hk_fallback_is_partial_without_score(self):
-        from data.hk_hsics_peers import fallback_industry
+        from stock_robot.data.providers.hk_hsics_peers import fallback_industry
 
         ctx = make_ctx(symbol="01234.HK", name="测试", market="hk",
                        industry_data=fallback_industry("01234.HK", {"f100": "软件服务"}))

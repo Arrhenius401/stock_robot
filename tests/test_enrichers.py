@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from data.enrichers.financial_enricher import FinancialEnricher
-from data.enrichers.price_enricher import PriceEnricher
-from data.enrichers.sentiment_enricher import SentimentEnricher
-from data.enrichers.valuation_enricher import ValuationEnricher
-from data.schemas import (
+from stock_robot.data.processing.enrichers.financial_enricher import FinancialEnricher
+from stock_robot.data.processing.enrichers.price_enricher import PriceEnricher
+from stock_robot.data.processing.enrichers.sentiment_enricher import SentimentEnricher
+from stock_robot.data.processing.enrichers.valuation_enricher import ValuationEnricher
+from stock_robot.data.schemas import (
     AnalysisContext,
     FinancialData,
     PriceData,
@@ -198,7 +198,7 @@ class TestValuationAnchoring:
             f.total_equity = 200e8
         # 锚定路径只做离线估算偏差告警，不应触发 get_total_shares 网络链
         get_total_shares = mocker.patch(
-            "data.enrichers.valuation_enricher.get_total_shares_result")
+            "stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result")
         ctx = AnalysisContext(symbol="000001", name="测试",
                               price_data=prices, financial_data=native_financials(financials))
         ctx.valuation_data = ValuationData(
@@ -227,7 +227,7 @@ class TestValuationAnchoring:
         ctx = AnalysisContext(symbol="000001", name="测试",
                               price_data=prices, financial_data=native_financials(financials))
         # valuation_data 为空（快照失败）
-        mocker.patch("data.enrichers.valuation_enricher.get_total_shares_result",
+        mocker.patch("stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result",
                      return_value=SimpleNamespace(value=32e8))
         ctx = PriceEnricher().enrich(ctx)
         ctx = FinancialEnricher().enrich(ctx)
@@ -261,7 +261,7 @@ class TestTTMCumulative:
         ctx.valuation_data = ValuationData(
             symbol="000001", date=datetime.now().astimezone().date(),
             pe_ttm=8.0, pb=None, ps_ttm=None)
-        mocker.patch("data.enrichers.valuation_enricher.get_total_shares_result")
+        mocker.patch("stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result")
         ctx = PriceEnricher().enrich(ctx)
         ctx = FinancialEnricher().enrich(ctx)
         ctx = ValuationEnricher().enrich(ctx)
@@ -288,7 +288,7 @@ class TestTTMCumulative:
         ctx = AnalysisContext(symbol="000001", name="测试",
                               price_data=prices, financial_data=native_financials(financials))
         # 无 valuation_data（快照失败）→ 三级链估算股本 184 亿股
-        mocker.patch("data.enrichers.valuation_enricher.get_total_shares_result",
+        mocker.patch("stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result",
                      return_value=SimpleNamespace(value=184e8))
         ctx = PriceEnricher().enrich(ctx)
         ctx = FinancialEnricher().enrich(ctx)
@@ -299,7 +299,9 @@ class TestTTMCumulative:
 
     def test_flat_data_not_treated_as_cumulative(self):
         """同年期值相等（单季/平坦数据）不得误入跨年累计对齐分支"""
-        from data.enrichers.valuation_enricher import _compute_ttm
+        from stock_robot.data.processing.enrichers.valuation_enricher import (
+            _compute_ttm,
+        )
         financials = [
             FinancialData(symbol="000001", fiscal_quarter=date(2025, 6, 30),
                           revenue=100e8, net_profit=10e8),
@@ -330,7 +332,7 @@ class TestTTMCumulative:
         ctx.valuation_data = ValuationData(
             symbol="000001", date=datetime.now().astimezone().date(),
             pe_ttm=8.0, pb=None, ps_ttm=None)
-        mocker.patch("data.enrichers.valuation_enricher.get_total_shares_result")
+        mocker.patch("stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result")
         ctx = PriceEnricher().enrich(ctx)
         ctx = FinancialEnricher().enrich(ctx)
         ctx = ValuationEnricher().enrich(ctx)
@@ -351,7 +353,7 @@ class TestTTMCumulative:
         ctx.valuation_data = ValuationData(
             symbol="000001", date=datetime.now().astimezone().date(),
             pe_ttm=8.0, pb=None, ps_ttm=None)
-        mocker.patch("data.enrichers.valuation_enricher.get_total_shares_result")
+        mocker.patch("stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result")
         ctx = PriceEnricher().enrich(ctx)
         ctx = FinancialEnricher().enrich(ctx)
         ctx = ValuationEnricher().enrich(ctx)
@@ -360,7 +362,9 @@ class TestTTMCumulative:
 
     def test_negative_aligned_ttm_is_preserved_for_pb_valuation(self):
         """跨年对齐 TTM 非正时保留真实值，由调用方禁用 PE、保留 PB。"""
-        from data.enrichers.valuation_enricher import _compute_ttm
+        from stock_robot.data.processing.enrichers.valuation_enricher import (
+            _compute_ttm,
+        )
         financials = [
             FinancialData(symbol="000001", fiscal_quarter=date(2025, 6, 30),
                           revenue=300e8, net_profit=100e8),

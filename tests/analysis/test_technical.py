@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 
-from analysis.technical import TechnicalAnalyzer
-from data.schemas import (
+from stock_robot.analysis.technical import TechnicalAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,

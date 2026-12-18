@@ -7,16 +7,16 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from analysis.config_loader import ConfigLoader
-from analysis.scorers.cyclical import CyclicalScorer
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.scorers.cyclical import CyclicalScorer
+from stock_robot.data.schemas import (
     AnalysisContext,
     EnrichedIndustry,
     EnrichedValuation,
     ValuationData,
 )
 
-CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "src" / "analysis" / "config"
+CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "src" / "stock_robot" / "analysis" / "config"
 
 
 class TestCyclicalScorer:

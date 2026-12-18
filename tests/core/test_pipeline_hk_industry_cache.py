@@ -1,5 +1,5 @@
 """两市场的同行证据使用专用缓存，必须绕过旧行业通用缓存。"""
-from core.pipeline import _cacheable
+from stock_robot.core.pipeline import _cacheable
 
 
 def test_hk_industry_data_is_not_cached():

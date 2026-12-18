@@ -1,8 +1,8 @@
 """美股估值：亏损时区分“不适用”与“数据缺失”。"""
 from datetime import date
 
-from analysis.valuation import ValuationAnalyzer
-from data.schemas import (
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,

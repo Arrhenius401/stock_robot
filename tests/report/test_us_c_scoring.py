@@ -4,9 +4,9 @@ from typing import Literal
 
 import pytest
 
-from analysis.config_loader import ConfigLoader
-from analysis.sentiment import SentimentAnalyzer
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.sentiment import SentimentAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DimensionSufficiency,
@@ -14,9 +14,9 @@ from data.schemas import (
     PriceData,
     SufficiencyLevel,
 )
-from report.payload import build_stock_payload
-from report.quality import build_data_quality
-from report.scoring import compute_score_summary
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.quality import build_data_quality
+from stock_robot.report.scoring import compute_score_summary
 
 
 def context(market="us"):
@@ -81,7 +81,7 @@ def test_us_zero_industry_score_is_valid_and_news_unscored():
 
 
 def test_complete_us_core_generates_only_rule_label_and_partial_closes_it():
-    from report.signal import SignalConfig
+    from stock_robot.report.signal import SignalConfig
 
     ctx = context()
     values = results()
@@ -111,7 +111,7 @@ def test_us_template_uses_real_industry_and_preserves_mapping(industry, strategy
 
 
 def test_industry_cutoff_keeps_cached_snapshot_datetime():
-    from data.schemas import EnrichedIndustry
+    from stock_robot.data.schemas import EnrichedIndustry
 
     ctx = context()
     ctx.enriched_industry = EnrichedIndustry(peer_count=5, comparison={
@@ -134,7 +134,7 @@ def test_us_identity_and_short_history_do_not_block_three_core_signal():
 
 
 def test_us_industry_ttm_roe_uses_four_quarters_and_equity():
-    from data.us_operating import ttm_roe
+    from stock_robot.data.providers.us_operating import ttm_roe
 
     assert ttm_roe([10, 10, 10, 10], 100) == .4
     for profits, equity in [([10, None, 10, 10], 100), ([10]*4, None),
@@ -143,10 +143,10 @@ def test_us_industry_ttm_roe_uses_four_quarters_and_equity():
 
 
 def test_us_bank_policy_and_brk_revenue():
-    from analysis.financial import FinancialAnalyzer
-    from data.schemas import FinancialData
-    from report.capability import dimension_state
-    from report.market_profile import profile_for
+    from stock_robot.analysis.financial import FinancialAnalyzer
+    from stock_robot.data.schemas import FinancialData
+    from stock_robot.report.capability import dimension_state
+    from stock_robot.report.market_profile import profile_for
 
     ctx = context()
     ctx.symbol = "BRK.B"

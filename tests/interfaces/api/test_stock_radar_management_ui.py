@@ -1,0 +1,172 @@
+"""股票管理真实DOM交互契约，不使用字符串匹配代替行为。"""
+import json
+from pathlib import Path
+
+from tests.interfaces.api.test_static import _DOM_STUB, _run_node
+
+
+def _script(body: str) -> str:
+    url = Path('src/stock_robot/interfaces/api/static/js/radar-stock-view.js').resolve().as_uri()
+    return _DOM_STUB + '\n' + "import assert from 'node:assert/strict';\n" + f"const {{renderRadarStockPool: renderOriginal}} = await import({json.dumps(url)});\n" + r"""
+const renderRadarStockPool = (root,header,pool,payload,options={}) => renderOriginal(root,header,pool,payload,{taskUI: {select() {}}, ...options, legacy:true});
+Element.prototype.append = function(...children) { children.forEach(child => this.appendChild(child)); };
+globalThis.innerWidth = 1280; globalThis.innerHeight = 900;
+const events = {};
+window.addEventListener = (name, callback) => { (events[name] ||= []).push(callback); };
+window.removeEventListener = (name, callback) => { events[name] = (events[name] || []).filter(item => item !== callback); };
+const tick = async () => { for(let i = 0; i < 12; i++) await Promise.resolve(); };
+const find = (root, text) => descendants(root).find(el => el.tagName === 'BUTTON' && el.textContent === text);
+const click = async (root, text) => { const b = find(root, text); assert.ok(b, text); assert.equal(b.disabled, false, text); await b.click(); await tick(); };
+const root = makeElement('root');
+const header = document.createElement('div');
+const refresh = document.createElement('button'); refresh.className = 'radar-refresh'; header.appendChild(refresh);
+const pool = { id: 'dividend_value', name: '红利价值' };
+const empty = { items: [], unavailable_reason: '正式规则尚未启用' };
+const company = { symbol: '600001', name: '测试公司', revision: 3, data_as_of: '2026-10-16' };
+const detail = { company, evidence: [
+ { evidence_id: 'hint', kind: 'research_hint', confirmable: false, payload: {name: '<script>bad</script>'}, source_url: 'javascript:alert(1)' },
+ { evidence_id: 'fact', kind: 'financial_document', confirmable: true, payload: {value: 1}, source_url: 'https://example.org/document' }
+], reviews: [], evaluation: {items: [{checks: [], pools: {dividend_value: {checks: []}}}]} };
+const list = (page = 1) => ({items: [company], total: 31, page, page_size: 15, scope_status: 'complete'});
+let calls = [], current = true;
+""" + body
+
+
+def test_stock_scope_search_pagination_and_detail_return(tmp_path):
+    _run_node(tmp_path, _script(r"""
+const request = async (url, options) => { calls.push([url, options]); if (url.includes('/updates/latest')) return null; if (url.includes('/companies/')) return detail; return list(Number(new URL('http://test' + url).searchParams.get('page'))); };
+const dispose = renderRadarStockPool(root, header, pool, empty, {request, isCurrent: () => current}); await tick();
+assert.ok(root.textContent.includes('尚无正式成员'));
+await click(root, '候选与成员管理');
+assert.ok(calls.filter(([url]) => url.includes('/candidates?')).at(-1)[0].includes('pool_id=dividend_value'));
+await click(root, '下一页'); assert.ok(calls.filter(([url]) => url.includes('/candidates?')).at(-1)[0].includes('page=2'));
+const search = byClass(root, 'stock-search')[0]; search.value = '测试';
+await click(root, '搜索'); assert.ok(calls.filter(([url]) => url.includes('/candidates?')).at(-1)[0].includes('search=%E6%B5%8B%E8%AF%95&page=1'));
+await click(root, '清除'); assert.ok(calls.filter(([url]) => url.includes('/candidates?')).at(-1)[0].includes('page=2'));
+root.scrollTop = 91;
+await click(root, '测试公司 · 600001'); assert.ok(root.textContent.includes('共同条件')); assert.ok(root.textContent.includes('红利价值条件'));
+assert.equal(descendants(root).filter(el => el.tagName === 'A').length, 1);
+await click(root, '返回初筛范围'); assert.ok(calls.filter(([url]) => url.includes('/candidates?')).at(-1)[0].includes('page=2')); assert.equal(root.scrollTop, 91);
+dispose();
+"""))
+
+
+def test_stock_review_conflict_draft_and_unload_protection(tmp_path):
+    _run_node(tmp_path, _script(r"""
+let conflict = true, pendingResolve;
+const request = async (url, options) => { calls.push([url, options]); if (url.includes('/updates/latest')) return null; if (options?.method === 'POST') { if (url.endsWith('/reviews') && conflict) { conflict = false; const e = new Error('revision changed'); e.status = 409; throw e; } if (url.endsWith('/draft')) return new Promise(resolve => pendingResolve = resolve); return {revision: 4}; } return url.includes('/companies/') ? detail : list(); };
+const dispose = renderRadarStockPool(root, header, pool, empty, {request}); await tick();
+await click(root, '候选与成员管理'); await click(root, '测试公司 · 600001');
+const fill = async () => { const reason = byClass(root, 'stock-reason')[0]; reason.value = '需要核对原始报表'; await reason.dispatch('input'); const actor = byClass(root, 'stock-reviewer')[0]; actor.value = '用户'; await actor.dispatch('input'); };
+await fill(); await click(root, '研究线索 · 待核验'); assert.equal(find(root, '确认事实').disabled, true);
+await click(root, '财务原文 · 待核验'); assert.equal(find(root, '确认事实').disabled, false);
+await click(root, '确认事实'); assert.ok(root.textContent.includes('资料版本已变化'));
+const saved = JSON.parse(calls.find(([url]) => url.endsWith('/reviews'))[1].body); assert.equal(saved.expected_revision, 3); assert.equal(saved.evidence_id, 'fact'); assert.equal(saved.reviewer, '用户');
+await click(root, '重新读取资料'); assert.equal(byClass(root, 'stock-reason')[0].value, '需要核对原始报表');
+const unload = {preventDefault() {this.prevented = true;}}; events.beforeunload[0](unload); assert.equal(unload.prevented, true);
+await click(root, '返回初筛范围'); await click(root, '测试公司 · 600001'); assert.equal(byClass(root, 'stock-reason')[0].value, '需要核对原始报表');
+const draftButton = find(root, '保存关注草案'); const saving = draftButton.click(); await tick(); assert.equal(draftButton.disabled, true);
+const draftCall = calls.find(([url]) => url.endsWith('/draft')); const body = JSON.parse(draftCall[1].body); assert.equal(body.pool_id, pool.id); assert.equal(body.expected_revision, 3); assert.ok(body.request_id); assert.equal(body.evaluation, undefined);
+pendingResolve({status:'blocked', blockers:['规则未配置']}); await saving; await tick(); assert.ok(root.textContent.includes('仍受阻')); assert.equal(byClass(root, 'stock-reason')[0].value, '');
+assert.equal(find(root, '新增 / 恢复正式成员').disabled, true); dispose();
+"""))
+
+
+def test_stock_management_uses_shared_tasks(tmp_path):
+    _run_node(tmp_path, _script(r"""
+const tasks = [];
+const taskUI = {
+ select: selected => tasks.push(['select', selected.id]),
+ start: async (selected, kind) => {
+   tasks.push([kind, selected.id]);
+   if (kind === 'discover_candidates') throw new Error('网络中断');
+ },
+ confirmFinancial: async selected => tasks.push(['financial_review', selected.id])
+};
+const request = async url => { assert.ok(!url.includes('/updates/')); return list(); };
+const dispose = renderRadarStockPool(root, header, pool, {items:[{status:'active'}]}, {request, taskUI}); await tick();
+await click(root, '准备候选');
+assert.ok(root.textContent.includes('任务未能启动：网络中断'));
+assert.equal(refresh.disabled, false); await refresh.onclick();
+await click(root, '财务复核');
+assert.deepEqual(tasks, ['select', 'discover_candidates', 'refresh_members', 'financial_review'].map(kind => [kind, pool.id]));
+dispose();
+"""))
+
+
+def test_stock_late_response_and_retry(tmp_path):
+    _run_node(tmp_path, _script(r"""
+let fail = true, resolveList;
+const request = async url => { if (url.includes('/updates/latest')) return null; if (fail) {fail = false; throw new Error('network down');} return new Promise(resolve => resolveList = resolve); };
+const dispose = renderRadarStockPool(root, header, pool, empty, {request}); await tick(); await click(root, '候选与成员管理');
+assert.ok(root.textContent.includes('network down')); await click(root, '重试');
+renderRadarStockPool(root, header, {id:'growth_trend', name:'成长趋势'}, empty, {request: async () => null}); await tick();
+resolveList(list()); await tick(); assert.ok(root.textContent.includes('成长趋势')); assert.equal(byClass(root, 'stock-company').length, 0); dispose();
+"""))
+
+
+def test_historical_per_check_reference_keeps_current_pending(tmp_path):
+    _run_node(tmp_path, _script(r"""
+detail.evaluation.items[0].checks = [
+ {code:'ttm_parent_profit', outcome:'pending_verification', channel:'structured_financial', reason:'历史财务参考（2026-10-18）：通过，仅供参考，不作本次资格依据', reference_as_of:'2026-10-18', reference_check:{outcome:'passed'}, structured_check:{outcome:'pending_verification'}, manual_check:{outcome:'pending_verification'}},
+ {code:'ttm_deducted_profit', outcome:'pending_verification', channel:'structured_financial', reason:'历史财务参考（2026-10-18）：不满足，仅供参考，不作本次资格依据', reference_as_of:'2026-10-18', reference_check:{outcome:'failed'}, structured_check:{outcome:'pending_verification'}, manual_check:{outcome:'pending_verification'}}
+];
+const request = async url => url.includes('/updates/latest') ? null : url.includes('/companies/') ? detail : list();
+const dispose = renderRadarStockPool(root, header, pool, empty, {request}); await tick();
+await click(root, '候选与成员管理'); await click(root, '测试公司 · 600001');
+const rows = byClass(root, 'stock-check');
+assert.ok(rows.some(row => row.textContent.includes('最近十二个月归母净利润 · 待核验') && row.textContent.includes('2026-10-18') && row.textContent.includes('通过，仅供参考')));
+assert.ok(rows.some(row => row.textContent.includes('最近十二个月扣非净利润 · 待核验') && row.textContent.includes('2026-10-18') && row.textContent.includes('不满足，仅供参考')));
+assert.ok(root.textContent.includes('本次结构化来源：待核验'));
+dispose();
+"""))
+
+
+def test_screening_detail_uses_snapshot_not_current_recalculation(tmp_path):
+    _run_node(tmp_path, _script(r"""
+document.body=makeElement('body');
+Object.defineProperty(Element.prototype,'lastChild',{get(){return this.children.at(-1)},configurable:true});
+Element.prototype.close=function(){this.open=false;};
+const request=async url=>{
+ calls.push([url]);
+ if(url.includes('/tasks/latest'))return null;
+ if(url.endsWith('/rules'))return {items:[]};
+ if(url.includes('/screening/companies/'))return {as_of:'2026-11-07',rule_version:'formal-frozen',item:{symbol:'600001',name:'测试公司',status:'passed',reason:'补全复核通过',checks:[{code:'liquidity',outcome:'passed',reason:'60日窗口已补齐'},{code:'annual_parent_profit_2023',outcome:'passed',reason:'盈利为正',sources:[{source_url:'https://example.org/report',period_end:'2023-12-31'}]}]}};
+ if(url.includes('/companies/'))throw new Error('不得静默重算当天结果');
+ return {items:[{symbol:'600001',name:'测试公司',reason:'补全复核通过'}],total:1,counts:{passed:1}};
+};
+const dispose=renderOriginal(root,header,pool,empty,{request});await tick();await click(root,'测试公司 · 600001');
+assert.ok(root.textContent.includes('筛选截点 2026-11-07'));
+assert.ok(root.textContent.includes('成交活跃度 · 通过：60日窗口已补齐'));
+assert.ok(root.textContent.includes('当前池结论：通过'));
+assert.ok(root.textContent.includes('2023年归母净利润'));
+assert.ok(root.textContent.includes('报告期 2023-12-31'));
+assert.ok(!byClass(root,'stock-snapshot-checks')[0].open);
+assert.ok(find(root,'查看当前资料'));
+assert.equal(calls.filter(([url])=>url.includes('/screening/companies/')).length,1);
+await click(root,'返回筛选列表');assert.ok(root.textContent.includes('补全复核通过'));
+dispose();
+"""))
+
+
+def test_v2_completion_shared_stage_is_executable_and_external_is_not(tmp_path):
+    _run_node(tmp_path, _script(r"""
+document.body=makeElement('body');
+Object.defineProperty(Element.prototype,'lastChild',{get(){return this.children.at(-1)},configurable:true});
+Element.prototype.showModal=function(){this.open=true;};Element.prototype.close=function(){this.open=false;};
+const request=async url=>{
+ if(url.includes('/tasks/latest'))return null;
+ if(url.endsWith('/rules'))return {items:[]};
+ if(url.endsWith('/completion/plan'))return {items:[
+ {symbol:'600001',condition:'leadership',source:{kind:'manual_review'},evidence_class:'shared_refresh',executable:{mode:'shared_stage',stage:'industry_scale'}},
+ {symbol:'600002',condition:'audit',source:{kind:'manual_review'},evidence_class:'external_required',executable:{mode:'none'}}],shared_stages:[{stage:'industry_scale',symbol_count:9}],execution_preview:{shared_stages:[{stage:'industry_scale',label:'行业规模排名',symbol_count:626,status:'refresh_required',cost_hint:'完整同业范围'}]}};
+ return {items:[],total:0,counts:{}};
+};
+const dispose=renderOriginal(root,header,pool,empty,{request});await tick();await click(root,'补全待检验');
+assert.ok(document.body.textContent.includes('共享证据刷新'));
+assert.ok(document.body.textContent.includes('需补充外部证据'));
+assert.ok(document.body.textContent.includes('共享采集范围 626 家'));
+assert.ok(document.body.textContent.includes('可自动执行 1 项'));
+assert.equal(find(document.body,'全部补全').disabled,false);
+dispose();
+"""))

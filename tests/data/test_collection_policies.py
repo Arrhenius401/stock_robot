@@ -2,9 +2,9 @@
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from data.collection_policies import POLICIES, policy_for
-from data.hk_news import HK_TZ
-from data.schemas import (
+from stock_robot.data.collection_policies import POLICIES, policy_for
+from stock_robot.data.providers.hk_news import HK_TZ
+from stock_robot.data.schemas import (
     DataCollectionRecord,
     FinancialData,
     NewsData,

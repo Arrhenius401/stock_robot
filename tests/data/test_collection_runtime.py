@@ -7,7 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from data.collection_runtime import (
+from stock_robot.core.retry import start_network_request
+from stock_robot.data.collection_runtime import (
     CollectionRuntime,
     SourceRequests,
     get,
@@ -15,7 +16,6 @@ from data.collection_runtime import (
     post,
     request_deadline,
 )
-from utils.retry import start_network_request
 
 
 @pytest.fixture

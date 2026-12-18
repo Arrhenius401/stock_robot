@@ -1,0 +1,85 @@
+"""结构化初筛只验证数值，不能冒充股票池资格。"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from stock_robot.domains.stock.financial.structured_screen import (
+    screen_structured_financials,
+)
+
+RESOURCE = Path(__file__).parents[3] / 'resources/radar/eastmoney-structured-financial-samples.json'
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    def blocked(*args, **kwargs):
+        raise AssertionError('离线数值初筛禁止网络')
+    monkeypatch.setattr('requests.sessions.Session.request', blocked)
+
+
+@pytest.fixture
+def sample():
+    result = json.loads(RESOURCE.read_text(encoding='utf-8'))[0]
+    for row in result['records']['profit']:
+        row['PARENT_NETPROFIT'] = '10'
+        row['DEDUCT_PARENT_NETPROFIT'] = '10'
+    for row in result['records']['main']:
+        row['PARENTNETPROFIT'] = '10'
+        row['KCFJCXSYJLR'] = '10'
+    for row in result['records']['cashflow']:
+        row['NETCASH_OPERATE'] = '8'
+    return result
+
+
+def check(result, code):
+    return next(row for row in result['financial_numeric_checks'] if row['code'] == code)
+
+
+def row(sample, table, end):
+    return next(value for value in sample['records'][table] if value['REPORT_DATE'].startswith(end))
+
+
+@pytest.mark.parametrize('amount', ['0', '-1'])
+def test_nonpositive_and_missing_are_separate_failure_wins(sample, amount):
+    row(sample, 'profit', '2023-12-31')['PARENT_NETPROFIT'] = amount
+    row(sample, 'main', '2023-12-31')['PARENTNETPROFIT'] = amount
+    row(sample, 'profit', '2024-12-31')['DEDUCT_PARENT_NETPROFIT'] = None
+    result = screen_structured_financials(sample)
+    assert result['financial_numeric_status'] == 'failed'
+    assert check(result, 'annual_parent_profit_2023')['outcome'] == 'failed'
+    assert check(result, 'annual_deducted_profit_2024')['outcome'] == 'pending_verification'
+
+
+def test_all_cross_source_combinations_not_only_whole_table_ttm(sample):
+    row(sample, 'main', '2026-06-30')['PARENTNETPROFIT'] = '1'
+    row(sample, 'main', '2025-06-30')['PARENTNETPROFIT'] = '19'
+    value = check(screen_structured_financials(sample), 'ttm_parent_profit')
+    assert value['outcome'] == 'pending_verification'
+    assert value['alternative_min_yuan'] == '-8'
+
+
+@pytest.mark.parametrize('company_type', ['1', None])
+def test_vendor_type_never_confers_issuer_applicability_or_cash_exclusion(sample, company_type):
+    sample['company_type'] = company_type
+    for value in sample['records']['cashflow']:
+        value['NETCASH_OPERATE'] = '-100'
+    result = screen_structured_financials(sample)
+    assert result['source_company_type'] == company_type
+    assert result['issuer_applicability'] == 'unverified'
+    assert result['financial_numeric_status'] == 'passed'
+    assert result['cash_flow_reference']['reference_condition_status'] == 'failed'
+    assert result['cash_flow_reference']['dividend_applicability'] == 'pending_verification'
+
+
+def test_exact_cash_boundary_is_not_rounded_to_pass(sample):
+    row(sample, 'cashflow', '2023-12-31')['NETCASH_OPERATE'] = '7.999999999999999999999999999999999999999999999'
+    assert screen_structured_financials(sample)['cash_flow_reference']['reference_condition_status'] == 'failed'
+
+
+def test_cash_cross_source_denominator_can_change_reference_decision(sample):
+    row(sample, 'main', '2023-12-31')['PARENTNETPROFIT'] = '11'
+    cash = screen_structured_financials(sample)['cash_flow_reference']
+    assert cash['reference_condition_status'] == 'pending_verification'
+    assert cash['ratio'] == '0.8'

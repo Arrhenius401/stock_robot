@@ -3,15 +3,15 @@ from types import SimpleNamespace
 
 from click.testing import CliRunner
 
-from api.report_library import get_report_detail, list_reports
-from data.schemas import AnalysisContext, AnalysisResult
 from stock_robot.cli import main
+from stock_robot.data.schemas import AnalysisContext, AnalysisResult
+from stock_robot.interfaces.api.report_library import get_report_detail, list_reports
 
 
 def test_cli_stock_report_archives_same_analysis(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("stock_robot.cli._check_disclaimer", lambda _: True)
-    monkeypatch.setattr("utils.symbols.resolve_name", lambda _: "样本银行")
+    monkeypatch.setattr("stock_robot.core.symbols.resolve_name", lambda _: "样本银行")
     ctx = AnalysisContext(symbol="000001", name="样本银行")
     result = AnalysisResult(dimension="technical", status="unavailable", summary="行情不足")
     pipeline = SimpleNamespace(run=lambda *_, **__: ([result], {}, ctx))

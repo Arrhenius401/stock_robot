@@ -10,8 +10,8 @@ import time
 from dataclasses import asdict
 from datetime import datetime
 
-from data.collection_state import make_refresh_record
-from data.industry_mapping_builder import (
+from stock_robot.data.collection_state import make_refresh_record
+from stock_robot.data.storage.industry_mapping_builder import (
     DEFAULT_DELAY,
     _csv_path,
     _load_style_mapping,
@@ -30,7 +30,10 @@ MAX_ROUNDS = 3    # 最大轮数（含首轮）
 
 def _wait_until_available(max_minutes: int = 30) -> None:
     """等待站点限流解除：每 30s 试探 overview 一次，解除后返回"""
-    from data.industry_mapping_builder import OVERVIEW_URL, _get_with_retry
+    from stock_robot.data.storage.industry_mapping_builder import (
+        OVERVIEW_URL,
+        _get_with_retry,
+    )
 
     for i in range(max_minutes * 2):
         try:

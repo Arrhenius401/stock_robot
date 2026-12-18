@@ -5,8 +5,8 @@ from datetime import UTC
 
 import pytest
 
-from api.report_library import get_report_detail, list_reports
-from report.formatter import ReportFormatter
+from stock_robot.interfaces.api.report_library import get_report_detail, list_reports
+from stock_robot.report.formatter import ReportFormatter
 
 
 def payload(symbol="000001"):
@@ -82,7 +82,7 @@ def test_crlf_digest_matches_actual_returned_markdown(tmp_path):
 
 
 def test_concurrent_update_cannot_pair_old_markdown_with_new_payload(tmp_path, monkeypatch):
-    import api.report_library as library
+    import stock_robot.interfaces.api.report_library as library
 
     path = ReportFormatter.save("# 旧原文", "000001", output_dir=tmp_path, stock_payload=payload())
     summary = list_reports(tmp_path)[0]
@@ -105,7 +105,7 @@ def test_concurrent_update_cannot_pair_old_markdown_with_new_payload(tmp_path, m
 
 
 def test_snapshot_outside_root_does_not_read_external_json(tmp_path, monkeypatch):
-    import api.report_library as library
+    import stock_robot.interfaces.api.report_library as library
 
     ReportFormatter.save("# 原文", "000001", output_dir=tmp_path, stock_payload=payload())
     original = library._safe_relative
@@ -116,7 +116,7 @@ def test_snapshot_outside_root_does_not_read_external_json(tmp_path, monkeypatch
 
 
 def test_snapshot_write_failure_retains_markdown(tmp_path, monkeypatch):
-    from report import formatter
+    from stock_robot.report import formatter
 
     original = formatter._atomic_write
 
@@ -151,7 +151,7 @@ def test_safe_overseas_index_code_keeps_existing_save_behavior(tmp_path):
 
 
 def test_snapshot_resolve_failure_is_nonfatal(tmp_path, monkeypatch):
-    import api.report_library as library
+    import stock_robot.interfaces.api.report_library as library
 
     ReportFormatter.save("# 完整原文", "000001", output_dir=tmp_path, stock_payload=payload())
     original = library._safe_relative
@@ -176,7 +176,7 @@ def test_same_second_markdown_only_does_not_reuse_prior_snapshot(tmp_path, monke
         def now(cls, tz=None):
             return cls(2026, 10, 12, 9, 0, tzinfo=UTC)
 
-    monkeypatch.setattr("report.formatter.datetime", FixedDatetime)
+    monkeypatch.setattr("stock_robot.report.formatter.datetime", FixedDatetime)
     path = ReportFormatter.save("# 完整原文", "000001", output_dir=tmp_path, stock_payload=payload())
     assert path.with_suffix(".report.json").exists()
     ReportFormatter.save("# 完整原文", "000001", output_dir=tmp_path, stock_payload={} if invalid_payload else None)
@@ -186,7 +186,7 @@ def test_same_second_markdown_only_does_not_reuse_prior_snapshot(tmp_path, monke
 
 
 def test_update_json_failure_keeps_new_markdown_and_falls_back(tmp_path, monkeypatch, caplog):
-    from report import formatter
+    from stock_robot.report import formatter
 
     path = ReportFormatter.save("# 旧原文", "000001", output_dir=tmp_path, stock_payload=payload())
     original = formatter._atomic_write
@@ -205,7 +205,7 @@ def test_update_json_failure_keeps_new_markdown_and_falls_back(tmp_path, monkeyp
 
 
 def test_update_markdown_failure_propagates_without_changing_snapshot(tmp_path, monkeypatch):
-    from report import formatter
+    from stock_robot.report import formatter
 
     path = ReportFormatter.save("# 原文", "000001", output_dir=tmp_path, stock_payload=payload())
     previous = path.with_suffix(".report.json").read_bytes()

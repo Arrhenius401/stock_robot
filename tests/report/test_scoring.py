@@ -2,14 +2,18 @@
 from datetime import date
 from typing import Literal
 
-from data.schemas import AnalysisContext, PriceData
-from report.scoring import build_report, compute_price_info, compute_score_summary
+from stock_robot.data.schemas import AnalysisContext, PriceData
+from stock_robot.report.scoring import (
+    build_report,
+    compute_price_info,
+    compute_score_summary,
+)
 
 
 def _result(dimension, score,
             status: Literal["ok", "partial", "unavailable"] = "ok",
             risk_flags=None, score_detail=""):
-    from data.schemas import AnalysisResult
+    from stock_robot.data.schemas import AnalysisResult
     return AnalysisResult(
         dimension=dimension, status=status, summary=f"{dimension} 摘要",
         score=score, score_detail=score_detail,
@@ -18,7 +22,7 @@ def _result(dimension, score,
 
 
 def _ctx(price_data=None):
-    from data.schemas import DimensionSufficiency, SufficiencyLevel
+    from stock_robot.data.schemas import DimensionSufficiency, SufficiencyLevel
     ctx = AnalysisContext(symbol="000001", name="测试股票", price_data=price_data)
     ctx.sufficiency.financial = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT, sample_count=6)
     return ctx
@@ -61,7 +65,7 @@ class TestComputePriceInfo:
         assert info["price_position"] == "样本不足（2 个交易日），不计算"
 
     def test_change_pct_from_latest_price(self):
-        from data.schemas import PriceData
+        from stock_robot.data.schemas import PriceData
         prices = [_price(10.0, 2.0, 4.0),
                   PriceData(symbol="000001", trade_date=date(2026, 1, 3),
                             open=6.0, high=7.0, low=5.0, close=6.0,
@@ -71,7 +75,7 @@ class TestComputePriceInfo:
 
 class TestBuildReport:
     def test_build_report_prefers_sw_industry(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
+        mock_builder_cls = mocker.patch("stock_robot.report.builder.ReportBuilder")
         mock_builder = mock_builder_cls.return_value
         mock_builder.build.return_value = "RENDERED_REPORT"
         ctx = AnalysisContext(symbol="000001", name="测试股票", sw_industry="农林牧渔")
@@ -82,7 +86,7 @@ class TestBuildReport:
         assert mock_builder.build.call_args.kwargs["industry"] == "农林牧渔"
 
     def test_build_report_keeps_existing_ai_commentary(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
+        mock_builder_cls = mocker.patch("stock_robot.report.builder.ReportBuilder")
         mock_builder = mock_builder_cls.return_value
         mock_builder.build.return_value = "RENDERED_REPORT"
 
@@ -94,7 +98,7 @@ class TestBuildReport:
         assert mock_builder.build.call_args.kwargs["commentary"]["bulk"] == "真实 AI 解读"
 
     def test_build_report_no_llm_adds_quantitative_summary(self, mocker):
-        mock_builder_cls = mocker.patch("report.builder.ReportBuilder")
+        mock_builder_cls = mocker.patch("stock_robot.report.builder.ReportBuilder")
         mock_builder = mock_builder_cls.return_value
         mock_builder.build.return_value = "RENDERED_REPORT"
 
@@ -118,7 +122,7 @@ def test_new_runtime_industry_score_and_risks_enter_summary():
 
 
 def test_negative_equity_risk_is_chinese_and_does_not_deduct_composite():
-    from report.formatter import risk_display_name
+    from stock_robot.report.formatter import risk_display_name
 
     assert risk_display_name("negative_equity") == "净资产为负（资不抵债风险）"
     summary = compute_score_summary([_result("financial", 8, risk_flags=["negative_equity"])])

@@ -10,14 +10,14 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from backtest.artifacts import write_backtest_artifacts
-from backtest.data import HistoricalPriceProvider
-from backtest.models import BacktestRequest
-from backtest.runner import BacktestRunner
-from backtest.strategy import StrategyRepository
-from data.collection_state import ValueResult, make_record
-from data.schemas import PriceData
-from utils.config import Config
+from stock_robot.backtest.artifacts import write_backtest_artifacts
+from stock_robot.backtest.data import HistoricalPriceProvider
+from stock_robot.backtest.models import BacktestRequest
+from stock_robot.backtest.runner import BacktestRunner
+from stock_robot.backtest.strategy import StrategyRepository
+from stock_robot.core.config import Config
+from stock_robot.data.collection_state import ValueResult, make_record
+from stock_robot.data.schemas import PriceData
 
 
 def _price_series() -> list[PriceData]:

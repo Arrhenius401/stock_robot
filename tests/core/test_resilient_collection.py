@@ -3,11 +3,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.base import CollectionResult, DataSource
-from data.collection_policies import NewsPolicy
-from data.schemas import (
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import CollectionResult, DataSource
+from stock_robot.data.collection_policies import NewsPolicy
+from stock_robot.data.schemas import (
     DataCollectionRecord,
     FinancialData,
     NewsData,
@@ -16,7 +17,6 @@ from data.schemas import (
     RawSentimentItem,
 )
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 
 class Source(FetchResultMixin, DataSource):
@@ -57,8 +57,8 @@ def rows(kind, symbol, *, partial=False):
 
 @pytest.fixture(autouse=True)
 def no_network(mocker):
-    mocker.patch("core.pipeline.time.sleep")
-    mocker.patch("core.resilient_collection.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.resilient_collection.time.sleep")
     mocker.patch("requests.sessions.Session.request", side_effect=AssertionError("回归禁止联网"))
 
 
@@ -106,7 +106,7 @@ def test_migrated_capability_uses_fetch_result_only(tmp_path):
     ("news", "a-shares"),
 ])
 def test_partial_retries_after_30_minutes_and_keeps_independent_complete_reference(tmp_path, mocker, kind, market):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, kind, market)
     old = collect(pipeline, symbol, kind, market)
     source.rows = rows(kind, symbol, partial=True)
@@ -138,7 +138,7 @@ def test_partial_retries_after_30_minutes_and_keeps_independent_complete_referen
 
 @pytest.mark.parametrize("kind", ["financial", "price"])
 def test_expired_refresh_failure_never_feeds_old_reference_to_current_context(tmp_path, mocker, kind):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, kind)
     old = collect(pipeline, symbol, kind)
     clock.return_value = 1000+604801
@@ -178,7 +178,7 @@ def test_unknown_reference_time_is_not_invented(tmp_path):
 
 
 def test_failed_without_previous_data_is_throttled_but_force_refresh_bypasses_wait(tmp_path, mocker):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, "financial")
     source.rows = []
     for _ in range(2):
@@ -262,7 +262,7 @@ def test_news_zero_items_with_error_is_failed_not_partial(tmp_path):
 
 
 def test_failed_then_recovered_complete_updates_last_complete(tmp_path, mocker):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, "financial")
     source.rows = []
     failed = collect(pipeline, symbol, "financial")
@@ -300,9 +300,9 @@ def test_contradictory_cached_record_is_ignored(tmp_path):
 
 
 def test_hk_business_date_is_used_on_a_utc_host(tmp_path, mocker):
-    from core.resilient_collection import Snapshot
-    from data.cache import CacheEntry
-    from data.hk_news import HK_TZ
+    from stock_robot.core.resilient_collection import Snapshot
+    from stock_robot.data.cache.manager import CacheEntry
+    from stock_robot.data.providers.hk_news import HK_TZ
 
     instant = datetime(2026, 10, 26, 16, 30, tzinfo=UTC)
 
@@ -311,7 +311,7 @@ def test_hk_business_date_is_used_on_a_utc_host(tmp_path, mocker):
         def now(cls, tz=None):
             return instant.astimezone(tz or UTC)
 
-    mocker.patch("core.resilient_collection.datetime", Clock)
+    mocker.patch("stock_robot.core.resilient_collection.datetime", Clock)
     today = instant.astimezone(HK_TZ).date()
     news = NewsData(symbol="000001", date=today, headlines=["当日消息"])
     news._raw_sentiment = RawSentimentData(symbol=news.symbol, fetch_date=today, items=[
@@ -403,8 +403,8 @@ def test_older_complete_response_does_not_hide_newer_partial_report(tmp_path):
 
 
 def test_bulk_commentary_never_receives_reference_values(tmp_path):
-    from data.schemas import AnalysisContext, AnalysisResult, DataReference
-    from llm.base import LLMBackend
+    from stock_robot.ai.llm.base import LLMBackend
+    from stock_robot.data.schemas import AnalysisContext, AnalysisResult, DataReference
 
     class RecordingLLM(LLMBackend):
         def __init__(self):

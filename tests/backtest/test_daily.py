@@ -5,11 +5,16 @@ from dataclasses import replace
 import pandas as pd
 import pytest
 
-from backtest.daily import DailyBar, ShareExchange, TradingCosts, simulate_single_stock
-from backtest.daily_dataset import load_model_samples, load_training
-from backtest.daily_research import Parameters, score_values, signal_values
-from data.schemas import AnalysisResult
-from report.scoring import compute_score_summary
+from stock_robot.backtest.daily import (
+    DailyBar,
+    ShareExchange,
+    TradingCosts,
+    simulate_single_stock,
+)
+from stock_robot.backtest.daily_dataset import load_model_samples, load_training
+from stock_robot.backtest.daily_research import Parameters, score_values, signal_values
+from stock_robot.data.schemas import AnalysisResult
+from stock_robot.report.scoring import compute_score_summary
 
 
 def bar(day, *, signal=None, member=True, opening: float | None = 10.0, close: float | None = 10.0, tradable=True):
@@ -134,7 +139,7 @@ def test_prelisting_quotes_are_not_missing_but_held_delisted_quote_is():
     assert result["metrics"]["held_missing_quote_days"] == 1
 
 def test_nitori_blocked_open_uses_latest_close_for_next_fill():
-    from analysis.nitori import CloseDecision, action
+    from stock_robot.analysis.nitori import CloseDecision, action
 
     strong = CloseDecision(True, -0.2, -0.18, True, False, False)
     assert action(strong, held=False, recent_sale=True) is None

@@ -3,10 +3,10 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.schemas import DataCollectionRecord, FinancialData
-from utils.config import Config
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.schemas import DataCollectionRecord, FinancialData
 
 
 @pytest.mark.parametrize("value, symbol", [
@@ -59,8 +59,8 @@ def test_a_financial_provenance_and_position_evidence_roundtrip(tmp_path):
 
 
 def test_partial_selection_not_reclassified_complete_by_number_of_periods():
-    from data.enrichers import FinancialEnricher
-    from data.schemas import AnalysisContext, SufficiencyLevel
+    from stock_robot.data.processing.enrichers import FinancialEnricher
+    from stock_robot.data.schemas import AnalysisContext, SufficiencyLevel
 
     rows = [FinancialData(
         symbol="600519", fiscal_quarter=period, revenue=100, net_profit=10,
@@ -73,8 +73,8 @@ def test_partial_selection_not_reclassified_complete_by_number_of_periods():
 
 
 def test_legacy_cache_without_selection_metadata_retains_original_behavior():
-    from data.enrichers import FinancialEnricher
-    from data.schemas import AnalysisContext, SufficiencyLevel
+    from stock_robot.data.processing.enrichers import FinancialEnricher
+    from stock_robot.data.schemas import AnalysisContext, SufficiencyLevel
 
     rows = [FinancialData(symbol="600519", fiscal_quarter=period, revenue=100, net_profit=10)
             for period in (date(2025, 9, 30), date(2025, 12, 31), date(2026, 3, 31), date(2026, 6, 30))]
@@ -84,10 +84,10 @@ def test_legacy_cache_without_selection_metadata_retains_original_behavior():
 
 
 def test_quality_keeps_latest_field_sources_and_partial_note():
-    from analysis.financial import FinancialAnalyzer
-    from data.enrichers import FinancialEnricher
-    from data.schemas import AnalysisContext
-    from report.quality import build_data_quality
+    from stock_robot.analysis.financial import FinancialAnalyzer
+    from stock_robot.data.processing.enrichers import FinancialEnricher
+    from stock_robot.data.schemas import AnalysisContext
+    from stock_robot.report.quality import build_data_quality
 
     row = FinancialData(
         symbol="600519", fiscal_quarter=date(2026, 6, 30), revenue=100, net_profit=10,
@@ -110,10 +110,10 @@ def test_a_financial_backup_full_pipeline_report_and_cache(tmp_path, monkeypatch
     from pathlib import Path
     from types import SimpleNamespace
 
-    from analysis.financial import FinancialAnalyzer
-    from data.akshare import AkShareAdapter
-    from report.quality import build_data_quality
-    from report.scoring import build_report
+    from stock_robot.analysis.financial import FinancialAnalyzer
+    from stock_robot.data.providers.akshare import AkShareAdapter
+    from stock_robot.report.quality import build_data_quality
+    from stock_robot.report.scoring import build_report
 
     raw = json.loads((Path(__file__).parents[1] / "resources/data/a-financial-sina-600519.json").read_text(encoding="utf-8"))
     payloads = {item["label"]: item["payload"] for item in raw["responses"]}
@@ -129,8 +129,8 @@ def test_a_financial_backup_full_pipeline_report_and_cache(tmp_path, monkeypatch
         return SimpleNamespace(raise_for_status=lambda: None, json=lambda: payloads[params["source"]])
 
     monkeypatch.setattr(AkShareAdapter, "_fetch_ths_financial", primary)
-    monkeypatch.setattr("data.a_financial_sources.collection_get", get)
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.data.providers.a_financial_sources.collection_get", get)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
     registry.register_analysis_module(FinancialAnalyzer())
@@ -155,15 +155,15 @@ def test_a_financial_backup_full_pipeline_report_and_cache(tmp_path, monkeypatch
 def test_sufficient_backup_history_keeps_primary_failure_in_report_and_cache(tmp_path, monkeypatch):
     from requests.exceptions import ReadTimeout
 
-    from analysis.technical import TechnicalAnalyzer
-    from data.akshare import AkShareAdapter
-    from data.enrichers import PriceEnricher
-    from data.fx_rates import FxRate
-    from report.quality import build_data_quality
+    from stock_robot.analysis.technical import TechnicalAnalyzer
+    from stock_robot.data.processing.enrichers import PriceEnricher
+    from stock_robot.data.providers.akshare import AkShareAdapter
+    from stock_robot.data.providers.fx_rates import FxRate
+    from stock_robot.report.quality import build_data_quality
 
-    monkeypatch.setattr("data.fx_rates.rate_on",
+    monkeypatch.setattr("stock_robot.data.providers.fx_rates.rate_on",
                         lambda c, target="CNY", *, day: FxRate(c, target, 1.0, (day,)))
-    monkeypatch.setattr("data.fx_rates.average_rate",
+    monkeypatch.setattr("stock_robot.data.providers.fx_rates.average_rate",
                         lambda c, s, e, target="CNY": FxRate(c, target, 1.0, (s, e)))
     calls = []
 
@@ -176,9 +176,9 @@ def test_sufficient_backup_history_keeps_primary_failure_in_report_and_cache(tmp
         return [f"{date(2026, 7, 1) + timedelta(days=index)},100,101,102,99,1000"
                 for index in range(60)]
 
-    monkeypatch.setattr("data.akshare.tencent_history", primary)
-    monkeypatch.setattr("data.akshare.daily_history", backup)
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.data.providers.akshare.tencent_history", primary)
+    monkeypatch.setattr("stock_robot.data.providers.akshare.daily_history", backup)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
     pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)

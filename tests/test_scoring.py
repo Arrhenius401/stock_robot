@@ -1,7 +1,7 @@
 """打分体系单元测试"""
 from datetime import date, datetime, timedelta
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisContext,
     DailyValuationPoint,
     DataSufficiency,
@@ -81,14 +81,14 @@ def make_scoring_context():
 def _load_config():
     from pathlib import Path
 
-    from analysis.config_loader import ConfigLoader
-    config_dir = Path(__file__).parent.parent / "src" / "analysis" / "config"
+    from stock_robot.analysis.config_loader import ConfigLoader
+    config_dir = Path(__file__).parent.parent / "src" / "stock_robot" / "analysis" / "config"
     return ConfigLoader(config_dir).load("银行")
 
 
 class TestFinancialScoring:
     def test_insufficient_dimension_no_score(self):
-        from analysis.financial import FinancialAnalyzer
+        from stock_robot.analysis.financial import FinancialAnalyzer
         ctx = make_scoring_context()
         ctx.sufficiency.financial.level = SufficiencyLevel.INSUFFICIENT
         ctx.sufficiency.financial.score_weight = 0.0

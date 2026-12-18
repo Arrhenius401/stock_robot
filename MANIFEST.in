@@ -6,8 +6,8 @@ include resources/datasets/hk_stock_connect.snapshot.json
 include resources/datasets/hk_hsics_industry.csv resources/datasets/hk_hsics_industry.snapshot.json
 recursive-include resources/models/nitori/twin-250/v1 *.json
 recursive-include config *.yaml
-recursive-include src/analysis/config *.yaml
-recursive-include src/api/static *.html *.css *.js *.png
-recursive-include src/report/templates *.jinja2
-recursive-include src/llm/prompt_templates *.jinja2
+recursive-include src/stock_robot/analysis/config *.yaml
+recursive-include src/stock_robot/interfaces/api/static *.html *.css *.js *.png
+recursive-include src/stock_robot/report/templates *.jinja2
+recursive-include src/stock_robot/ai/llm/prompt_templates *.jinja2
 global-exclude __pycache__ *.py[cod]

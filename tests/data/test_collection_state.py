@@ -1,5 +1,5 @@
-from data.base import CollectionResult
-from data.collection_state import (
+from stock_robot.data.base import CollectionResult
+from stock_robot.data.collection_state import (
     CACHE_STATE,
     RefreshRecord,
     ValueResult,
@@ -8,7 +8,7 @@ from data.collection_state import (
     record_consistent,
     with_result_state,
 )
-from data.schemas import DataCollectionRecord
+from stock_robot.data.schemas import DataCollectionRecord
 
 
 def test_cache_state_projection_covers_all_result_states():

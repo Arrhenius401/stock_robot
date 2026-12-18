@@ -3,14 +3,14 @@ from datetime import date, timedelta
 
 import pytest
 
-from analysis.scorers.bank import BankScorer
-from analysis.scorers.cyclical import CyclicalScorer
-from analysis.scorers.general import GeneralScorer
-from analysis.valuation import ValuationAnalyzer
-from analysis.valuation_rules import valuation_evidence
-from data.enrichers.industry_enricher import IndustryEnricher
-from data.enrichers.valuation_enricher import ValuationEnricher
-from data.schemas import (
+from stock_robot.analysis.scorers.bank import BankScorer
+from stock_robot.analysis.scorers.cyclical import CyclicalScorer
+from stock_robot.analysis.scorers.general import GeneralScorer
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.analysis.valuation_rules import valuation_evidence
+from stock_robot.data.processing.enrichers.industry_enricher import IndustryEnricher
+from stock_robot.data.processing.enrichers.valuation_enricher import ValuationEnricher
+from stock_robot.data.schemas import (
     AnalysisContext,
     DailyValuationPoint,
     DimensionSufficiency,
@@ -217,10 +217,10 @@ def test_verified_negative_valuation_preserves_weight_and_caps_signal(
 ):
     from datetime import datetime
 
-    from data.dividend_yield import A_TTM_BASIS
-    from data.schemas import AnalysisResult, PriceData
-    from report.scoring import assess_report_signal
-    from report.signal import SignalConfig
+    from stock_robot.data.processing.dividend_yield import A_TTM_BASIS
+    from stock_robot.data.schemas import AnalysisResult, PriceData
+    from stock_robot.report.scoring import assess_report_signal
+    from stock_robot.report.signal import SignalConfig
 
     day = date(2020, 4, 1)
     ctx = history_context(pe=pe, pb=pb, ps=None)
@@ -257,10 +257,10 @@ def test_verified_negative_valuation_preserves_weight_and_caps_signal(
 def test_a_share_short_valuation_history_score_and_signal(age, has_missing_date, points, score, signal):
     from datetime import datetime
 
-    from data.dividend_yield import A_TTM_BASIS
-    from data.schemas import AnalysisResult, PriceData
-    from report.scoring import assess_report_signal
-    from report.signal import SignalConfig
+    from stock_robot.data.processing.dividend_yield import A_TTM_BASIS
+    from stock_robot.data.schemas import AnalysisResult, PriceData
+    from stock_robot.report.scoring import assess_report_signal
+    from stock_robot.report.signal import SignalConfig
 
     day = date(2025, 12, 31)
     listed = day - timedelta(days=age)

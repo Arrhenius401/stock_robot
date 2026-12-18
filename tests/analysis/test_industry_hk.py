@@ -1,8 +1,8 @@
 """港股恒生 HSICS 行业分析四态测试。"""
-import analysis.industry as industry_module
-from analysis.industry import IndustryAnalyzer
-from data.hk_hsics_industry import HsicsMember
-from data.schemas import AnalysisContext, EnrichedIndustry, IndustryData
+import stock_robot.analysis.industry as industry_module
+from stock_robot.analysis.industry import IndustryAnalyzer
+from stock_robot.data.providers.hk_hsics_industry import HsicsMember
+from stock_robot.data.schemas import AnalysisContext, EnrichedIndustry, IndustryData
 
 MAPPED = {"00700.HK": HsicsMember(
     "00700.HK", "软件服务", "Information Technology", "mapped", True)}

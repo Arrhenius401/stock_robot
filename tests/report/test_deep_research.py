@@ -7,12 +7,12 @@ from math import isnan
 
 import pytest
 
-from analysis.deep_research import assess, dividends
-from analysis.deep_returns import path
-from data.deep_research import Company, ResearchData
-from data.financial_history import QUARTERS, Report
-from data.financial_snapshot import snapshot_from_reports
-from report.deep_research import Report as DeepReport
+from stock_robot.analysis.deep_research import assess, dividends
+from stock_robot.analysis.deep_returns import path
+from stock_robot.data.processing.financial_snapshot import snapshot_from_reports
+from stock_robot.data.providers.deep_research import Company, ResearchData
+from stock_robot.data.storage.financial_history import QUARTERS, Report
+from stock_robot.report.deep_research import Report as DeepReport
 
 
 def company(
@@ -246,8 +246,8 @@ async def test_offline_deep_research_isolated_from_standard_report(
 ):
     from httpx import ASGITransport, AsyncClient
 
-    from api.app import create_app
-    from data import deep_research
+    from stock_robot.data.providers import deep_research
+    from stock_robot.interfaces.api.app import create_app
 
     transport = ASGITransport(app=create_app())
     monkeypatch.setenv("STOCK_ROBOT_CATALOG", str(tmp_path / "absent.json"))

@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 
-from maintenance.report_retention import RETENTION_DAYS, sweep
+from stock_robot.maintenance.report_retention import RETENTION_DAYS, sweep
 
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=UTC).timestamp()
 LOCAL = datetime.now().astimezone().tzinfo

@@ -4,7 +4,7 @@ import os
 from copy import deepcopy
 from datetime import date, datetime, timedelta
 
-from utils.paths import runtime_path
+from stock_robot.core.paths import runtime_path
 
 os.environ["TQDM_DISABLE"] = "1"
 
@@ -20,11 +20,13 @@ from rich.table import Table
 console = Console()
 logger = logging.getLogger(__name__)
 
-from stock_robot.dividend_materials import prepare_dividends
-from stock_robot.dividend_research import dividend_research
-from stock_robot.metadata import APP_NAME, VERSION
-from stock_robot.stock_admission import admission_evaluate, style_evaluate
-from stock_robot.stock_archive import (
+from stock_robot.core.config import DEFAULT_CONFIG, Config
+from stock_robot.core.paths import resource_root, runtime_root
+from stock_robot.domains.stock.archive.stock_admission import (
+    admission_evaluate,
+    style_evaluate,
+)
+from stock_robot.domains.stock.archive.stock_archive import (
     apply_membership,
     cancel_draft,
     capture_evaluation,
@@ -33,17 +35,34 @@ from stock_robot.stock_archive import (
     list_evaluations,
     list_memberships,
 )
-from stock_robot.stock_capital_history import capital_history_command
-from stock_robot.stock_financial_facts import prepare_facts
-from stock_robot.stock_governance import (
+from stock_robot.domains.stock.archive.stock_official_roster import (
+    official_roster_command,
+)
+from stock_robot.domains.stock.dividend.dividend_materials import prepare_dividends
+from stock_robot.domains.stock.dividend.dividend_research import dividend_research
+from stock_robot.domains.stock.financial.stock_capital_history import (
+    capital_history_command,
+)
+from stock_robot.domains.stock.financial.stock_financial_facts import prepare_facts
+from stock_robot.domains.stock.financial.stock_structured_admission import (
+    structured_admission_command,
+)
+from stock_robot.domains.stock.financial.stock_structured_financial import (
+    structured_collect_command,
+    structured_screen_command,
+)
+from stock_robot.domains.stock.governance.stock_governance import (
     exchange_governance_rebuild,
     exchange_governance_update,
 )
-from stock_robot.stock_index_scope import index_scope_command
-from stock_robot.stock_market_context import market_window_command
-from stock_robot.stock_market_history import market_history_command
-from stock_robot.stock_official_roster import official_roster_command
-from stock_robot.stock_research import (
+from stock_robot.domains.stock.governance.stock_risk_warning import risk_warning_update
+from stock_robot.domains.stock.research.stock_market_context import (
+    market_window_command,
+)
+from stock_robot.domains.stock.research.stock_market_history import (
+    market_history_command,
+)
+from stock_robot.domains.stock.research.stock_research import (
     add_evidence,
     completion_apply,
     completion_plan,
@@ -52,8 +71,16 @@ from stock_robot.stock_research import (
     list_records,
     review_evidence,
 )
-from stock_robot.stock_risk_warning import risk_warning_update
-from stock_robot.stock_screening import (
+from stock_robot.domains.stock.research.stock_updates import (
+    dividend_update,
+    enqueue_update,
+    list_updates,
+    reference_update,
+    run_one_update,
+    turnover_update,
+)
+from stock_robot.domains.stock.screening.stock_index_scope import index_scope_command
+from stock_robot.domains.stock.screening.stock_screening import (
     evidence_prepare,
     peer_universe_prepare,
     screening_close_loop,
@@ -62,21 +89,7 @@ from stock_robot.stock_screening import (
     screening_show,
     screening_update,
 )
-from stock_robot.stock_structured_admission import structured_admission_command
-from stock_robot.stock_structured_financial import (
-    structured_collect_command,
-    structured_screen_command,
-)
-from stock_robot.stock_updates import (
-    dividend_update,
-    enqueue_update,
-    list_updates,
-    reference_update,
-    run_one_update,
-    turnover_update,
-)
-from utils.config import DEFAULT_CONFIG, Config
-from utils.paths import resource_root, runtime_root
+from stock_robot.metadata import APP_NAME, VERSION
 
 _RUNTIME_LOG_HANDLER_NAME = "stock-robot-runtime-log"
 
@@ -123,7 +136,7 @@ def _register_core_cleanup(core) -> None:
 
 def _register_llm(reg, config):
     """注册 LLM 后端（复用 bootstrap 构建逻辑，含重试/超时参数）"""
-    from api.bootstrap import build_llm
+    from stock_robot.interfaces.api.bootstrap import build_llm
 
     llm = build_llm(config)
     if llm is not None:
@@ -132,10 +145,10 @@ def _register_llm(reg, config):
 
 def _build_pipeline(llm_enabled=True):
     """构建管道"""
-    from api.bootstrap import build_analysis_registry
-    from core.pipeline import Pipeline
-    from data.collection_runtime import CollectionRuntime
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.core.pipeline import Pipeline
+    from stock_robot.data.collection_runtime import CollectionRuntime
+    from stock_robot.interfaces.api.bootstrap import build_analysis_registry
 
     config = Config()
     reg = build_analysis_registry()
@@ -150,8 +163,8 @@ def _build_pipeline(llm_enabled=True):
 
 def _get_cache():
     """获取缓存管理器"""
-    from data.cache import CacheManager
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.data.cache.manager import CacheManager
     config = Config()
     return CacheManager(db_path=runtime_path(config.config_dir, "cache.db"))
 
@@ -277,14 +290,14 @@ def help_command(ctx: click.Context, command_path: tuple[str, ...]) -> None:
 @click.option("--as-of", type=click.DateTime(formats=["%Y-%m-%d"]), help="用所选逐日模型生成指定收盘日的信号报告")
 def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_of=None):
     """分析股票并生成研报"""
-    from report.formatter import ReportFormatter
-    from utils.config import Config
-    from utils.symbols import (
+    from stock_robot.core.config import Config
+    from stock_robot.core.symbols import (
         normalize_symbol,
         resolve_name,
         symbol_market,
         validate_analyze_symbol,
     )
+    from stock_robot.report.formatter import ReportFormatter
 
     config = Config()
     if not _check_disclaimer(config):
@@ -302,7 +315,7 @@ def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_o
     market = symbol_market(symbol)
 
     if as_of:
-        from analysis.nitori import MODEL, TITLE, report_signal
+        from stock_robot.analysis.nitori import MODEL, TITLE, report_signal
 
         if market != "a-shares" or config.get("signal.model") != MODEL:
             raise click.ClickException("指定收盘日需要选择 Nitori 模型和 A 股代码")
@@ -350,7 +363,7 @@ def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_o
     market_env = None
     if with_market and market != "us":
         try:
-            from index.pipeline import IndexPipeline
+            from stock_robot.domains.index.pipeline import IndexPipeline
             index_pipeline = IndexPipeline()
             snapshot = index_pipeline.get_snapshot("000300")
             if snapshot:
@@ -358,9 +371,9 @@ def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_o
         except Exception:  # noqa: BLE001 — 大盘快照为可选信息，失败静默跳过
             logger.debug("大盘快照获取失败，跳过")
 
-    from report.payload import build_stock_payload
-    from report.scoring import build_report
-    from report.signal import load_signal_config
+    from stock_robot.report.payload import build_stock_payload
+    from stock_robot.report.scoring import build_report
+    from stock_robot.report.signal import load_signal_config
     signal_config = load_signal_config(config)
     report = build_report(symbol, name, results, commentary, ctx,
                           no_llm=not llm_enabled, market_env=market_env,
@@ -388,8 +401,8 @@ def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_o
               default=None, help="报告根目录（默认当前目录的 reports）")
 def gold(refresh_cache: bool, no_llm: bool, output: str, output_dir: Path | None) -> None:
     """生成以国内与国际金价为核心的黄金市场观察简报。"""
-    from gold.service import GoldService
-    from report.formatter import ReportFormatter
+    from stock_robot.domains.gold.service import GoldService
+    from stock_robot.report.formatter import ReportFormatter
 
     config = Config()
     if not _check_disclaimer(config):
@@ -411,14 +424,14 @@ def _render_index_report(report):
     """终端与下载报告复用同一渲染入口。"""
     from rich.markdown import Markdown
 
-    from index.build_single import render_index_report_markdown
+    from stock_robot.domains.index.build_single import render_index_report_markdown
 
     return Markdown(render_index_report_markdown(report))
 
 
 def _render_index_report_md(report) -> str:
     """渲染可保存的完整指数报告。"""
-    from index.build_single import render_index_report_markdown
+    from stock_robot.domains.index.build_single import render_index_report_markdown
 
     return render_index_report_markdown(report)
 
@@ -454,11 +467,11 @@ def index(symbols, style, output, compare_only):
     """分析指数并生成报告"""
     from dataclasses import asdict
 
-    from data.index_mapping import ETFIndexMapping, IndexMapping
-    from data.schemas import AnalysisTarget
-    from index.pipeline import IndexPipeline
-    from utils.config import Config
-    from utils.symbols import normalize_index_symbol, validate_index_symbol
+    from stock_robot.core.config import Config
+    from stock_robot.core.symbols import normalize_index_symbol, validate_index_symbol
+    from stock_robot.data.schemas import AnalysisTarget
+    from stock_robot.data.storage.index_mapping import ETFIndexMapping, IndexMapping
+    from stock_robot.domains.index.pipeline import IndexPipeline
 
     config = Config()
     if not _check_disclaimer(config):
@@ -498,7 +511,7 @@ def index(symbols, style, output, compare_only):
             official_index_code=entry.price_symbol if entry is not None and entry.provider == "hsi" else None,
         ))
 
-    from api.bootstrap import build_llm
+    from stock_robot.interfaces.api.bootstrap import build_llm
 
     pipeline = IndexPipeline(config=config, llm=build_llm(config))
     with _create_cli_progress() as progress:
@@ -517,7 +530,7 @@ def index(symbols, style, output, compare_only):
             if output == "terminal":
                 console.print(_render_index_report(report))
             elif output == "markdown":
-                from index.archives import save_index_report
+                from stock_robot.domains.index.archives import save_index_report
                 saved = save_index_report(report)
                 console.print(f"[green]报告已保存: {saved}[/green]")
 
@@ -539,13 +552,13 @@ def index(symbols, style, output, compare_only):
 @click.option("--benchmark", default=None, help="基准 ID（默认读配置 backtest.default_benchmark）")
 def backtest(symbol, strategy, start, end, benchmark):
     """对单只股票执行技术信号回测并输出可复现产物"""
-    from backtest.artifacts import write_backtest_artifacts
-    from backtest.data import BacktestDataError, HistoricalPriceProvider
-    from backtest.models import BacktestRequest
-    from backtest.runner import BacktestRunner
-    from backtest.strategy import StrategyConfigError, StrategyRepository
-    from data.akshare import AkShareAdapter
-    from utils.symbols import normalize_symbol, validate_symbol
+    from stock_robot.backtest.artifacts import write_backtest_artifacts
+    from stock_robot.backtest.data import BacktestDataError, HistoricalPriceProvider
+    from stock_robot.backtest.models import BacktestRequest
+    from stock_robot.backtest.runner import BacktestRunner
+    from stock_robot.backtest.strategy import StrategyConfigError, StrategyRepository
+    from stock_robot.core.symbols import normalize_symbol, validate_symbol
+    from stock_robot.data.providers.akshare import AkShareAdapter
 
     config = Config()
     if not _check_disclaimer(config):
@@ -560,14 +573,14 @@ def backtest(symbol, strategy, start, end, benchmark):
         sys.exit(1)
     symbol = normalize_symbol(symbol)
 
-    from analysis.nitori import MODEL
+    from stock_robot.analysis.nitori import MODEL
 
     if strategy == MODEL or (not strategy and config.get("signal.model") == MODEL):
         import json
         import sqlite3
         from uuid import uuid4
 
-        from backtest.nitori import replay
+        from stock_robot.backtest.nitori import replay
 
         if benchmark:
             raise click.ClickException("Nitori 逐股独立账户只统计绝对收益，请省略 --benchmark")
@@ -642,9 +655,9 @@ def backtest_monthly(input_file: Path, output: Path) -> None:
     """用离线时点快照回放 A 股三维月度信号。"""
     import json
 
-    from backtest.data import BacktestDataError
-    from backtest.monthly_replay import MonthlyReplayInput, replay_monthly
-    from report.signal import load_signal_config
+    from stock_robot.backtest.data import BacktestDataError
+    from stock_robot.backtest.monthly_replay import MonthlyReplayInput, replay_monthly
+    from stock_robot.report.signal import load_signal_config
 
     config = Config()
     if not _check_disclaimer(config):
@@ -675,8 +688,10 @@ def industry_mapping(action_or_symbol, resume, delay, verbose):
     migrate-placeholders → 将旧占位分类迁移为显式缺失；
     股票代码 → 单只秒级更新。
     """
-    from data.collection_state import make_refresh_record
-    from data.industry_mapping_builder import (
+    from stock_robot.core.config import Config
+    from stock_robot.core.symbols import normalize_symbol, validate_symbol
+    from stock_robot.data.collection_state import make_refresh_record
+    from stock_robot.data.storage.industry_mapping_builder import (
         IndustryMappingError,
         migrate_placeholder_rows,
         publish_candidate,
@@ -684,8 +699,6 @@ def industry_mapping(action_or_symbol, resume, delay, verbose):
         update_symbol,
         validate_sample,
     )
-    from utils.config import Config
-    from utils.symbols import normalize_symbol, validate_symbol
 
     config = Config()
     if not _check_disclaimer(config):
@@ -783,17 +796,21 @@ def hk_industry_refresh() -> None:
 
     from filelock import Timeout
 
-    from data.collection_state import make_refresh_record
-    from data.hk_hsics_industry import HsicsIndustryError, load_connect_symbols, refresh
-    from data.hk_stock_connect import (
-        HKStockConnectError,
-        fetch_sse_snapshot,
-        publish_snapshot,
-    )
-    from utils.paths import (
+    from stock_robot.core.paths import (
         hk_hsics_industry_path,
         hk_hsics_snapshot_path,
         hk_stock_connect_path,
+    )
+    from stock_robot.data.collection_state import make_refresh_record
+    from stock_robot.data.providers.hk_hsics_industry import (
+        HsicsIndustryError,
+        load_connect_symbols,
+        refresh,
+    )
+    from stock_robot.data.providers.hk_stock_connect import (
+        HKStockConnectError,
+        fetch_sse_snapshot,
+        publish_snapshot,
     )
 
     attempted_at = datetime.now().astimezone()
@@ -842,7 +859,7 @@ def config():
 @click.argument("value")
 def config_set(key, value):
     """设置配置项"""
-    from utils.config import Config
+    from stock_robot.core.config import Config
     cfg = Config()
     converted = _convert_value(value)
     cfg.set(key, converted)
@@ -853,7 +870,7 @@ def config_set(key, value):
 @click.argument("key")
 def config_get(key):
     """获取配置项"""
-    from utils.config import Config
+    from stock_robot.core.config import Config
     cfg = Config()
     val = cfg.get(key)
     console.print(f"{key} = {val}")
@@ -928,7 +945,7 @@ def _runtime_uvicorn_log_config(runtime_log_path: Path) -> dict:
     }
     log_config["loggers"]["uvicorn"]["handlers"].append("runtime_default")
     log_config["loggers"]["uvicorn.access"]["handlers"].append("runtime_access")
-    for name in ("api.auth_store", "api.web_listeners"):
+    for name in ("stock_robot.interfaces.api.auth_store", "stock_robot.interfaces.api.web_listeners"):
         # 控制台使用 Uvicorn 的默认输出，根记录器继续写入实例运行日志。
         log_config["loggers"][name] = {"handlers": ["default"], "propagate": True}
     return log_config
@@ -940,8 +957,8 @@ def _run_web_server(app, host: str, port: int, runtime_log_path: Path, *, state_
 
     import uvicorn
 
-    from api.web_access import WebAccess
-    from api.web_listeners import listeners
+    from stock_robot.interfaces.api.web_access import WebAccess
+    from stock_robot.interfaces.api.web_listeners import listeners
 
     # 监听器预检在 Uvicorn 启动前执行，先接入控制台日志。
     dictConfig(_runtime_uvicorn_log_config(runtime_log_path))
@@ -974,8 +991,8 @@ def set_web_password() -> None:
 
     from filelock import Timeout
 
-    from api.auth_store import AuthStore
-    from utils.paths import project_state_dir
+    from stock_robot.core.paths import project_state_dir
+    from stock_robot.interfaces.api.auth_store import AuthStore
 
     password = click.prompt("新密码", hide_input=True, confirmation_prompt="再次输入新密码")
     try:
@@ -991,10 +1008,10 @@ def set_web_password() -> None:
 @click.option("--port", default=None, type=int, help=f"监听端口（默认读配置 api.port，缺省 {DEFAULT_CONFIG['api']['port']}）")
 def run(host, port):
     """启动 Web API 服务（含 Web UI）"""
-    from api.app import create_app
-    from api.bootstrap import build_agent_core
-    from api.web_listeners import local_loopback
-    from maintenance.runner import MaintenanceRunner
+    from stock_robot.interfaces.api.app import create_app
+    from stock_robot.interfaces.api.bootstrap import build_agent_core
+    from stock_robot.interfaces.api.web_listeners import local_loopback
+    from stock_robot.maintenance.runner import MaintenanceRunner
 
     config = Config()
     bind_host, bind_port = _resolve_api_bind(host, port, config)
@@ -1034,13 +1051,13 @@ def run(host, port):
 @click.option("--verbose", "-v", is_flag=True, help="显示工具调用细节")
 def chat(ask, verbose):
     """进入 AI Agent 对话模式，支持复杂投研任务的自主拆解和分析"""
-    from agent.chat import ChatResponder
-    from agent.graph import DEFAULT_CHECKPOINT_DIR
-    from agent.memory import Memory
-    from agent.planner import Planner
-    from agent.react import ReActExecutor
-    from api.bootstrap import build_agent_core
-    from utils.config import Config
+    from stock_robot.ai.agent.chat import ChatResponder
+    from stock_robot.ai.agent.graph import DEFAULT_CHECKPOINT_DIR
+    from stock_robot.ai.agent.memory import Memory
+    from stock_robot.ai.agent.planner import Planner
+    from stock_robot.ai.agent.react import ReActExecutor
+    from stock_robot.core.config import Config
+    from stock_robot.interfaces.api.bootstrap import build_agent_core
 
     config = Config()
     core = build_agent_core(config)
@@ -1063,7 +1080,7 @@ def _run_agent_query(query, planner, executor, memory, chat_responder, verbose=F
     """单轮会话；分类与执行共享写入用户消息前的历史。"""
     import asyncio
 
-    from api.message_content import encode_message_content
+    from stock_robot.interfaces.api.message_content import encode_message_content
 
     history = memory.begin_user_turn(query)
 
@@ -1155,7 +1172,7 @@ def rag():
 def _create_rag_engine():
     """创建引擎，仅将明确缺失的可选包转成安装提示。"""
     try:
-        from rag.engine import RAGEngine
+        from stock_robot.ai.rag.engine import RAGEngine
 
         return RAGEngine()
     except ModuleNotFoundError as exc:
@@ -1342,10 +1359,10 @@ def subscribe_add(name, symbols, channel, push_time, kind, index_style):
     from datetime import datetime
     from typing import Any
 
-    from push.models import Subscription
-    from push.names import resolve_subscription
-    from push.store import PushStore
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.interfaces.push.models import Subscription
+    from stock_robot.interfaces.push.names import resolve_subscription
+    from stock_robot.interfaces.push.store import PushStore
 
     config = Config()
     store = PushStore(runtime_path(config.config_dir, "push.db"))
@@ -1374,8 +1391,8 @@ def subscribe_add(name, symbols, channel, push_time, kind, index_style):
 @subscribe.command("list")
 def subscribe_list():
     """列出全部订阅"""
-    from push.store import PushStore
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.interfaces.push.store import PushStore
 
     store = PushStore(runtime_path(Config().config_dir, "push.db"))
     table = Table(title="推送订阅")
@@ -1400,8 +1417,8 @@ def subscribe_list():
 @click.option("--id", "sub_id", type=int, required=True, help="订阅 ID")
 def subscribe_remove(sub_id):
     """删除订阅"""
-    from push.store import ActiveRunError, PushStore
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.interfaces.push.store import ActiveRunError, PushStore
 
     store = PushStore(runtime_path(Config().config_dir, "push.db"))
     try:
@@ -1429,8 +1446,8 @@ def subscribe_disable(sub_id):
 
 
 def _set_enabled(sub_id: int, enabled: bool):
-    from push.store import PushStore
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.interfaces.push.store import PushStore
 
     store = PushStore(runtime_path(Config().config_dir, "push.db"))
     sub = store.get(sub_id)
@@ -1448,9 +1465,13 @@ def _set_enabled(sub_id: int, enabled: bool):
 @click.option("--id", "sub_id", type=int, required=True, help="订阅 ID")
 def subscribe_run(sub_id):
     """手动触发一次推送（同步执行，耗时取决于标的数）"""
-    from push.executor import PushExecutor
-    from push.store import ActiveRunError, MissingSubscriptionError, PushStore
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.interfaces.push.executor import PushExecutor
+    from stock_robot.interfaces.push.store import (
+        ActiveRunError,
+        MissingSubscriptionError,
+        PushStore,
+    )
 
     config = Config()
     store = PushStore(runtime_path(config.config_dir, "push.db"))
@@ -1458,7 +1479,7 @@ def subscribe_run(sub_id):
     if sub is None:
         console.print(f"[red]订阅 #{sub_id} 不存在[/red]")
         return
-    from api.bootstrap import build_agent_core
+    from stock_robot.interfaces.api.bootstrap import build_agent_core
     core = build_agent_core(config)
     _register_core_cleanup(core)
     executor = PushExecutor(core, store, config)
@@ -1476,7 +1497,7 @@ def subscribe_run(sub_id):
 
 def _radar_services():
     """构建配置雷达的本地服务。"""
-    from radar.data import (
+    from stock_robot.domains.radar.data import (
         AkShareETFDataProvider,
         FallbackETFDataProvider,
         LocalETFDataProvider,
@@ -1485,9 +1506,9 @@ def _radar_services():
         SinaETFDataProvider,
         TencentETFDataProvider,
     )
-    from radar.refresh import RadarRefresher
-    from radar.store import RadarStore
-    from radar.universe import UniverseRepository
+    from stock_robot.domains.radar.refresh import RadarRefresher
+    from stock_robot.domains.radar.store import RadarStore
+    from stock_robot.domains.radar.universe import UniverseRepository
 
     config = Config()
     root = resource_root()
@@ -1551,7 +1572,7 @@ def radar_refresh(universe_id, full, as_of):
 @click.option("--date", "target_date", type=click.DateTime(formats=["%Y-%m-%d"]), default=None)
 def radar_collect(hour: int | None, minute: int | None, once: bool, universe: str | None, target_date: datetime | None):
     """兼容旧采集命令；单次与服务共用持久队列和执行锁。"""
-    from radar.collector_service import build_collector
+    from stock_robot.domains.radar.collector_service import build_collector
 
     if not once:
         # 旧启动器迁移完成前保留关闭标记，防止残留启动器唤起旧入口。
@@ -1581,10 +1602,10 @@ def _serve_radar_collector() -> None:
 
     from filelock import Timeout
 
-    from radar.collector_service import build_collector
+    from stock_robot.domains.radar.collector_service import build_collector
 
     worker = build_collector()
-    from radar.collector_startup import CollectorStartup
+    from stock_robot.domains.radar.collector_startup import CollectorStartup
 
     def migrate() -> None:
         migration = CollectorStartup(Path.cwd()).migrate_legacy(state_dir=worker.state_dir)
@@ -1615,7 +1636,7 @@ def radar_daemon():
 @radar.command("collector-status")
 def radar_collector_status():
     """显示持久计划及服务最近心跳，不启动采集。"""
-    from radar.collector_service import build_collector
+    from stock_robot.domains.radar.collector_service import build_collector
 
     worker = build_collector(refresh_calendar=False)
     settings = worker.store.settings()
@@ -1628,7 +1649,7 @@ def radar_collector_status():
 @click.option("--output", type=click.Path(path_type=Path), default=None)
 def radar_service_unit(user: str, output: Path | None):
     """生成 Linux systemd 模板，安装需部署人员执行。"""
-    from radar.collector_startup import CollectorStartup
+    from stock_robot.domains.radar.collector_startup import CollectorStartup
 
     startup = CollectorStartup(Path.cwd())
     try:
@@ -1647,7 +1668,7 @@ def radar_service_unit(user: str, output: Path | None):
 @click.option("--file", "source_file", type=click.Path(exists=True, dir_okay=False, path_type=Path), required=True, help="含日线的 CSV 文件")
 def radar_import_data(symbol: str, source_file: Path):
     """导入本地 ETF 日线，供离线刷新与回测优先使用。"""
-    from radar.data import LocalETFDataProvider, RadarDataError
+    from stock_robot.domains.radar.data import LocalETFDataProvider, RadarDataError
 
     config = Config()
     provider = LocalETFDataProvider(config.config_dir / "radar_local_data" / "etf")
@@ -1663,7 +1684,10 @@ def radar_import_data(symbol: str, source_file: Path):
 @click.option("--file", "source_file", type=click.Path(exists=True, dir_okay=False, path_type=Path), required=True, help="含日期和收盘价的 CSV 文件")
 def radar_import_benchmark(benchmark_id: str, source_file: Path):
     """导入本地基准日线，供离线回测和标的比较优先使用。"""
-    from radar.benchmarks import LocalBenchmarkStore, RadarBenchmarkError
+    from stock_robot.domains.radar.benchmarks import (
+        LocalBenchmarkStore,
+        RadarBenchmarkError,
+    )
 
     config = Config()
     store = LocalBenchmarkStore(config.config_dir / "radar_local_data" / "benchmarks")
@@ -1718,17 +1742,17 @@ def radar_backtest(universe_id, start, end, strategy, rerun):
     """运行 ETF 月度轮动研究回测并写入可审计产物。"""
     import pandas as pd
 
-    from radar.artifacts import (
+    from stock_robot.domains.radar.artifacts import (
         find_reusable_radar_backtest,
         write_radar_backtest_artifacts,
     )
-    from radar.backtest import run_monthly_rotation
-    from radar.benchmarks import (
+    from stock_robot.domains.radar.backtest import run_monthly_rotation
+    from stock_robot.domains.radar.benchmarks import (
         RadarBenchmarkError,
         fetch_benchmark_closes,
         load_benchmarks,
     )
-    from radar.data import (
+    from stock_robot.domains.radar.data import (
         AkShareETFDataProvider,
         FallbackETFDataProvider,
         LocalETFDataProvider,
@@ -1738,8 +1762,11 @@ def radar_backtest(universe_id, start, end, strategy, rerun):
         SinaETFDataProvider,
         TencentETFDataProvider,
     )
-    from radar.strategy import StrategyConfigError, StrategyRepository
-    from radar.universe import UniverseRepository
+    from stock_robot.domains.radar.strategy import (
+        StrategyConfigError,
+        StrategyRepository,
+    )
+    from stock_robot.domains.radar.universe import UniverseRepository
 
     config = Config()
     if not _check_disclaimer(config):
@@ -1798,8 +1825,8 @@ def radar_backtest(universe_id, start, end, strategy, rerun):
     ))
     data_start = start.date() - timedelta(days=500)
     try:
-        from radar.calendar import TradingCalendar
-        from radar.history import HistoryStore, HistorySynchronizer
+        from stock_robot.domains.radar.calendar import TradingCalendar
+        from stock_robot.domains.radar.history import HistoryStore, HistorySynchronizer
 
         calendar = TradingCalendar(runtime_path(config.config_dir, "radar_collector.db"))
         days = calendar.trading_days(data_start, end.date())
@@ -1883,7 +1910,7 @@ def radar_backtest(universe_id, start, end, strategy, rerun):
 @click.pass_context
 def radar_backtest_walkforward(ctx, universe_id, start, end, window_years, strategy, rerun):
     """按固定多窗口生成 ETF 策略稳健性报告。"""
-    from radar.walkforward import (
+    from stock_robot.domains.radar.walkforward import (
         fixed_windows,
         summarize_windows,
         write_walkforward_artifacts,

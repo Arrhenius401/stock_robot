@@ -4,7 +4,7 @@ from typing import Literal
 
 import pytest
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DimensionSufficiency,
@@ -12,9 +12,9 @@ from data.schemas import (
     PriceData,
     SufficiencyLevel,
 )
-from report.payload import build_stock_payload
-from report.quality import build_data_quality
-from report.signal import SignalConfig
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.quality import build_data_quality
+from stock_robot.report.signal import SignalConfig
 
 
 def hk_context():
@@ -44,10 +44,10 @@ def test_a_share_unscored_metrics_allow_fact_based_commentary_without_signal():
 
 @pytest.mark.parametrize("provider", ["openai", "claude"])
 def test_hk_shared_prompt_uses_real_metrics_without_scores(tmp_path, provider):
-    from core.pipeline import Pipeline
-    from core.registry import Registry
-    from llm.base import LLMBackend
-    from utils.config import Config
+    from stock_robot.ai.llm.base import LLMBackend
+    from stock_robot.core.config import Config
+    from stock_robot.core.pipeline import Pipeline
+    from stock_robot.core.registry import Registry
 
     class CapturingBackend(LLMBackend):
         prompt = ""

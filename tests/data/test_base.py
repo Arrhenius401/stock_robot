@@ -1,7 +1,7 @@
 from datetime import date
 
-from data.base import CollectionResult, DataSource
-from data.schemas import DataCollectionRecord, PriceData
+from stock_robot.data.base import CollectionResult, DataSource
+from stock_robot.data.schemas import DataCollectionRecord, PriceData
 
 
 class DiagnosticSource(DataSource):

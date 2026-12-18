@@ -1,8 +1,8 @@
 from datetime import date
 
-from analysis.sentiment import SentimentAnalyzer
-from data.enrichers.sentiment_enricher import SentimentEnricher
-from data.schemas import (
+from stock_robot.analysis.sentiment import SentimentAnalyzer
+from stock_robot.data.processing.enrichers.sentiment_enricher import SentimentEnricher
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,

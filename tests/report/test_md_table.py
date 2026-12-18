@@ -1,4 +1,4 @@
-from report.builder import _md_table
+from stock_robot.report.builder import _md_table
 
 
 class TestMdTableDict:

@@ -3,12 +3,12 @@ from datetime import datetime
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.base import CollectionResult, DataSource
-from data.hk_news import HK_TZ
-from data.schemas import DataCollectionRecord, ValuationData
-from utils.config import Config
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import CollectionResult, DataSource
+from stock_robot.data.providers.hk_news import HK_TZ
+from stock_robot.data.schemas import DataCollectionRecord, ValuationData
 
 
 class ResultSource(DataSource):
@@ -26,7 +26,7 @@ class ResultSource(DataSource):
 
 
 def make_pipeline(tmp_path, mocker, market, kind, result):
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     registry = Registry()
     registry.register_data_source(ResultSource(market, kind, result))
     return Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
@@ -49,7 +49,7 @@ def test_failed_a_valuation_does_not_write_cache(tmp_path, mocker, row):
 ])
 def test_invalid_valuation_retry_waits_one_second(tmp_path, mocker, row):
     pipe = make_pipeline(tmp_path, mocker, "a-shares", "valuation", CollectionResult([row]))
-    sleep = mocker.patch("core.pipeline.time.sleep")
+    sleep = mocker.patch("stock_robot.core.pipeline.time.sleep")
     ctx = pipe.collect("000001", "测试", data_types=["valuation"])
     assert ctx.collection_records["valuation"].result_state == "failed"
     assert sleep.call_args_list.count(mocker.call(1)) == 1

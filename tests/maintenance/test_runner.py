@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import pytest
 from filelock import FileLock
 
-from maintenance.runner import MaintenanceRunner
+from stock_robot.maintenance.runner import MaintenanceRunner
 
 
 class ConfigStub(dict):

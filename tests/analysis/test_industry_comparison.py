@@ -1,6 +1,6 @@
 """同行比较的统一证据与不计分回归。"""
-from analysis.industry import IndustryAnalyzer
-from data.schemas import AnalysisContext, EnrichedIndustry, IndustryData
+from stock_robot.analysis.industry import IndustryAnalyzer
+from stock_robot.data.schemas import AnalysisContext, EnrichedIndustry, IndustryData
 
 
 def test_industry_has_no_independent_score_even_with_config():

@@ -7,12 +7,12 @@ from html.parser import HTMLParser
 import pytest
 from markdown_it import MarkdownIt
 
-from report.formatter import (
+from stock_robot.report.formatter import (
     _news_text,
     format_hk_news_markdown,
     format_sentiment_risk_markdown,
 )
-from tests.api.test_static import _module_url, _run_node
+from tests.interfaces.api.test_static import _module_url, _run_node
 
 
 class ParsedMarkup(HTMLParser):
@@ -74,7 +74,7 @@ def test_full_news_output_keeps_title_date_media_evidence_and_real_backslash(for
 
 def test_web_markdown_preserves_text_entities_but_keeps_code_literal_and_html_inert(tmp_path):
     raw = r"百度集团-W (09888.HK) *星号* C:\reports\a_b.md <img src=x onerror=alert(1)>"
-    script = "const {renderMarkdown}=await import(" + json.dumps(_module_url("src/api/static/js/markdown.js")) + ");\n"
+    script = "const {renderMarkdown}=await import(" + json.dumps(_module_url("src/stock_robot/interfaces/api/static/js/markdown.js")) + ");\n"
     script += "const encoded=" + json.dumps(_news_text(raw), ensure_ascii=False) + ";\n"
     script += r'''
 const output=renderMarkdown(encoded);

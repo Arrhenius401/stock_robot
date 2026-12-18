@@ -6,34 +6,34 @@ from pathlib import Path
 import pytest
 import requests
 
-from analysis.financial import FinancialAnalyzer
-from analysis.industry import IndustryAnalyzer
-from analysis.sentiment import SentimentAnalyzer
-from analysis.technical import TechnicalAnalyzer
-from analysis.valuation import ValuationAnalyzer
-from api.report_library import get_report_detail, list_reports
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.akshare import AkShareAdapter
-from report.formatter import ReportFormatter
-from report.payload import build_stock_payload
-from report.scoring import build_report
-from utils.config import Config
-from utils.symbols import normalize_symbol, resolve_name, symbol_market
+from stock_robot.analysis.financial import FinancialAnalyzer
+from stock_robot.analysis.industry import IndustryAnalyzer
+from stock_robot.analysis.sentiment import SentimentAnalyzer
+from stock_robot.analysis.technical import TechnicalAnalyzer
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.core.symbols import normalize_symbol, resolve_name, symbol_market
+from stock_robot.data.providers.akshare import AkShareAdapter
+from stock_robot.interfaces.api.report_library import get_report_detail, list_reports
+from stock_robot.report.formatter import ReportFormatter
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.scoring import build_report
 
 RESOURCES = Path(__file__).parent / "resources"
 
 
 @pytest.mark.parametrize("cash_flow_failure", [False, True])
 def test_real_financial_rows_survive_price_outage_through_saved_report(tmp_path, monkeypatch, cash_flow_failure):
-    from data.fx_rates import FxRate
+    from stock_robot.data.providers.fx_rates import FxRate
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("data.fx_rates.rate_on",
+    monkeypatch.setattr("stock_robot.data.providers.fx_rates.rate_on",
                         lambda c, target="CNY", *, day: FxRate(c, target, 1.0, (day,)))
-    monkeypatch.setattr("data.fx_rates.average_rate",
+    monkeypatch.setattr("stock_robot.data.providers.fx_rates.average_rate",
                         lambda c, s, e, target="CNY": FxRate(c, target, 1.0, (s, e)))
-    monkeypatch.setattr("data.akshare.financial_report_directory", lambda code: [])
+    monkeypatch.setattr("stock_robot.data.providers.akshare.financial_report_directory", lambda code: [])
     snapshot = json.loads((RESOURCES / "data/eastmoney-00700-valuation-snapshot.json").read_text(encoding="utf-8"))
 
     class Response:
@@ -67,7 +67,7 @@ def test_real_financial_rows_survive_price_outage_through_saved_report(tmp_path,
 
     monkeypatch.setattr(requests, "get", get)
     monkeypatch.setattr(requests.Session, "get", lambda _session, url, **kwargs: get(url, **kwargs))
-    monkeypatch.setattr("data.hk_news.fetch_news", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr("stock_robot.data.providers.hk_news.fetch_news", lambda *_args, **_kwargs: None)
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
     for analyzer in (FinancialAnalyzer(), TechnicalAnalyzer(), ValuationAnalyzer(), IndustryAnalyzer(), SentimentAnalyzer()):

@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
-from index.source_probe import run_probe
+from stock_robot.domains.index.source_probe import run_probe
 
 
 def main() -> None:

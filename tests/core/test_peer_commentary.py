@@ -4,11 +4,11 @@ from copy import deepcopy
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.schemas import AnalysisContext, AnalysisResult
-from llm.base import LLMBackend
-from utils.config import Config
+from stock_robot.ai.llm.base import LLMBackend
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.schemas import AnalysisContext, AnalysisResult
 
 
 class CapturingBackend(LLMBackend):

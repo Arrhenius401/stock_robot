@@ -4,12 +4,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from analysis.config_loader import ConfigLoader
-from analysis.financial import FinancialAnalyzer
-from analysis.scorers.general import GeneralScorer
-from analysis.technical import TechnicalAnalyzer
-from analysis.valuation_rules import valuation_evidence
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.financial import FinancialAnalyzer
+from stock_robot.analysis.scorers.general import GeneralScorer
+from stock_robot.analysis.technical import TechnicalAnalyzer
+from stock_robot.analysis.valuation_rules import valuation_evidence
+from stock_robot.data.schemas import (
     AnalysisContext,
     DimensionSufficiency,
     EnrichedIndustry,
@@ -180,10 +180,10 @@ def test_financial_status_uses_applicable_scoring_coverage():
 
 
 def test_hk_nonconnect_uses_local_hsics_without_gaining_peers(mocker):
-    from data.hk_hsics_industry import HsicsMember
+    from stock_robot.data.providers.hk_hsics_industry import HsicsMember
 
     ctx = context()
-    mocker.patch("data.hk_hsics_industry.load_hsics_members", return_value={ctx.symbol:
+    mocker.patch("stock_robot.data.providers.hk_hsics_industry.load_hsics_members", return_value={ctx.symbol:
         HsicsMember(ctx.symbol, "银行", "Financials", "mapped", False)})
     config = ConfigLoader().load_for_context(ctx)
     assert config["meta"]["strategy_key"] == "BankScorer"
@@ -191,16 +191,16 @@ def test_hk_nonconnect_uses_local_hsics_without_gaining_peers(mocker):
 
 
 def test_hk_fallback_is_explicit(mocker):
-    mocker.patch("data.hk_hsics_industry.load_hsics_members", return_value={})
+    mocker.patch("stock_robot.data.providers.hk_hsics_industry.load_hsics_members", return_value={})
     config = ConfigLoader().load_for_context(context())
     assert config["meta"]["scoring_template_fallback"]
     assert "通用规则" in config["meta"]["scoring_template_source"]
 
 
 def test_hk_invalid_local_hsics_snapshot_falls_back(mocker, caplog):
-    from data.hk_hsics_industry import HsicsIndustryError
+    from stock_robot.data.providers.hk_hsics_industry import HsicsIndustryError
 
-    mocker.patch("data.hk_hsics_industry.load_hsics_members", side_effect=HsicsIndustryError("bad hash"))
+    mocker.patch("stock_robot.data.providers.hk_hsics_industry.load_hsics_members", side_effect=HsicsIndustryError("bad hash"))
     config = ConfigLoader().load_for_context(context())
     assert config["meta"]["scoring_template_fallback"]
     assert "HSICS" in caplog.text
