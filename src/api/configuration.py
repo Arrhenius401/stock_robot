@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from api.runtime import RuntimeManager
 from utils.config import DEFAULT_CONFIG, Config, ConfigRevisionConflict
+from utils.paths import runtime_path
 
 _CREDENTIAL_PATHS = {
     "llm.api_key": ("llm", "api_key"),
@@ -463,7 +464,7 @@ def create_configuration_router(
     def saved_response(config: Config, before_update: dict[str, Any], update: dict[str, Any], saved_revision: str):
         if "radar" in update:
             from radar.collector_store import CollectorStore
-            CollectorStore(config.config_dir / "radar_collector.db").settings()
+            CollectorStore(runtime_path(config.config_dir, "radar_collector.db")).settings()
         restart_required = _restart_required(update)
         applied = False
         reload_error: str | None = None

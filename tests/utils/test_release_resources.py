@@ -8,7 +8,7 @@ def test_source_resource_root_is_repository(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     root = paths.resource_root()
     assert root == Path(__file__).resolve().parents[2]
-    assert (root / "data/index_mapping.csv").is_file()
+    assert (root / "resources/datasets/index_mapping.csv").is_file()
 
 
 def test_installed_resources_are_read_only_defaults(monkeypatch, tmp_path):
@@ -33,4 +33,24 @@ def test_installed_resources_are_read_only_defaults(monkeypatch, tmp_path):
 
 
 def test_source_mapping_remains_at_existing_path():
-    assert paths.industry_mapping_path(writable=True) == paths.resource_root() / "data/industry_mapping.csv"
+    assert paths.industry_mapping_path(writable=True) == paths.resource_root() / "resources/datasets/industry_mapping.csv"
+
+
+def test_runtime_layout_and_legacy_conflict(tmp_path):
+    import pytest
+
+    new = paths.runtime_path(tmp_path, "radar.db")
+    assert new == tmp_path / "databases/radar.db"
+    assert paths.database_root(new) == tmp_path
+    old = tmp_path / "radar.db"
+    old.touch()
+    assert paths.runtime_path(tmp_path, "radar.db") == old
+    new.parent.mkdir()
+    new.touch()
+    with pytest.raises(RuntimeError, match="冲突"):
+        paths.runtime_path(tmp_path, "radar.db")
+    (tmp_path / "radar_collector.disabled").touch()
+    lock = paths.runtime_path(tmp_path, "radar_collector.service.lock")
+    (tmp_path / "radar_collector.disabled").unlink()
+    assert lock.parent == tmp_path
+    assert paths.runtime_path(tmp_path, "radar_collector.service.lock") == lock

@@ -52,7 +52,7 @@ def test_execution_lock_prevents_claiming_while_other_executor_runs(tmp_path):
     service = worker(tmp_path, lambda *args, **kwargs: 'snapshot')
     now = datetime.now(ZoneInfo('Asia/Shanghai')) + timedelta(seconds=2)
     service.enqueue_manual(now)
-    with FileLock(tmp_path / 'radar_collector.execute.lock'):
+    with FileLock(tmp_path / 'state/radar_collector.execute.lock'):
         assert service.execute_one(now) is False
     assert all(run['status'] == 'queued' for run in service.store.list_runs())
 

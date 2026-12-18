@@ -113,7 +113,7 @@ def write_walkforward_artifacts(
     """原子写入 P1 稳健性报告及其固定窗口配置。"""
     now = datetime.now().astimezone()
     run_id = f"{now:%Y%m%d_%H%M%S}"
-    final_dir = reports_dir / "radar_walkforwards" / "etf" / strategy_id / universe_id / f"{now:%Y-%m}" / run_id
+    final_dir = reports_dir / "radar/walkforwards" / "etf" / strategy_id / universe_id / f"{now:%Y-%m}" / run_id
     temporary = final_dir.parent / f"{run_id}.tmp"
     temporary.mkdir(parents=True, exist_ok=True)
     manifest = {

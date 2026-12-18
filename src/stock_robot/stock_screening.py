@@ -22,6 +22,7 @@ from radar.stocks.peer_universe import (
 from radar.stocks.screening_pipeline import ScreeningPipeline
 from radar.stocks.screening_web import project, read_snapshot
 from stock_robot.dividend_documents import _cutoff
+from utils.paths import runtime_path
 
 _DEFAULT_STATE = Path('.stock_robot')
 
@@ -62,7 +63,7 @@ def peer_universe_prepare(state_dir: Path, source_state_dir: Path, source_run: s
 
     state = _state(state_dir)
     try:
-        document, artifact_sha = read_scope_artifact(Path(source_state_dir) / 'radar.db', source_run)
+        document, artifact_sha = read_scope_artifact(runtime_path(Path(source_state_dir), 'radar.db'), source_run)
         payload = build_peer_universe(document, source_run_id=source_run, source_scope_sha256=artifact_sha,
                                       industry_mapping_sha256=industry_mapping_sha256(industry_mapping_path()),
                                       created_at=now_text())

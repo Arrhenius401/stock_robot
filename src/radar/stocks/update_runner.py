@@ -32,6 +32,7 @@ from radar.stocks.source_evidence import artifact_sources
 from radar.stocks.structured_collect import collect_structured_company_result
 from radar.stocks.turnover_source import collect_turnover_payload
 from radar.stocks.update_runs import StockUpdateStore
+from utils.paths import database_root
 
 logger = logging.getLogger(__name__)
 _MAX_ARTIFACT = 64 * 1024 * 1024
@@ -268,7 +269,7 @@ class StockUpdateRunner:
         calendar = trace.get('calendar') if isinstance(trace, dict) else None
         if not isinstance(calendar, dict):
             from radar.stocks.update_service import load_market_window
-            cached_days, cached_trace = load_market_window(self.store.research.db_path.parent, cutoff)
+            cached_days, cached_trace = load_market_window(database_root(self.store.research.db_path), cutoff)
             if days is not None and days != cached_days:
                 raise StockResearchError('手动窗口与本地交易日历不一致')
             days, trace = cached_days, cached_trace
@@ -392,7 +393,7 @@ class StockUpdateRunner:
         if task['rule_version'] != REFERENCE_VERSION:
             raise StockResearchError('基础资料任务规则版本不兼容')
         frozen = validate_reference_snapshot(task['input_snapshot'], task['pool_ids'], task['target_date'])
-        state = self.store.research.db_path.parent.absolute()
+        state = database_root(self.store.research.db_path).absolute()
         root = state / 'stock-updates/reference-snapshots' / uuid.uuid4().hex
         factory = self.reference_factory or ReferenceCollector
         collector = factory(state, self.cache_dir, root, frozen, date.fromisoformat(task['target_date']))

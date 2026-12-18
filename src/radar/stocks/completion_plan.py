@@ -18,6 +18,7 @@ from radar.stocks.dividend_structured import (
 from radar.stocks.financial_source import load_financial_source
 from radar.stocks.financial_task import read_financial_artifact
 from radar.stocks.turnover_source import load_turnover_source
+from utils.paths import database_root
 
 PLAN_VERSION = 'completion-plan-v1'
 PENDING = {'pending_verification', 'unavailable'}
@@ -52,7 +53,7 @@ def _dividend_annual(db: Path, symbol: str, as_of: date) -> list[dict[str, Any]]
             item = next((entry for entry in reversed(items) if entry.get('scope') == 'dividend:' + symbol), None)
             if item is None:
                 continue
-            payload = read_financial_artifact(item, db.parent / 'stock-updates/artifacts')
+            payload = read_financial_artifact(item, database_root(db) / 'stock-updates/artifacts')
             sources = payload['collection']['sources']
             candidates = []
             try:

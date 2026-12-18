@@ -28,6 +28,7 @@ from radar.stocks.research_store import (
     _symbol,
 )
 from radar.stocks.turnover_source import load_turnover_source
+from utils.paths import database_root
 
 
 def _copy(value: Any) -> Any:
@@ -240,7 +241,7 @@ class StockEvaluationStore:
                     raise StockRevisionConflict(f'公司财务来源已变化：{symbol}')
             if 'market_value_source' in entry:
                 cutoff = date.fromisoformat(entry['market_value_as_of'])
-                live_market = load_market_value_source(self.research.db_path.parent, symbol, cutoff, db=self.research.db_path)
+                live_market = load_market_value_source(database_root(self.research.db_path), symbol, cutoff, db=self.research.db_path)
                 if _json(live_market) != _json(entry['market_value_source']):
                     raise StockRevisionConflict(f'公司市值来源已变化：{symbol}')
             for key, day_key, loader in (
@@ -249,19 +250,19 @@ class StockEvaluationStore:
                     ('growth_source', 'growth_as_of', load_growth_source)):
                 if key in entry:
                     if key == 'growth_source':
-                        loaded = load_growth_source(self.research.db_path.parent, symbol, date.fromisoformat(entry[day_key]), db=self.research.db_path)
+                        loaded = load_growth_source(database_root(self.research.db_path), symbol, date.fromisoformat(entry[day_key]), db=self.research.db_path)
                     else:
-                        loaded = loader(self.research.db_path.parent, symbol, date.fromisoformat(entry[day_key]), db=self.research.db_path)
+                        loaded = loader(database_root(self.research.db_path), symbol, date.fromisoformat(entry[day_key]), db=self.research.db_path)
                     if _json(loaded) != _json(entry[key]):
                         raise StockRevisionConflict(f'上市或行业来源已变化：{symbol}')
             if 'governance_source' in entry:
                 cutoff = date.fromisoformat(entry['governance_as_of'])
-                live_governance = load_exchange_governance_source(self.research.db_path.parent, symbol, cutoff)
+                live_governance = load_exchange_governance_source(database_root(self.research.db_path), symbol, cutoff)
                 if _json(live_governance) != _json(entry['governance_source']):
                     raise StockRevisionConflict(f'公司治理来源已变化：{symbol}')
             if 'leadership_source' in entry:
                 cutoff = date.fromisoformat(entry['leadership_as_of'])
-                live_leadership = load_leadership_source(self.research.db_path.parent, symbol, cutoff)
+                live_leadership = load_leadership_source(database_root(self.research.db_path), symbol, cutoff)
                 if _json(live_leadership) != _json(entry['leadership_source']):
                     raise StockRevisionConflict(f'公司行业地位来源已变化：{symbol}')
             if full:

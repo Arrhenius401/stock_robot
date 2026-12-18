@@ -12,13 +12,14 @@ from radar.stocks.growth_research import calculate_growth_research
 from radar.stocks.market_value_registry import _bytes, _path, _reference
 from radar.stocks.market_value_source import _scope
 from radar.stocks.structured_collect import _json, _safe_path
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
 
 def load_growth_source(state_dir: Path, symbol: str, as_of: date, *, db: Path | None = None) -> dict[str, Any]:
     """适用财务任务优先；存在新任务时，旧登记不得掩盖失败或未处理。"""
-    database = db if db is not None else state_dir / 'radar.db'
+    database = db if db is not None else runtime_path(state_dir, 'radar.db')
     selected = load_financial_task(database, symbol, as_of)
     if 'run_id' not in selected.source:
         return _load_registered_growth(state_dir, symbol, as_of)

@@ -11,14 +11,19 @@ class BuildPy(build_py):
         target = Path(self.build_lib) / "stock_robot/resources"
         # 精确白名单避免将本地凭据、候选映射、报告或缓存带入发布包。
         resources = [*sorted((root / "config").rglob("*.yaml"))]
-        resources.extend(root / "data" / name for name in (
+        resources.extend(root / "resources/datasets" / name for name in (
             "industry_mapping.csv", "eastmoney_sw_mapping.csv", "index_mapping.csv", "etf_index_mapping.csv",
             "hk_stock_connect.snapshot.json", "hk_hsics_industry.csv",
             "hk_hsics_industry.snapshot.json",
         ))
-        resources.extend((root / "models/nitori/twin-250/v1").glob("*.json"))
+        resources.extend((root / "resources/models/nitori/twin-250/v1").glob("*.json"))
         resources.append(root / "scripts/run-radar-collector.py")
         for source in resources:
-            destination = target / source.relative_to(root)
+            relative = source.relative_to(root)
+            if relative.parts[:2] == ("resources", "datasets"):
+                relative = Path("data") / source.name
+            elif relative.parts[0] == "resources":
+                relative = source.relative_to(root / "resources")
+            destination = target / relative
             self.mkpath(str(destination.parent))
             self.copy_file(str(source), str(destination))

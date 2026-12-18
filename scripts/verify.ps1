@@ -92,6 +92,12 @@ foreach ($file in $changedFiles) {
         Add-UniqueTarget $testTargets "tests/test_distribution.py"
         continue
     }
+    if ($path.StartsWith("resources\datasets\") -or $path.StartsWith("resources\models\")) {
+        Add-UniqueTarget $testTargets "tests/utils/test_release_resources.py"
+        Add-UniqueTarget $testTargets "tests/test_distribution.py"
+        Add-UniqueTarget $testTargets "tests/data/test_industry_classifier.py"
+        continue
+    }
     if ($path -in @("src\stock_robot\_build.py", "MANIFEST.in")) {
         Add-UniqueTarget $testTargets "tests/test_distribution.py"
         continue
@@ -118,16 +124,16 @@ foreach ($file in $changedFiles) {
         Add-UniqueTarget $testTargets "tests/test_cli.py"
         continue
     }
-    if ($path -in @("scripts\verify.ps1", "scripts\verify-runtime.py")) {
+    if ($path -in @("scripts\verify.ps1", "scripts\verify\verify-runtime.py")) {
         Add-UniqueTarget $testTargets "tests/test_verify_script.py"
         continue
     }
-    if ($path -eq "scripts\check-data-entrypoints.py") {
+    if ($path -eq "scripts\verify\check-data-entrypoints.py") {
         Add-UniqueTarget $testTargets "tests/test_data_entrypoints.py"
         continue
     }
-    if ($path -eq "scripts\probe-index-sources.py") {
-        Add-UniqueTarget $pythonTargets "scripts/probe-index-sources.py"
+    if ($path -eq "scripts\research\probe-index-sources.py") {
+        Add-UniqueTarget $pythonTargets "scripts/research/probe-index-sources.py"
         Add-UniqueTarget $testTargets "tests/index/test_source_probe.py"
         continue
     }
@@ -136,7 +142,7 @@ foreach ($file in $changedFiles) {
         Add-UniqueTarget $testTargets "tests/radar/test_collector_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\dividend_payout.py", "src\stock_robot\dividend_research.py", "scripts\research-stock-dividends.py", "tests\resources\radar\stock-dividend-evidence.json")) {
+    if ($path -in @("src\radar\stocks\dividend_payout.py", "src\stock_robot\dividend_research.py", "scripts\research\research-stock-dividends.py", "tests\resources\radar\stock-dividend-evidence.json")) {
         Add-UniqueTarget $testTargets "tests/radar/test_stock_dividend_payout.py"
         Add-UniqueTarget $testTargets "tests/radar/test_dividend_research_cli.py"
         continue
@@ -642,14 +648,14 @@ try {
     $env:PYTHONPATH = "$(Join-Path $repositoryRoot 'src');$repositoryRoot"
     New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
     if ($pythonTargets.Count -gt 0 -or $testTargets.Count -gt 0) {
-        if (-not (Test-Path -LiteralPath $pythonPath)) { throw "未找到项目 Python：$pythonPath。请先执行 .\scripts\bootstrap-dev.ps1。" }
+        if (-not (Test-Path -LiteralPath $pythonPath)) { throw "未找到项目 Python：$pythonPath。请先执行 .\scripts\dev\bootstrap-dev.ps1。" }
         $pyrightConfig = Join-Path $runDirectory "pyrightconfig.json"
-        & $pythonPath (Join-Path $repositoryRoot "scripts/verify-runtime.py") --root $repositoryRoot --runtime $venvRoot --output $pyrightConfig
+        & $pythonPath (Join-Path $repositoryRoot "scripts/verify/verify-runtime.py") --root $repositoryRoot --runtime $venvRoot --output $pyrightConfig
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($pythonTargets.Count -gt 0) {
         foreach ($toolPath in @($ruffPath, $pyrightPath)) {
-            if (-not (Test-Path -LiteralPath $toolPath)) { throw "未找到开发工具：$toolPath。请先执行 .\scripts\bootstrap-dev.ps1。" }
+            if (-not (Test-Path -LiteralPath $toolPath)) { throw "未找到开发工具：$toolPath。请先执行 .\scripts\dev\bootstrap-dev.ps1。" }
         }
         & $ruffPath check @pythonTargets
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -657,7 +663,7 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } else { Write-Host "本次没有 Python 改动，跳过 Ruff 与 Pyright。" }
     if ($requiresFullSuite -or $pythonTargets.Count -gt 0) {
-        & $pythonPath (Join-Path $repositoryRoot "scripts/check-data-entrypoints.py")
+        & $pythonPath (Join-Path $repositoryRoot "scripts/verify/check-data-entrypoints.py")
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($testTargets.Count -gt 0) {

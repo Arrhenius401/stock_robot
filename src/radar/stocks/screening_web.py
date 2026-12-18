@@ -28,6 +28,7 @@ from radar.stocks.financial_source import load_financial_task
 from radar.stocks.formal_rules import FORMAL_RULE_VERSION
 from radar.stocks.research_store import StockRevisionConflict
 from radar.stocks.screening_web_cash import completion_cash_verdict
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,7 @@ class ScreeningService:
         snap = self.snapshot(pool)
         if snap is None:
             raise ValueError('请先更新股票池，生成完整筛选结果')
-        plan = build_completion_plan(details(snap['report'], pool), self.state/'radar.db',
+        plan = build_completion_plan(details(snap['report'], pool), runtime_path(self.state, 'radar.db'),
                                      date.fromisoformat(snap['as_of']), pools={pool})
         # 计划绑定整个快照，防止相同缺项掩盖公司结果或范围变化。
         pending = [row for row in project(snap['report'], pool) if row['status'] == 'pending']
@@ -278,7 +279,7 @@ class ScreeningService:
                 run = apply_plan(plan, yes=True, providers={
                     'annual_report': lambda symbol, name, years: annual_archive_provider(
                         symbol, name, years, cutoff, workspace/'annual'),
-                    'turnover': turnover_source_provider(self.state/'radar.db', self.state/'stock-updates/cache')},
+                    'turnover': turnover_source_provider(runtime_path(self.state, 'radar.db'), self.state/'stock-updates/cache')},
                     on_progress=lambda done, total, items: progress(done, total, items))
                 run_path = workspace/'run.json'
                 run_path.write_text(json.dumps(run, ensure_ascii=False), encoding='utf-8')
@@ -292,7 +293,7 @@ class ScreeningService:
                                         continue
                                     outcome = override['result']
                                     if override['condition'] == 'cash_review' and outcome == 'passed':
-                                        selected = load_financial_task(self.state/'radar.db', item['symbol'], cutoff)
+                                        selected = load_financial_task(runtime_path(self.state, 'radar.db'), item['symbol'], cutoff)
                                         original = item.get('financial_source') or {}
                                         completed = next((r for r in run['items'] if r.get('symbol') == item['symbol']
                                                           and r.get('condition') == 'cash_review'), {})

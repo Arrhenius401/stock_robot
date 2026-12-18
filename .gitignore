@@ -23,3 +23,7 @@ reports/
 data/industry_mapping.lock
 data/industry_mapping.candidate.csv
 data/industry_mapping.candidate.state.json
+
+/resources/datasets/industry_mapping.lock
+/resources/datasets/industry_mapping.candidate.csv
+/resources/datasets/industry_mapping.candidate.state.json

@@ -20,6 +20,7 @@ from radar.stocks.eastmoney_history import (
 )
 from radar.stocks.financial_task import read_financial_artifact
 from radar.stocks.research_store import _id, _sha, _symbol
+from utils.paths import database_root
 
 VERSION = 'stock-turnover-review-v2'
 SUPPORTED_VERSIONS = {VERSION, 'stock-turnover-review-v1'}
@@ -86,7 +87,7 @@ def load_turnover_source(db: Path, symbol: str, as_of: date) -> dict[str, Any]:
             if item.get('status') != 'completed':
                 source['status'] = 'partial'
                 return source
-            payload = read_financial_artifact(item, db.parent/'stock-updates/artifacts')
+            payload = read_financial_artifact(item, database_root(db)/'stock-updates/artifacts')
             source['payload'] = verify_turnover_payload(payload, symbol, row['target_date'])
             source['window_days'] = payload['window']
             source['calendar_sha256'] = payload['calendar']['snapshot_sha256']
@@ -95,7 +96,7 @@ def load_turnover_source(db: Path, symbol: str, as_of: date) -> dict[str, Any]:
             source['status'] = 'current' if row['target_date'] == as_of.isoformat() and fetched <= as_of else 'historical'
             if source['status'] == 'current':
                 from radar.stocks.update_service import load_market_window
-                days, trace = load_market_window(db.parent, as_of)
+                days, trace = load_market_window(database_root(db), as_of)
                 calendar = trace.get('calendar') if isinstance(trace, dict) else None
                 if (days is None or [day.isoformat() for day in days] != payload['window']
                         or not isinstance(calendar, dict) or calendar.get('snapshot_sha256') != source['calendar_sha256']):

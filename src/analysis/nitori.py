@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from utils.paths import resource_root
+from utils.paths import model_dir
 
 MODEL = "nitori-twin-250-v1"
 TITLE = "Nitori Twin 250 v1"
@@ -18,7 +18,7 @@ TITLE = "Nitori Twin 250 v1"
 
 @lru_cache(maxsize=1)
 def _models() -> tuple[dict, ...]:
-    root = resource_root() / "models/nitori/twin-250/v1"
+    root = model_dir() / "nitori/twin-250/v1"
     hashes = json.loads((root / "manifest.json").read_bytes())["artifacts_sha256"]
     models = []
     for name in ("model-250-q0.10.json", "model-250-q0.25.json"):

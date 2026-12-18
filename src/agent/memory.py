@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict
 
 from agent.tools import model_tool_message
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 
 class MemoryMessage(TypedDict):
@@ -32,7 +32,7 @@ class Memory:
         self.session_id = session_id
         self._message_store = message_store
         if facts_path is None:
-            facts_path = project_state_dir() / "agent_facts.json"
+            facts_path = runtime_path(project_state_dir(), "agent_facts.json")
         self._facts_path = Path(facts_path)
         self._load_facts()
 

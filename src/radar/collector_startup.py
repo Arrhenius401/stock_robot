@@ -17,7 +17,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 
 from stock_robot.metadata import APP_NAME
-from utils.paths import resource_root
+from utils.paths import resource_root, runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -277,7 +277,7 @@ class CollectorStartup:
                                   "launcher_matched": False, "stopped_process_ids": [], "active_legacy_process_ids": [], "process_verification_failed": False, "unsafe_overlap": False, "marker_retained": False}
         if self.platform != "win32":
             return result
-        marker = Path(state_dir) / "radar_collector.disabled"
+        marker = runtime_path(Path(state_dir), "radar_collector.disabled")
         if startup_directory is None:
             app_data = os.environ.get("APPDATA")
             startup_directory = (Path(app_data) if app_data else Path.home() / "AppData/Roaming") / "Microsoft/Windows/Start Menu/Programs/Startup"

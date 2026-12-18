@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 from filelock import FileLock
 
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 DEFAULT_CONFIG = {
     "analysis": {"extra_enabled": False},
@@ -112,7 +112,7 @@ class Config:
         self._config_dir.mkdir(parents=True, exist_ok=True)
         self._config_path = self._config_dir / "config.yaml"
         self._write_lock = FileLock(str(self._config_path) + ".lock", timeout=30)
-        self._collector_db_path = collector_db_path or self._config_dir / "radar_collector.db"
+        self._collector_db_path = collector_db_path or runtime_path(self._config_dir, "radar_collector.db")
         self.data: dict[str, Any] = self._load()
 
     def _load(self) -> dict[str, Any]:

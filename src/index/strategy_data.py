@@ -26,6 +26,7 @@ from data.schemas import (
     StrategySnapshot,
 )
 from data.source_files import SourceFileReceipt, ingest_source_file
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ class StrategyDataProvider:
     def __init__(self, cache_path: Path | None = None, timeout: float = 12, max_workers: int = 4):
         if cache_path is None:
             from utils.config import Config
-            cache_path = Config().config_dir / "strategy_cache.db"
+            cache_path = runtime_path(Config().config_dir, "strategy_cache.db")
         self._cache = CacheManager(cache_path)
         self.timeout = timeout
         self.max_workers = min(max(max_workers, 1), 4)

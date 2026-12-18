@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from utils.config import Config, ConfigRevisionConflict
+from utils.paths import database_root
 
 
 class CollectorRevisionConflict(ValueError):
@@ -85,7 +86,7 @@ class CollectorStore:
                     conn.execute(f"ALTER TABLE collector_runtime ADD COLUMN {name} TEXT")
             legacy = dict(conn.execute("SELECT enabled,hour,minute FROM collector_settings WHERE singleton=1").fetchone())
             legacy["enabled"] = bool(legacy["enabled"])
-        config = Config(config_dir=self.db_path.parent, collector_db_path=self.db_path)
+        config = Config(config_dir=database_root(self.db_path), collector_db_path=self.db_path)
         config.migrate_collector(legacy)
 
     def record(self, universe_id: str, status: str, result: str | None = None) -> None:
@@ -174,7 +175,7 @@ class CollectorStore:
 
     def settings(self) -> dict[str, Any]:
         """每次从 YAML 读取，使独立守护进程观察配置变化。"""
-        config = Config(config_dir=self.db_path.parent)
+        config = Config(config_dir=database_root(self.db_path))
         with config.write_lock():
             config.reload()
             result = dict(config.get("radar.collector"))
@@ -187,7 +188,7 @@ class CollectorStore:
         """带修订号更新；关闭只取消自动任务。"""
         if not isinstance(enabled, bool) or type(hour) is not int or type(minute) is not int or not 0 <= hour <= 23 or not 0 <= minute <= 59:
             raise ValueError("无效的自动采集设置")
-        config = Config(config_dir=self.db_path.parent)
+        config = Config(config_dir=database_root(self.db_path))
         try:
             config.update({"radar": {"collector": {"enabled": enabled, "hour": hour, "minute": minute}}}, revision=revision)
         except ConfigRevisionConflict as exc:
@@ -337,7 +338,7 @@ class CollectorStore:
     def retry(self, run_id: str, manual: bool = True, now: datetime | None = None) -> dict[str, Any]:
         """仅重置失败项，自动重试最多三次，人工重试重新获得预算。"""
         instant = _instant(now)
-        enabled = Config(config_dir=self.db_path.parent).get("radar.collector.enabled")
+        enabled = Config(config_dir=database_root(self.db_path)).get("radar.collector.enabled")
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT status,attempt,source FROM collector_runs WHERE id=?", (run_id,)).fetchone()

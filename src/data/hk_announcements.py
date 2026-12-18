@@ -13,7 +13,7 @@ from data.collection_runtime import current_cache
 from data.collection_runtime import get as collection_get
 from data.collection_state import ValueResult, make_record
 from data.hk_news import HK_TZ
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 logger = logging.getLogger(__name__)
 BASE = "https://www1.hkexnews.hk"
@@ -68,7 +68,7 @@ def fetch_announcement_text(url: str, *, published_on: str | None = None) -> str
             return ""
         response = collection_get(url, timeout=12)
         response.raise_for_status()
-        cache = current_cache() or CacheManager(project_state_dir() / "cache.db")
+        cache = current_cache() or CacheManager(runtime_path(project_state_dir(), "cache.db"))
         return publish_pdf_excerpt(response.content, url, cache, published_on=published_on, max_pages=5)
     except Exception as exc:  # noqa: BLE001 — PDF/网络边界，正文失败保留元数据
         logger.warning("公告正文提取失败 %s：%s", url, type(exc).__name__)

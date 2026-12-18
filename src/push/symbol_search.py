@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from data.index_mapping import IndexMapping
+from utils.paths import runtime_path
 from utils.symbols import normalize_symbol, validate_symbol
 
 logger = logging.getLogger(__name__)
@@ -113,7 +114,7 @@ class StockNameCatalog:
 
 
 def _catalog(config_dir: Path) -> StockNameCatalog:
-    path = (config_dir / "push_stock_names.json").resolve()
+    path = (runtime_path(config_dir, "push_stock_names.json")).resolve()
     with _CATALOGS_LOCK:
         if path not in _CATALOGS:
             _CATALOGS[path] = StockNameCatalog(path)

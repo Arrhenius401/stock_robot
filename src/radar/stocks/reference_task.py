@@ -13,6 +13,7 @@ from radar.stocks.financial_task import read_financial_artifact
 from radar.stocks.index_scope import POOL_INDEX_CODES
 from radar.stocks.market_value_source import _scope
 from radar.stocks.research_store import StockResearchError, _id, _sha, _symbol, _text
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 REFERENCE_VERSION = 'stock-reference-review-v1'
@@ -102,7 +103,7 @@ def select_reference_manifest(state: Path, symbol: str, as_of: date, channel: st
     if type(as_of) is not date:
         raise ValueError('评估日期无效')
     symbol = _symbol(symbol)
-    database = db if db is not None else state / 'radar.db'
+    database = db if db is not None else runtime_path(state, 'radar.db')
     if not database.is_file():
         return None, None
     with closing(sqlite3.connect(database.resolve().as_uri() + '?mode=ro', uri=True, timeout=5)) as connection:

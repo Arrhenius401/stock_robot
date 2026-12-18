@@ -21,7 +21,7 @@ def main() -> None:
     parser.add_argument("--keep-raw", action="store_true", help="限期保留诊断原件")
     args = parser.parse_args()
     try:
-        root = Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[2]
         output = args.output or root / "tmp" / f"index-probe-{uuid4().hex}"
         result = run_probe(args.symbol, args.source, args.date, output,
                            root=root, provider=args.provider,

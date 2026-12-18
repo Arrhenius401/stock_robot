@@ -12,13 +12,14 @@ from typing import Any
 from radar.calendar import CalendarUnavailable, TradingCalendar
 from radar.stocks.market_context import prepare_market_window
 from radar.stocks.update_runner import StockUpdateRunner
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
 
 def load_market_window(state_dir: Path, as_of: date) -> tuple[list[date] | None, Any]:
     """缺少缓存时明确未知，不联网补日历。"""
-    calendar = TradingCalendar(state_dir / 'radar_collector.db', refresh_enabled=False)
+    calendar = TradingCalendar(runtime_path(state_dir, 'radar_collector.db'), refresh_enabled=False)
     try:
         trace = prepare_market_window(calendar, as_of, now=datetime.now().astimezone())
     except CalendarUnavailable as exc:

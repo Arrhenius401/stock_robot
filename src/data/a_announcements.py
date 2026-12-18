@@ -10,7 +10,7 @@ from data.cache import CacheManager
 from data.collection_runtime import get as collection_get
 from data.collection_runtime import refresh_requested
 from data.collection_state import ValueResult, make_record
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 CONTENT_URL = "https://np-cnotice-stock.eastmoney.com/api/content/ann"
 SOURCE = "东方财富公告正文"
@@ -36,7 +36,7 @@ def _content(art_code: str) -> str:
 
 def fetch_notice_content(art_code: str, *, cache: CacheManager | None = None) -> str:
     """按公告标识持久缓存成功正文，失败不写入缓存。"""
-    store = cache if cache is not None else CacheManager(project_state_dir() / "cache.db")
+    store = cache if cache is not None else CacheManager(runtime_path(project_state_dir(), "cache.db"))
     cached = store.get("a_announcement_content", art_code, "v1") if not refresh_requested() else None
     if cached:
         return cached
@@ -47,7 +47,7 @@ def fetch_notice_content(art_code: str, *, cache: CacheManager | None = None) ->
 
 def fetch_notice_content_result(art_code: str) -> ValueResult[str]:
     try:
-        store = CacheManager(project_state_dir() / "cache.db")
+        store = CacheManager(runtime_path(project_state_dir(), "cache.db"))
         before = store.get_entry("a_announcement_content", art_code, "v1")
         content = fetch_notice_content(art_code, cache=store)
         saved = store.get_entry("a_announcement_content", art_code, "v1")

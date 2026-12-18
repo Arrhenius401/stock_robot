@@ -8,7 +8,7 @@ from typing import Any
 from rag.embedding import EmbeddingProvider, create_embedding_provider
 from rag.ingestion import IngestionPipeline
 from rag.retrieval import RetrievalPipeline
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +50,7 @@ class RAGEngine:
     ):
         import chromadb
 
-        persist_path = persist_dir or str(project_state_dir() / "chroma")
+        persist_path = persist_dir or str(runtime_path(project_state_dir(), "chroma"))
         Path(persist_path).mkdir(parents=True, exist_ok=True)
 
         self._client = chromadb.PersistentClient(path=persist_path)

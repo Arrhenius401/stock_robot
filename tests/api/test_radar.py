@@ -62,7 +62,7 @@ def test_radar_collector_autostart_is_local_only_and_returns_scheduler_state(tmp
 
         def set_enabled(self, enabled: bool):
             self.enabled = enabled
-            CollectorStore(config.config_dir / "radar_collector.db").record_started(worker_id="fake-new-worker")
+            CollectorStore(config.config_dir / "databases/radar_collector.db").record_started(worker_id="fake-new-worker")
             return self.status()
 
     fake = FakeAutostart()

@@ -14,6 +14,7 @@ from llm.budget import (
     remaining_time,
 )
 from llm.transport import deadline_http_client
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +124,7 @@ class ClaudeAdapter(LLMBackend):
             from llm.usage import UsageLogger
             from utils.paths import project_state_dir
 
-            log_path = project_state_dir() / "usage.log"
+            log_path = runtime_path(project_state_dir(), "usage.log")
             UsageLogger(log_path).log(self._model, prompt_tokens, completion_tokens, cost)
         except Exception:  # noqa: BLE001 — 用量记录失败不得影响生成流程
             logger.debug("用量记录失败")

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 _TASK_NAME = "StockRobotRadarCollector"
 _MISSING_TASK_MARKERS = ("cannot find the file", "找不到指定的文件", "任务不存在")
@@ -140,11 +140,11 @@ class WindowsCollectorAutostart:
 
     @property
     def _disabled_path(self) -> Path:
-        return self._state_directory / "radar_collector.disabled"
+        return runtime_path(self._state_directory, "radar_collector.disabled")
 
     def _mark_disabled(self) -> None:
         try:
-            self._state_directory.mkdir(parents=True, exist_ok=True)
+            self._disabled_path.parent.mkdir(parents=True, exist_ok=True)
             self._disabled_path.write_text("disabled\n", encoding="utf-8")
         except OSError as exc:
             raise CollectorAutostartError(f"无法保存自动采集关闭状态：{exc}") from exc

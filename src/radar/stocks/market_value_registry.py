@@ -12,6 +12,7 @@ from radar.stocks.admission import _day
 from radar.stocks.market_context import prepare_market_window
 from radar.stocks.market_value_source import evaluate_supplier_market_value
 from radar.stocks.structured_collect import _json, _safe_path
+from utils.paths import runtime_path
 
 _VERSION = 'stock-market-value-registry-v1'
 _LIMIT = 8 * 1024 * 1024
@@ -110,7 +111,7 @@ def _registered_load_market_value_source(state_dir: Path, symbol: str, as_of: da
         scope_path, scope_bytes = _reference(root, scope_entry)
         window_path, window_bytes = _reference(root, window_entry)
         registered_window = _json(window_bytes)
-        calendar = TradingCalendar(Path(state_dir) / 'radar_collector.db', refresh_enabled=False)
+        calendar = TradingCalendar(runtime_path(Path(state_dir), 'radar_collector.db'), refresh_enabled=False)
         now = datetime.now().astimezone()
         expected = prepare_market_window(calendar, target, now=now)
         if (not isinstance(registered_window, dict) or registered_window.get('days') != expected.get('days')

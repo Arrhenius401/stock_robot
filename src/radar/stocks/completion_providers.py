@@ -18,6 +18,7 @@ from radar.stocks.turnover_source import (
     verify_turnover_payload,
 )
 from stock_robot.dividend_materials import DEFAULT_HOSTS
+from utils.paths import database_root
 
 
 def annual_archive_provider(symbol: str, name: str | None, years: list[int], as_of: date,
@@ -65,11 +66,11 @@ def turnover_source_provider(db: Path, cache_dir: Path | None = None):
             payload = source.get('payload')
             return payload if isinstance(payload, dict) else None
         from radar.stocks.update_service import load_market_window
-        days, trace = load_market_window(db.parent, as_of)
+        days, trace = load_market_window(database_root(db), as_of)
         calendar = trace.get('calendar') if isinstance(trace, dict) else None
         if days is None or not isinstance(calendar, dict) or len(days) != 60:
             return None
-        root = cache_dir or db.parent / 'stock-updates' / 'cache'
+        root = cache_dir or database_root(db) / 'stock-updates' / 'cache'
         payload = collect_turnover_payload(symbol, as_of, root, days, calendar)
         return verify_turnover_payload(payload, symbol, as_of.isoformat())
     return fetch

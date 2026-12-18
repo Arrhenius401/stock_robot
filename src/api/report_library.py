@@ -156,6 +156,11 @@ def _mtime_day(path: Path) -> float:
 def _generated_at_from_path(
         relative: Path, fallback: Path, *, allow_month: bool = True,
         fallback_day: bool = False) -> float:
+    if _latest_report(relative):
+        try:
+            return datetime.strptime(relative.name[7:17], "%Y-%m-%d").astimezone().timestamp()
+        except ValueError:
+            return _mtime(fallback)
     candidates = [relative.stem, *relative.parts]
     formats = [("%Y%m%d_%H%M%S", 15), ("%Y%m%d", 8)]
     if allow_month:
@@ -184,7 +189,10 @@ def _summary_for_markdown(
         or not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", relative.parts[2])
     ):
         return None
-    symbol = relative.parts[1] if not legacy else relative.parts[0]
+    if _latest_report(relative):
+        symbol = relative.name[:6]
+    else:
+        symbol = relative.parts[1] if not legacy else relative.parts[0]
     if report_type == "index" and not legacy:
         from index.archives import index_archive_symbol
         symbol = index_archive_symbol(symbol)
@@ -240,17 +248,30 @@ def _backtest_summary(reports_root: Path, report_path: Path) -> ReportSummary | 
     )
 
 
+def _radar_report(path: Path) -> bool:
+    return path.name == "report.md" and (
+        (len(path.parts) == 7 and path.parts[0] == "radar_backtests")
+        or (len(path.parts) == 8 and path.parts[:2] == ("radar", "backtests"))
+    )
+
+
+def _latest_report(path: Path) -> bool:
+    return path.parts[:-1] in ((), ("stock",)) and bool(
+        re.fullmatch(r"[036]\d{5}-\d{4}-\d{2}-\d{2}-(latest|partial)\.md", path.name)
+    )
+
+
 def _radar_backtest_summary(reports_root: Path, report_path: Path) -> ReportSummary | None:
     """识别完整的雷达回测产物，不影响既有单标的回测目录。"""
     relative = _safe_relative(reports_root, report_path)
-    if relative is None or len(relative.parts) != 7 or relative.parts[0] != "radar_backtests":
+    if relative is None or not _radar_report(relative):
         return None
     run_dir = report_path.parent
     if not (run_dir / "summary.json").exists():
         return None
     manifest = _read_optional_json(run_dir / "manifest.json")
-    strategy_id = str(manifest.get("strategy_id") or relative.parts[2])
-    universe_id = str(manifest.get("universe_id") or relative.parts[3])
+    strategy_id = str(manifest.get("strategy_id") or relative.parts[-5])
+    universe_id = str(manifest.get("universe_id") or relative.parts[-4])
     return ReportSummary(
         id=_encode_id(relative), type="backtest", title=f"{universe_id} {strategy_id}雷达回测报告",
         symbol=universe_id, path=relative.as_posix(),
@@ -289,6 +310,14 @@ def list_reports(
 
     items: list[ReportSummary] = []
     if report_type in (None, "stock"):
+        latest = {}
+        for base in (reports_root, reports_root / "stock"):
+            for path in base.glob("*.md"):
+                if _latest_report(path.relative_to(reports_root)):
+                    summary = _summary_for_markdown(reports_root, path, "stock", legacy=base == reports_root)
+                    if summary is not None:
+                        latest[path.name] = summary
+        items.extend(latest.values())
         for path in sorted((reports_root / "stock").glob("*/*/*.md")):
             summary = _summary_for_markdown(reports_root, path, "stock")
             if summary is not None:
@@ -303,10 +332,14 @@ def list_reports(
             summary = _backtest_summary(reports_root, path)
             if summary is not None:
                 items.append(summary)
-        for path in sorted((reports_root / "radar_backtests").glob("*/*/*/*/*/report.md")):
-            summary = _radar_backtest_summary(reports_root, path)
-            if summary is not None:
-                items.append(summary)
+        runs = {}
+        for folder in ("radar_backtests", "radar/backtests"):
+            base = reports_root / folder
+            for path in sorted(base.glob("*/*/*/*/*/report.md")):
+                summary = _radar_backtest_summary(reports_root, path)
+                if summary is not None:
+                    runs[path.relative_to(base)] = summary
+        items.extend(runs.values())
     if report_type in (None, "gold"):
         for path in sorted((reports_root / "gold" / "GOLD").glob("*/*.md")):
             summary = _summary_for_markdown(reports_root, path, "gold")
@@ -328,7 +361,9 @@ def list_reports(
 
 def _summary_from_relative(reports_root: Path, relative: Path) -> ReportSummary:
     path = reports_root / relative
-    if len(relative.parts) == 4 and relative.parts[0] == "gold":
+    if _latest_report(relative):
+        summary = _summary_for_markdown(reports_root, path, "stock", legacy=len(relative.parts) == 1)
+    elif len(relative.parts) == 4 and relative.parts[0] == "gold":
         summary = _summary_for_markdown(reports_root, path, "gold")
     elif len(relative.parts) >= 4 and relative.parts[0] in ("stock", "index"):
         report_type: Literal["stock", "index"] = (
@@ -338,7 +373,7 @@ def _summary_from_relative(reports_root: Path, relative: Path) -> ReportSummary:
         summary = _summary_for_markdown(reports_root, path, "stock", legacy=True)
     elif len(relative.parts) >= 6 and relative.parts[0] == "backtests":
         summary = _backtest_summary(reports_root, path)
-    elif len(relative.parts) == 7 and relative.parts[0] == "radar_backtests":
+    elif _radar_report(relative):
         summary = _radar_backtest_summary(reports_root, path)
     else:
         summary = None

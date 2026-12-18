@@ -54,6 +54,7 @@ from radar.stocks.web_queries import (
     scope_snapshot,
 )
 from stock_robot.stock_admission import evaluate_store
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 Revision = Annotated[StrictInt, Field(ge=0, lt=2**63 - 1)]
@@ -162,7 +163,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
                         research_model_factory: Callable[[], Any] | None = None) -> APIRouter:
     """延迟写初始化，现有待处理队列在应用生命周期恢复。"""
     state = Path(state_dir) if state_dir is not None else Path.cwd() / '.stock_robot'
-    db = state / 'radar.db'
+    db = runtime_path(state, 'radar.db')
     pools = StockPoolRepository(pool_dir or Path(__file__).parents[2] / 'config' / 'radar_stock_pools')
     service: Any = None
     lock = threading.Lock()

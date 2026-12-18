@@ -51,7 +51,7 @@ def write_radar_backtest_artifacts(
     root = reports_dir or Path.cwd() / "reports"
     now = datetime.now().astimezone()
     run_id = f"{now:%Y%m%d_%H%M%S}"
-    final_dir = root / "radar_backtests" / "etf" / strategy_id / universe_id / f"{now:%Y-%m}" / run_id
+    final_dir = root / "radar/backtests" / "etf" / strategy_id / universe_id / f"{now:%Y-%m}" / run_id
     temporary = final_dir.parent / f"{run_id}.tmp"
     temporary.mkdir(parents=True, exist_ok=True)
     try:
@@ -101,9 +101,10 @@ def find_reusable_radar_backtest(
     benchmarks: list[dict[str, str]] | None = None,
 ) -> Path | None:
     """返回同一池、策略与区间的完整产物，避免重复运行相同研究。"""
-    root = reports_dir / "radar_backtests" / "etf" / strategy_id / universe_id
+    roots = [reports_dir / folder / "etf" / strategy_id / universe_id
+             for folder in ("radar/backtests", "radar_backtests")]
     candidates: list[Path] = []
-    for manifest_path in root.glob("*/*/manifest.json"):
+    for manifest_path in (path for root in roots for path in root.glob("*/*/manifest.json")):
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):

@@ -23,6 +23,7 @@ from radar.stocks.dividend_structured import (
 )
 from radar.stocks.financial_task import read_financial_artifact
 from radar.stocks.research_store import _id, _symbol
+from utils.paths import database_root
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +114,7 @@ def load_dividend_source(db: Path, symbol: str, as_of: date) -> dict[str, Any]:
                 source['status'] = 'not_attempted'
                 return source
             if item.get('status') != 'completed':
-                payload = read_financial_artifact(item, db.parent/'stock-updates/artifacts')
+                payload = read_financial_artifact(item, database_root(db)/'stock-updates/artifacts')
                 if payload.get('symbol') != symbol or payload.get('as_of') != row['target_date']:
                     raise ValueError('分红产物身份不符')
                 reselected = reselect_collection(payload['collection'], symbol, date.fromisoformat(row['target_date']))
@@ -124,7 +125,7 @@ def load_dividend_source(db: Path, symbol: str, as_of: date) -> dict[str, Any]:
                     return absent
                 source['status'] = 'partial'
                 return source
-            payload = read_financial_artifact(item, db.parent/'stock-updates/artifacts')
+            payload = read_financial_artifact(item, database_root(db)/'stock-updates/artifacts')
             if payload.get('symbol') != symbol or payload.get('as_of') != row['target_date']:
                 raise ValueError('分红产物身份不符')
             return _apply_collection(source, payload['collection'], row, symbol, as_of)

@@ -62,6 +62,7 @@ from radar.stocks.update_runs import StockUpdateStore
 from radar.stocks.update_service import load_market_window
 from radar.stocks.web_queries import read_connection, scope_snapshot
 from stock_robot.stock_admission import evaluate_store
+from utils.paths import runtime_path
 
 PIPELINE_VERSION = 'stock-screening-pipeline-v1'
 _CACHE = 'stock-updates/cache'
@@ -114,7 +115,7 @@ class ScreeningPipeline:
 
     def __init__(self, state_dir: Path, *, pool_dir: Path | None = None) -> None:
         self.state = Path(state_dir).absolute()
-        self.db = self.state / 'radar.db'
+        self.db = runtime_path(self.state, 'radar.db')
         self.pool_dir = Path(pool_dir) if pool_dir is not None else Path(__file__).parents[3] / 'config' / 'radar_stock_pools'
         self.pools = StockPoolRepository(self.pool_dir)
         self.cache = self.state / _CACHE

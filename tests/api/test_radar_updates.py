@@ -39,8 +39,8 @@ def test_web_lifecycle_executes_durable_manual_task_offline(tmp_path, monkeypatc
         assert result["overseas"]["items"][0]["as_of_date"] == "2026-10-02"
         assert calls == ["overseas_etf"]
         assert client.get("/api/v1/radar/collector/status").json()["service_online"] is False
-    assert UpdateStore(tmp_path / "radar_collector.db").get(task_id)["status"] == "completed"
-    assert CollectorStore(tmp_path / "radar_collector.db").runtime()["status"] == "never"
+    assert UpdateStore(tmp_path / "databases/radar_collector.db").get(task_id)["status"] == "completed"
+    assert CollectorStore(tmp_path / "databases/radar_collector.db").runtime()["status"] == "never"
 
 
 def test_missing_calendar_request_is_persisted_before_background_network(tmp_path, monkeypatch):

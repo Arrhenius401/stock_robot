@@ -12,6 +12,8 @@ from typing import Any, cast
 import akshare as ak
 from pandas import NaT
 
+from utils.paths import dataset_dir
+
 # akshare 无完整类型标注，接口返回值形态随版本变化，统一按 Any 处理
 ak = cast(Any, ak)
 
@@ -112,9 +114,8 @@ def _hk_history_window(fetch, code: str, metric: str) -> tuple[dict[date, float]
 
 def _resolve_eastmoney_to_sw(industry: str) -> tuple[str, str] | None:
     """仅解析本地人工核验的高置信东财→申万唯一映射。"""
-    from utils.paths import resource_root
 
-    path = resource_root() / "data" / "eastmoney_sw_mapping.csv"
+    path = dataset_dir() / "eastmoney_sw_mapping.csv"
     try:
         with open(path, encoding="utf-8") as file:
             for row in csv.DictReader(file):

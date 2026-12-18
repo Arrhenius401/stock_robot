@@ -14,7 +14,7 @@ def test_wheel_and_sdist_contain_runtime_resources(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     # 构建输入只复制声明的源码与资源，排除开发机缓存/凭据。
-    for name in ("src", "config", "data", "models"):
+    for name in ("src", "config", "resources"):
         shutil.copytree(root / name, source / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.lock", "*.candidate*"))
     for name in ("pyproject.toml", "MANIFEST.in", "README.md", "requirements-core.lock.txt", "requirements-rag.lock.txt"):
         shutil.copy2(root / name, source / name)
@@ -46,7 +46,7 @@ def test_wheel_and_sdist_contain_runtime_resources(tmp_path):
         assert not any(".stock_robot/" in name or "__pycache__" in name for name in names)
     with tarfile.open(next((source / "dist").glob("*.tar.gz"))) as archive:
         names = {name.split("/", 1)[-1] for name in archive.getnames()}
-        assert {"src/stock_robot/_build.py", "requirements-core.lock.txt", "requirements-rag.lock.txt", "data/index_mapping.csv", "config/radar_benchmarks.yaml"} <= names
+        assert {"src/stock_robot/_build.py", "requirements-core.lock.txt", "requirements-rag.lock.txt", "resources/datasets/index_mapping.csv", "config/radar_benchmarks.yaml"} <= names
         # 仅解压本测试刚构建的可信本地产物，不处理外部上传归档。
         if hasattr(tarfile, "data_filter"):
             archive.extractall(tmp_path / "sdist", filter="data")
@@ -95,6 +95,8 @@ assert Path(importlib.metadata.distribution('stock-robot').locate_file('')).is_r
 assert importlib.metadata.version('stock-robot') == VERSION
 assert runtime_root() == Path.cwd()
 assert ConfigLoader().load('银行')
+from analysis.nitori import _models
+assert len(_models()) == 2
 assert len(IndexMapping()) > 0
 assert ETFIndexMapping()
 assert IndustryClassifier().symbol_count > 0

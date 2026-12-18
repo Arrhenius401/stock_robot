@@ -17,6 +17,7 @@ from stock_robot.dividend_materials import _read
 from stock_robot.stock_admission import _read_market_window
 from stock_robot.stock_archive import _protect_database, _protect_pool_directory
 from stock_robot.stock_research import _emit
+from utils.paths import database_root
 
 
 @click.command('stock-reference-update')
@@ -43,7 +44,7 @@ def reference_update(db: Path, pool_ids: tuple[str, ...], as_of: str | None, for
             result = _updates(db, pool_dir).resume_reference(resume_run_id, list(pool_ids))
         else:
             target = _cutoff(as_of) if as_of is not None else datetime.now().astimezone().date()
-            frozen = prepare_reference_snapshot(db, db.parent, list(pool_ids), target, force_refresh=force_refresh)
+            frozen = prepare_reference_snapshot(db, database_root(db), list(pool_ids), target, force_refresh=force_refresh)
             result = _updates(db, pool_dir).enqueue(kind='reference_review', pool_ids=list(pool_ids), target_date=target,
                                                    rule_version=REFERENCE_VERSION, snapshot=frozen)
         _emit(result, db, output)
@@ -80,7 +81,7 @@ def dividend_update(db: Path, pool_id: str, as_of: str | None, resume_run_id: st
             result = tasks.resume_dividend(resume_run_id, pool_id)
         else:
             with read_connection(db) as connection:
-                scope = scope_snapshot(connection, db.parent, pool_id)
+                scope = scope_snapshot(connection, database_root(db), pool_id)
             if not scope['scope_complete'] or scope['scope_status'] != 'complete' or not scope['companies']:
                 raise ValueError('请先准备当前池完整指数候选范围')
             snapshot = {**scope, 'kind': 'dividend_review', 'pool_ids': [pool_id]}
@@ -115,7 +116,7 @@ def turnover_update(db: Path, pool_id: str, as_of: str | None, resume_run_id: st
             result = tasks.resume_turnover(resume_run_id, pool_id)
         else:
             with read_connection(db) as connection:
-                scope = scope_snapshot(connection, db.parent, pool_id)
+                scope = scope_snapshot(connection, database_root(db), pool_id)
             if not scope['scope_complete'] or scope['scope_status'] != 'complete' or not scope['companies']:
                 raise ValueError('请先准备当前池完整指数候选范围')
             snapshot = {**scope, 'kind': 'turnover_review', 'pool_ids': [pool_id]}
@@ -174,8 +175,8 @@ def list_updates(db: Path, pool_dir: Path, page: int, output: Path | None) -> No
 def run_one_update(db: Path, pool_dir: Path, worker_id: str, cache_dir: Path | None, artifact_dir: Path | None, window_path: Path | None, output: Path | None) -> None:
     """执行指数初筛范围发现或成员资料采集，保留待核验结果和逐项失败。"""
     try:
-        cache = validate_storage(cache_dir or db.parent/'stock-updates'/'cache', db)
-        artifacts = validate_storage(artifact_dir or db.parent/'stock-updates'/'artifacts', db)
+        cache = validate_storage(cache_dir or database_root(db)/'stock-updates'/'cache', db)
+        artifacts = validate_storage(artifact_dir or database_root(db)/'stock-updates'/'artifacts', db)
         for root in (cache, artifacts):
             if root.resolve().is_relative_to(pool_dir.resolve()) or pool_dir.resolve().is_relative_to(root.resolve()):
                 raise ValueError('任务缓存及产物不能包含股票池配置目录或位于其中')

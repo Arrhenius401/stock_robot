@@ -18,6 +18,8 @@ from pathlib import Path
 
 from filelock import FileLock
 
+from utils.paths import runtime_path
+
 USERNAME = "stock-robot"
 SESSION_SECONDS = 8 * 60 * 60
 _MIN_PASSWORD_LENGTH = 16
@@ -68,8 +70,8 @@ def _write_private_file(path: Path, content: bytes) -> None:
 
 class AuthStore:
     def __init__(self, state_dir: Path) -> None:
-        self.path = state_dir / "web-auth.db"
-        self.startup_log = state_dir / "startup.log"
+        self.path = runtime_path(state_dir, "web-auth.db")
+        self.startup_log = runtime_path(state_dir, "startup.log")
         self._setup_lock = FileLock(str(self.path) + ".lock", timeout=10)
 
     @contextmanager
@@ -79,6 +81,7 @@ class AuthStore:
 
     def prepare(self, *, initialize: bool = True) -> None:
         """首次启动创建账号，重启只读取已有密码记录。"""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._setup_lock:
             if not self.path.exists():
                 _write_private_file(self.path, b"")
@@ -106,6 +109,7 @@ class AuthStore:
                 salt = secrets.token_bytes(16)
                 digest = _password_hash(password, salt)
                 content = f"用户名: {USERNAME}\n初始密码: {password}\n"
+                self.startup_log.parent.mkdir(parents=True, exist_ok=True)
                 _write_private_file(self.startup_log, content.encode())
                 connection.execute("INSERT INTO credential VALUES (1, ?, ?, 1)", (salt, digest))
             logger.info("首次登录账号和密码见 %s", self.startup_log)
@@ -162,6 +166,7 @@ class AuthStore:
             return None
         salt = secrets.token_bytes(16)
         new_digest = _password_hash(new, salt)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._setup_lock:
             with self._connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")
@@ -182,6 +187,7 @@ class AuthStore:
         self.prepare(initialize=False)
         salt = secrets.token_bytes(16)
         digest = _password_hash(password, salt)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._setup_lock:
             with self._connect() as connection:
                 connection.execute("BEGIN IMMEDIATE")

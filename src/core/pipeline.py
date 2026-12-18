@@ -39,6 +39,7 @@ from data.validation import financial_has_facts
 from report.formatter import format_metrics
 from utils.config import Config
 from utils.numbers import is_finite_number, is_positive_finite
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ class Pipeline:
         if llm_enabled is None:
             llm_enabled = self._config.get("llm.enabled", True)
         self._llm_enabled = bool(llm_enabled and self._extra_analysis_enabled)
-        cache_db = self._config.config_dir / "cache.db"
+        cache_db = runtime_path(self._config.config_dir, "cache.db")
         self._cache = CacheManager(db_path=cache_db)
         # 只串行化同一管道内港股新闻的保护性读写，不锁网络采集或其他市场。
         self._hk_news_cache_lock = Lock()

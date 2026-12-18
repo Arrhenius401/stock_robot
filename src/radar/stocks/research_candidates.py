@@ -5,6 +5,8 @@ import logging
 from datetime import UTC
 from typing import Any
 
+from utils.paths import database_root
+
 logger = logging.getLogger(__name__)
 AUDIT_CLASSIFICATION_VERSION = 'structured-audit-2026-11-09-v3'
 _EMPHASIS_OPINIONS = ('带强调事项段', '其他事项段')
@@ -184,7 +186,7 @@ def load_audit_clues(db: Any, symbol: str, as_of: Any) -> dict[str, Any]:
     try:
         collection = selected.payload['collection']
         meta = collection['sources']['cashflow']
-        root = (Path(db).absolute().parent / 'stock-updates/cache/structured-financial').resolve()
+        root = (database_root(Path(db).absolute()) / 'stock-updates/cache/structured-financial').resolve()
         path = Path(meta['raw_artifact']).absolute()
         _safe_path(path)
         if not path.resolve().is_relative_to(root) or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:

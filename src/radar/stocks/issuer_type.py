@@ -5,11 +5,12 @@ import hashlib
 import json
 import re
 from datetime import date
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-ROSTER_PATH = Path(__file__).resolve().parents[3] / 'data' / 'financial_issuer_rosters.json'
+from utils.paths import dataset_dir
+
+ROSTER_PATH = dataset_dir() / 'financial_issuer_rosters.json'
 _REQUIRED_SOURCES = ('banking', 'insurance', 'financial_holding', 'securities')
 _OFFICIAL_HOSTS = ('nfra.gov.cn', 'csrc.gov.cn')
 _FINANCIAL_TERMS = ('银行', '证券', '保险', '信托', '租赁', '期货', '基金', '资产管理', '财险', '寿险',

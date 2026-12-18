@@ -42,6 +42,7 @@ from push.names import resolve_subscription
 from push.store import ActiveRunError, MissingSubscriptionError
 from push.symbol_search import search_symbols
 from stock_robot.metadata import APP_NAME, VERSION
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 _TITLE_REFINE_TIMEOUT_SECONDS = 0.25
@@ -331,7 +332,7 @@ def create_app(
     if runtime_log_offset is None and core is not None:
         from utils.config import Config
 
-        log_path = runtime_log_path or Config().config_dir / "runtime.log"
+        log_path = runtime_log_path or runtime_path(Config().config_dir, "runtime.log")
         try:
             runtime_log_offset = log_path.stat().st_size
         except FileNotFoundError:
@@ -347,7 +348,7 @@ def create_app(
     if sessions is None and core is not None:
         from api.sessions import SessionManager, SessionStore
         from utils.config import Config
-        sessions = SessionManager(SessionStore(Config().config_dir / "sessions.db"))
+        sessions = SessionManager(SessionStore(runtime_path(Config().config_dir, "sessions.db")))
 
     def _runtime_snapshot() -> RuntimeSnapshot | None:
         """在入口处读取一次运行时快照，后续链路只持有该对象。"""
@@ -760,7 +761,7 @@ def create_app(
         fetch = fetchers.get(source)
         if fetch is None:
             raise HTTPException(status_code=422, detail="不支持的指数目录来源")
-        path = Path.cwd() / ".stock_robot" / f"index-catalog-{source}.json"
+        path = runtime_path(Path.cwd() / ".stock_robot", f"index-catalog-{source}.json")
         entries, state, record = await asyncio.to_thread(refresh_catalog_result, path, fetch, source)
         logger.info("指数目录刷新 %s", record)
         if state == "failed":

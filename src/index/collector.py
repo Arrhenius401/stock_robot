@@ -30,6 +30,7 @@ from data.schemas import (
 )
 from index.profile import profile_for
 from utils.numbers import is_positive_finite
+from utils.paths import runtime_path
 from utils.retry import start_network_request
 
 logger = logging.getLogger(__name__)
@@ -100,19 +101,19 @@ class IndexDataCollector:
             return self._adapter.fetch_result(symbol, data_type=data_type, **kwargs)
         from index.request_cache import IndexRequestCache
         from utils.config import Config
-        return IndexRequestCache(Config().config_dir / "index_collection_cache.db").fetch_cached(self._adapter, symbol, data_type, refresh=refresh, **kwargs)
+        return IndexRequestCache(runtime_path(Config().config_dir, "index_collection_cache.db")).fetch_cached(self._adapter, symbol, data_type, refresh=refresh, **kwargs)
 
     def _fetch_hsi_official(self, code: str, *, refresh: bool = False):
         from data.cache import CacheManager
         from index.hk_official import HongKongOfficialProvider
         from utils.config import Config
-        return HongKongOfficialProvider(CacheManager(Config().config_dir / "index_collection_cache.db")).history(code, refresh=refresh)
+        return HongKongOfficialProvider(CacheManager(runtime_path(Config().config_dir, "index_collection_cache.db"))).history(code, refresh=refresh)
 
     def _fetch_hk_macro(self, *, refresh: bool = False):
         from data.cache import CacheManager
         from index.hk_official import HongKongOfficialProvider
         from utils.config import Config
-        return HongKongOfficialProvider(CacheManager(Config().config_dir / "index_collection_cache.db")).macro(
+        return HongKongOfficialProvider(CacheManager(runtime_path(Config().config_dir, "index_collection_cache.db"))).macro(
             datetime.now().astimezone().date(), max_age_days=10, refresh=refresh)
 
     def _fetch_hk_pe(self, symbol: str, code: str, *, refresh: bool = False):
@@ -121,7 +122,7 @@ class IndexDataCollector:
         from index.hk_pe import fetch_hsi_pe
         from index.hk_roundup import add_monthly_valuation
         from utils.config import Config
-        cache = CacheManager(Config().config_dir / "index_collection_cache.db")
+        cache = CacheManager(runtime_path(Config().config_dir, "index_collection_cache.db"))
         previous = fetch_hsi_pe(symbol, code, cache, refresh=refresh)
         monthly = add_monthly_valuation(symbol, code, cache, previous, refresh=refresh)
         return add_daily_valuation(symbol, code, cache, monthly, refresh=refresh)

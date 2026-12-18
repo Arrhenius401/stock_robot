@@ -26,6 +26,7 @@ from data.source_files import SourceFileReceipt, ingest_source_file
 from index.enricher import compute_percentile
 from utils.config import Config
 from utils.numbers import is_finite_number, is_positive_finite
+from utils.paths import runtime_path
 from utils.retry import start_network_request
 
 logger = logging.getLogger(__name__)
@@ -116,7 +117,7 @@ def parse_nikkei_series(html: str) -> dict[date, float]:
 
 
 def evidence_cache() -> CacheManager:
-    return CacheManager(Config().config_dir / "index_collection_cache.db")
+    return CacheManager(runtime_path(Config().config_dir, "index_collection_cache.db"))
 
 
 def nikkei_history_months(today: date) -> list[str]:

@@ -54,7 +54,7 @@ from radar.store import RadarStore
 from radar.universe import UniverseConfigError, UniverseRepository
 from radar.update_service import UpdateService, UpdateStore
 from utils.config import Config
-from utils.paths import resource_root, runtime_root
+from utils.paths import database_root, resource_root, runtime_path, runtime_root
 
 
 class RefreshRequest(BaseModel):
@@ -157,7 +157,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         config = Config()
         root = resource_root()
         repository = UniverseRepository(root / "config" / "radar_universes")
-        store = RadarStore(config.config_dir / "radar.db")
+        store = RadarStore(runtime_path(config.config_dir, "radar.db"))
         provider = FallbackETFDataProvider((
             LocalETFDataProvider(config.config_dir / "radar_local_data" / "etf"),
             AkShareETFDataProvider(pacer=RequestPacer(config.get("radar.minimum_interval_seconds", 1.0))),
@@ -171,7 +171,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         """复用本地依赖，日历实例严格只读，网页不发起行情采集。"""
         config = Config()
         repository, _, refresher = services()
-        status_store = CollectorStore(config.config_dir / "radar_collector.db")
+        status_store = CollectorStore(runtime_path(config.config_dir, "radar_collector.db"))
         calendar = TradingCalendar(status_store.db_path, refresh_enabled=refresh_calendar)
         return CollectorWorker(status_store, repository, calendar, refresher.refresh, state_dir=config.config_dir)
 
@@ -180,8 +180,8 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         with lock:
             if manual_service is None:
                 worker = collector_services(refresh_calendar=True)
-                manual_service = UpdateService(worker, RadarStore(worker.state_dir / "radar.db"),
-                                               OverseasService(worker.state_dir / "radar.db"))
+                manual_service = UpdateService(worker, RadarStore(runtime_path(worker.state_dir, "radar.db")),
+                                               OverseasService(runtime_path(worker.state_dir, "radar.db")))
             return manual_service
 
     def settings_payload(status_store: CollectorStore) -> dict[str, Any]:
@@ -200,7 +200,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
 
     @router.get("/updates/latest")
     def latest_update(universe_id: str):
-        return UpdateStore(Config().config_dir / "radar_collector.db").latest(universe_id)
+        return UpdateStore(runtime_path(Config().config_dir, "radar_collector.db")).latest(universe_id)
 
     @router.get("/overseas")
     def overseas_status(universe_id: str, snapshot_run_id: str | None = None):
@@ -210,7 +210,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
             raise HTTPException(status_code=404, detail="指定池的ETF快照不存在")
         try:
             universe = repository.active_on(universe_id, _collector_now().date())
-            return OverseasService(Config().config_dir / "radar.db").view(universe, snapshot, _collector_now())
+            return OverseasService(runtime_path(Config().config_dir, "radar.db")).view(universe, snapshot, _collector_now())
         except (ValueError, UniverseConfigError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -284,11 +284,11 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
 
     @router.get("/collector/config")
     def collector_config():
-        return settings_payload(CollectorStore(Config().config_dir / "radar_collector.db"))
+        return settings_payload(CollectorStore(runtime_path(Config().config_dir, "radar_collector.db")))
 
     @router.put("/collector/config")
     def update_collector_config(body: CollectorConfigRequest):
-        status_store = CollectorStore(Config().config_dir / "radar_collector.db")
+        status_store = CollectorStore(runtime_path(Config().config_dir, "radar_collector.db"))
         try:
             status_store.update_settings(**body.model_dump())
         except CollectorRevisionConflict as exc:
@@ -342,7 +342,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
     @router.get("/collector/autostart")
     def collector_startup_status():
         """系统注册与服务在线分别返回，Linux 网页只查询。"""
-        runtime = _collector_runtime(CollectorStore(Config().config_dir / "radar_collector.db"))
+        runtime = _collector_runtime(CollectorStore(runtime_path(Config().config_dir, "radar_collector.db")))
         return {**CollectorStartup(runtime_root()).status(), "service_online": runtime["online"], "runtime": runtime}
 
     @router.put("/collector/startup")
@@ -354,11 +354,11 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         adapter = CollectorStartup(runtime_root())
         if adapter.platform != "win32":
             raise HTTPException(status_code=403, detail="服务器启动设置由部署命令管理，网页只读")
-        status_store = CollectorStore(Config().config_dir / "radar_collector.db")
+        status_store = CollectorStore(runtime_path(Config().config_dir, "radar_collector.db"))
         previous = status_store.runtime()
         try:
             if body.enabled:
-                migration = adapter.migrate_legacy(state_dir=status_store.db_path.parent)
+                migration = adapter.migrate_legacy(state_dir=database_root(status_store.db_path))
                 if migration.get("unsafe_overlap"):
                     message = "旧采集入口尚未安全停止，请处理迁移错误后再启用登录启动。"
                     status_store.record_event("error", message)
@@ -387,25 +387,25 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
 
     @router.get("/collector/runs")
     def list_collector_runs(limit: int = Query(default=20, ge=1, le=200)):
-        path = Config().config_dir / "radar_collector.db"
+        path = runtime_path(Config().config_dir, "radar_collector.db")
         runs = UpdateStore(path).list_runs(limit) + CollectorStore(path).list_runs(limit)
         return sorted(runs, key=lambda run: run["created_at"], reverse=True)[:limit]
 
     @router.get("/collector/runs/{run_id}")
     def get_collector_run(run_id: str):
         try:
-            return UpdateStore(Config().config_dir / "radar_collector.db").get(run_id)
+            return UpdateStore(runtime_path(Config().config_dir, "radar_collector.db")).get(run_id)
         except ValueError:
             # 旧ETF任务继续沿用原查询路径。
             logger.debug("组合记录中未找到 %s，查询旧ETF任务", run_id)
         try:
-            return CollectorStore(Config().config_dir / "radar_collector.db").get_run(run_id)
+            return CollectorStore(runtime_path(Config().config_dir, "radar_collector.db")).get_run(run_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @router.post("/collector/runs/{run_id}/retry", status_code=202)
     def retry_collector_run(run_id: str):
-        status_store = CollectorStore(Config().config_dir / "radar_collector.db")
+        status_store = CollectorStore(runtime_path(Config().config_dir, "radar_collector.db"))
         try:
             update = UpdateStore(status_store.db_path).get(run_id)
         except ValueError:
@@ -461,7 +461,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         reports = list_reports(root, report_type="backtest", query=universe_id)
         radar_reports = [
             report for report in reports
-            if report.path.startswith("radar_backtests/") and report.symbol == universe_id
+            if report.path.startswith(("radar/backtests/", "radar_backtests/")) and report.symbol == universe_id
         ]
         if not radar_reports:
             raise HTTPException(status_code=404, detail="尚无该标的池的回测产物")
@@ -477,7 +477,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         reports = list_reports(root, report_type="backtest", query=universe_id)
         matching = [
             report for report in reports
-            if report.path.startswith("radar_backtests/")
+            if report.path.startswith(("radar/backtests/", "radar_backtests/"))
             and report.symbol == universe_id
             and report.end_date == end_date.isoformat()
             and (start_date is None or (report.start_date is not None and report.start_date <= start_date.isoformat()))
@@ -520,7 +520,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         ))
         root = resource_root()
         try:
-            calendar = TradingCalendar(config.config_dir / "radar_collector.db", refresh_enabled=False)
+            calendar = TradingCalendar(runtime_path(config.config_dir, "radar_collector.db"), refresh_enabled=False)
             metadata = calendar.cached_data()
             if metadata is None:
                 raise RadarDataError("交易日历缓存不可用，请启动采集服务初始化日历")
@@ -606,12 +606,12 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
     @router.get("/refresh/{task_id}")
     def refresh_status(task_id: str):
         try:
-            return UpdateStore(Config().config_dir / "radar_collector.db").get(task_id)
+            return UpdateStore(runtime_path(Config().config_dir, "radar_collector.db")).get(task_id)
         except ValueError:
             # 兼容升级前的持久ETF任务ID。
             logger.debug("组合记录中未找到 %s，查询旧ETF任务", task_id)
         try:
-            run = CollectorStore(Config().config_dir / "radar_collector.db").get_run(task_id)
+            run = CollectorStore(runtime_path(Config().config_dir, "radar_collector.db")).get_run(task_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail="刷新任务不存在") from exc
         return {**run, "task_id": run["id"], "run_id": run["snapshot_run_id"], "error": run["error_summary"]}

@@ -32,7 +32,7 @@ def industry_mapping_path(*, writable: bool = False) -> Path:
     """安装包映射按需写入状态目录，源码保持既有更新位置。"""
     source = _source_root()
     if source is not None:
-        return source / "data/industry_mapping.csv"
+        return dataset_dir() / "industry_mapping.csv"
     bundled = resource_root() / "data/industry_mapping.csv"
     local = Path.cwd() / ".stock_robot/data/industry_mapping.csv"
     if writable:
@@ -53,7 +53,7 @@ def _data_file_path(name: str, *, writable: bool = False) -> Path:
     """按具体文件选择本地状态或打包资源，不能只按申万映射是否存在判断。"""
     source = _source_root()
     if source is not None:
-        return source / "data" / name
+        return dataset_dir() / name
     local = Path.cwd() / ".stock_robot" / "data" / name
     if writable:
         local.parent.mkdir(parents=True, exist_ok=True)
@@ -66,7 +66,7 @@ def _hsics_data_paths(*, writable: bool = False) -> tuple[Path, Path]:
     """CSV 与 JSON 必须同源成对选择，避免本地只更新一半时混用。"""
     source = _source_root()
     if source is not None:
-        base = source / "data"
+        base = dataset_dir()
     else:
         local_dir = Path.cwd() / ".stock_robot" / "data"
         if writable:
@@ -100,3 +100,61 @@ def project_state_dir() -> Path:
     path = Path.cwd() / ".stock_robot"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+_CACHE_FILES = {"cache.db", "index_collection_cache.db", "strategy_cache.db", "fx-rates.db",
+                "push_stock_names.json"}
+_COLLECTOR_STATE = {"radar_collector.service.lock", "radar_collector.execute.lock", "radar_collector.disabled"}
+
+
+def runtime_path(root: Path, name: str, *, writable: bool = False) -> Path:
+    """只解析应用默认路径。已有文件原地读写，避免升级后另建空库。"""
+    if name in _CACHE_FILES or name.startswith("index-catalog-"):
+        category = "cache"
+    elif name.endswith((".db", ".sqlite")):
+        category = "databases"
+    elif name.endswith(".log"):
+        category = "logs"
+    elif name == "chroma":
+        category = "vectorstore"
+    elif name == "latest-research":
+        category = "research"
+    else:
+        category = "state"
+    old = root / name
+    current = root / category / name
+    if name in _COLLECTOR_STATE:
+        # 老服务仍可能重新创建锁或禁用标记，三个文件必须共用同一目录。
+        legacy = any((root / item).exists() for item in _COLLECTOR_STATE | {"radar_collector.db"})
+        if legacy and any((current.parent / item).exists() for item in _COLLECTOR_STATE):
+            raise RuntimeError(f"采集状态分散在 {root} 和 {current.parent}，请停服核对")
+        if legacy:
+            # 解除旧禁用标记后仍沿用原锁，不能让已创建的工作进程与新进程各持一把锁。
+            anchor = root / "radar_collector.service.lock"
+            if not anchor.exists():
+                anchor.touch(exist_ok=True)
+            return old
+    if old.exists():
+        if current.exists():
+            raise RuntimeError(f"运行数据冲突，请核对 {old} 和 {current}")
+        return old
+    if writable:
+        current.parent.mkdir(parents=True, exist_ok=True)
+    return current
+
+
+def database_root(path: Path) -> Path:
+    """按默认库位置找回配置和研究资料根目录。"""
+    if path.name in {"radar.db", "radar_collector.db"} and path.parent.name == "databases":
+        return path.parent.parent
+    return path.parent
+
+
+def dataset_dir() -> Path:
+    source = _source_root()
+    return source / "resources/datasets" if source else resource_root() / "data"
+
+
+def model_dir() -> Path:
+    source = _source_root()
+    return source / "resources/models" if source else resource_root() / "models"

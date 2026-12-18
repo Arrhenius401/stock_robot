@@ -19,6 +19,7 @@ from filelock import FileLock, Timeout
 from radar.collector_store import CollectorStore
 from radar.score_profile import ScoreProfileConfigError, ScoreProfileRepository
 from radar.universe import UniverseConfigError, UniverseRepository
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 SHANGHAI = ZoneInfo('Asia/Shanghai')
@@ -39,8 +40,8 @@ class CollectorWorker:
         self.write_runtime = True
         self.update_service: Any = None
         self._stopping = threading.Event()
-        self._daemon_lock = FileLock(self.state_dir / 'radar_collector.service.lock')
-        self._execute_lock = FileLock(self.state_dir / 'radar_collector.execute.lock')
+        self._daemon_lock = FileLock(runtime_path(self.state_dir, 'radar_collector.service.lock'))
+        self._execute_lock = FileLock(runtime_path(self.state_dir, 'radar_collector.execute.lock'))
 
     def _fingerprint(self, universe: Any, target: date) -> str:
         profile = ScoreProfileRepository(self.repository.directory.parent / 'radar_score_profiles').get(universe.score_profile)

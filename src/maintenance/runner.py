@@ -12,6 +12,7 @@ from filelock import FileLock, Timeout
 
 from maintenance.report_retention import sweep
 from utils.config import Config
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,7 @@ class MaintenanceRunner:
             "failures": 0,
         }
         if enabled:
-            lock = FileLock(str(self._state_dir / "maintenance.lock"), timeout=0)
+            lock = FileLock(str(runtime_path(self._state_dir, "maintenance.lock")), timeout=0)
             try:
                 with lock:
                     status.update(

@@ -11,7 +11,7 @@ from typing import Any
 
 from data.cache import CacheManager
 from data.collection_runtime import get as collection_get
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 logger = logging.getLogger(__name__)
 SOURCE = "ECB reference rates via Frankfurter"
@@ -43,7 +43,7 @@ class FxRate:
 
 @lru_cache(maxsize=1)
 def _source_cache() -> CacheManager:
-    return CacheManager(project_state_dir() / "fx-rates.db")
+    return CacheManager(runtime_path(project_state_dir(), "fx-rates.db"))
 
 
 def _request(currency: str, target: str, window: str) -> Any:

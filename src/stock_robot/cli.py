@@ -4,6 +4,8 @@ import os
 from copy import deepcopy
 from datetime import date, datetime, timedelta
 
+from utils.paths import runtime_path
+
 os.environ["TQDM_DISABLE"] = "1"
 
 import sys
@@ -89,7 +91,7 @@ def _configure_runtime_log(config: Config) -> Path:
         if isinstance(existing_path, str):
             return Path(existing_path)
     # 同机多个 Web 服务可并存，按进程隔离文件，避免日志页混入其他服务的记录。
-    log_path = config.config_dir / f"runtime-{os.getpid()}.log"
+    log_path = runtime_path(config.config_dir, f"runtime-{os.getpid()}.log", writable=True)
     handler = logging.FileHandler(log_path, encoding="utf-8")
     handler.set_name(_RUNTIME_LOG_HANDLER_NAME)
     handler.setFormatter(logging.Formatter(
@@ -151,7 +153,7 @@ def _get_cache():
     from data.cache import CacheManager
     from utils.config import Config
     config = Config()
-    return CacheManager(db_path=config.config_dir / "cache.db")
+    return CacheManager(db_path=runtime_path(config.config_dir, "cache.db"))
 
 
 def _check_disclaimer(config):
@@ -932,7 +934,7 @@ def _runtime_uvicorn_log_config(runtime_log_path: Path) -> dict:
     return log_config
 
 
-def _run_web_server(app, host: str, port: int, runtime_log_path: Path) -> None:
+def _run_web_server(app, host: str, port: int, runtime_log_path: Path, *, state_dir: Path | None = None) -> None:
     """运行 Web 服务，并将访问日志写入本次服务的日志文件。"""
     from logging.config import dictConfig
 
@@ -944,7 +946,7 @@ def _run_web_server(app, host: str, port: int, runtime_log_path: Path) -> None:
     # 监听器预检在 Uvicorn 启动前执行，先接入控制台日志。
     dictConfig(_runtime_uvicorn_log_config(runtime_log_path))
     try:
-        with listeners(host, port, runtime_log_path.parent, os.environ) as (sockets, local_port, proxy):
+        with listeners(host, port, state_dir or runtime_log_path.parent, os.environ) as (sockets, local_port, proxy):
             server = uvicorn.Server(uvicorn.Config(
                 WebAccess(app, local_port, proxy),
                 proxy_headers=False,
@@ -1024,7 +1026,7 @@ def run(host, port):
     logger.info("%s API 启动于 %s", APP_NAME, web_url)
     logger.info("Web 服务正在运行: %s", web_url)
     console.print(f"[green]Web 服务正在运行: {web_url}[/green]")
-    _run_web_server(app, bind_host, bind_port, runtime_log_path)
+    _run_web_server(app, bind_host, bind_port, runtime_log_path, state_dir=config.config_dir)
 
 
 @main.command()
@@ -1346,7 +1348,7 @@ def subscribe_add(name, symbols, channel, push_time, kind, index_style):
     from utils.config import Config
 
     config = Config()
-    store = PushStore(config.config_dir / "push.db")
+    store = PushStore(runtime_path(config.config_dir, "push.db"))
     # 订阅级类型选项作为所有标的的默认值（API 支持 per-symbol 覆盖）；
     # pydantic before-validator 接受 dict 简写，标注 list[Any] 规避静态类型误报
     raw_symbols: list[Any] = [
@@ -1375,7 +1377,7 @@ def subscribe_list():
     from push.store import PushStore
     from utils.config import Config
 
-    store = PushStore(Config().config_dir / "push.db")
+    store = PushStore(runtime_path(Config().config_dir, "push.db"))
     table = Table(title="推送订阅")
     table.add_column("ID", style="cyan")
     table.add_column("名称", style="white")
@@ -1401,7 +1403,7 @@ def subscribe_remove(sub_id):
     from push.store import ActiveRunError, PushStore
     from utils.config import Config
 
-    store = PushStore(Config().config_dir / "push.db")
+    store = PushStore(runtime_path(Config().config_dir, "push.db"))
     try:
         deleted = store.delete(sub_id)
     except ActiveRunError as exc:
@@ -1430,7 +1432,7 @@ def _set_enabled(sub_id: int, enabled: bool):
     from push.store import PushStore
     from utils.config import Config
 
-    store = PushStore(Config().config_dir / "push.db")
+    store = PushStore(runtime_path(Config().config_dir, "push.db"))
     sub = store.get(sub_id)
     if sub is None:
         console.print(f"[red]订阅 #{sub_id} 不存在[/red]")
@@ -1451,7 +1453,7 @@ def subscribe_run(sub_id):
     from utils.config import Config
 
     config = Config()
-    store = PushStore(config.config_dir / "push.db")
+    store = PushStore(runtime_path(config.config_dir, "push.db"))
     sub = store.get(sub_id)
     if sub is None:
         console.print(f"[red]订阅 #{sub_id} 不存在[/red]")
@@ -1497,7 +1499,7 @@ def _radar_services():
         SinaETFDataProvider(),
         OfficialExchangeETFDataProvider(),
     ))
-    store = RadarStore(config.config_dir / "radar.db")
+    store = RadarStore(runtime_path(config.config_dir, "radar.db"))
     return config, repository, store, RadarRefresher(repository, provider, store)
 
 
@@ -1553,7 +1555,7 @@ def radar_collect(hour: int | None, minute: int | None, once: bool, universe: st
 
     if not once:
         # 旧启动器迁移完成前保留关闭标记，防止残留启动器唤起旧入口。
-        if (Config().config_dir / "radar_collector.disabled").is_file():
+        if (runtime_path(Config().config_dir, "radar_collector.disabled")).is_file():
             console.print("[yellow]自动采集已关闭，旧启动入口不启动；新服务请使用 radar daemon。[/yellow]")
             return
         if hour is not None or minute is not None:
@@ -1799,14 +1801,14 @@ def radar_backtest(universe_id, start, end, strategy, rerun):
         from radar.calendar import TradingCalendar
         from radar.history import HistoryStore, HistorySynchronizer
 
-        calendar = TradingCalendar(config.config_dir / "radar_collector.db")
+        calendar = TradingCalendar(runtime_path(config.config_dir, "radar_collector.db"))
         days = calendar.trading_days(data_start, end.date())
         if not days:
             raise RadarDataError("回测区间没有交易日")
         target = days[-1]
         cached_calendar = calendar.cached_data()
         all_days = calendar.trading_days(cached_calendar.coverage_start, target) if cached_calendar else days
-        synchronizer = HistorySynchronizer(HistoryStore(config.config_dir / "radar.db"), provider)
+        synchronizer = HistorySynchronizer(HistoryStore(runtime_path(config.config_dir, "radar.db")), provider)
         histories = {item.symbol: synchronizer.read_or_sync(item.symbol, item.market, data_start, target, trading_days=all_days)[0] for item in universe.instruments}
     except (RadarDataError, RuntimeError) as exc:
         raise click.ClickException(f"回测历史数据不可用: {exc}") from exc

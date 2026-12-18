@@ -22,6 +22,7 @@ from data.research_store import Store
 from data.source_files import prune_failures
 from radar.provider_request import ProviderRequestError
 from report.deep_research import Report
+from utils.paths import runtime_path
 
 
 def _write(path: Path, markdown: str):
@@ -81,12 +82,12 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("reports"),
-        help="Markdown 输出目录，默认 reports",
+        default=Path("reports/stock"),
+        help="Markdown 输出目录，默认 reports/stock",
     )
     args = parser.parse_args()
     try:
-        path = generate(args.code, args.output, Path(".stock_robot/latest-research"))
+        path = generate(args.code, args.output, runtime_path(Path(".stock_robot"), "latest-research"))
     except (OSError, ValueError, sqlite3.Error) as exc:
         print(f"生成失败　{exc}", file=sys.stderr)
         return 1

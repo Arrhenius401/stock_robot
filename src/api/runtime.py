@@ -12,6 +12,7 @@ from push.executor import PushExecutor
 from push.scheduler import PushScheduler
 from push.store import PushStore
 from utils.config import Config
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +136,7 @@ class RuntimeManager:
             elif pipeline._runtime is not self._collection_runtime:
                 pipeline.close()
             pipeline._runtime = self._collection_runtime
-        push_store = PushStore(snapshot_config.config_dir / "push.db")
+        push_store = PushStore(runtime_path(snapshot_config.config_dir, "push.db"))
         push_executor = self._executor_factory(core, push_store, snapshot_config)
         push_scheduler = self._scheduler_factory(push_executor, push_store, snapshot_config)
         return RuntimeSnapshot(

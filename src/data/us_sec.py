@@ -14,7 +14,7 @@ from data.analysis_cache import cached_result, observe_statement
 from data.cache import CacheManager
 from data.collection_runtime import get
 from data.schemas import FinancialData
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 logger = logging.getLogger(__name__)
 SOURCE = "SEC XBRL"
@@ -114,7 +114,7 @@ def single_quarters(facts: list[SecRevenueFact]) -> list[SecRevenueFact]:
 
 
 def _source_cache() -> CacheManager:
-    return CacheManager(project_state_dir() / "cache.db")
+    return CacheManager(runtime_path(project_state_dir(), "cache.db"))
 
 
 def load_brk_revenue(*, refresh: bool = False) -> list[SecRevenueFact]:

@@ -11,6 +11,7 @@ from pathlib import Path
 from data.cache import CacheManager
 from index.hk_ranges import _connect, read_ranges, store_day, workbook_cells
 from utils.config import Config
+from utils.paths import runtime_path
 
 
 def verified(path: Path, raw: bytes, folder: Path, *, migrate: bool) -> bool:
@@ -20,7 +21,7 @@ def verified(path: Path, raw: bytes, folder: Path, *, migrate: bool) -> bool:
         if not isinstance(data, dict) or not data.get("values"):
             return False
         month = date.fromisoformat(data["date"]).strftime("%Y-%m")
-        cache = CacheManager(folder / "index_collection_cache.db")
+        cache = CacheManager(runtime_path(folder, "index_collection_cache.db"))
         saved = cache.get_stale("hsi_roundup_by_month", "hk", month)
         if not saved:
             return False

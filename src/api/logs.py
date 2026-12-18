@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
 
 from utils.config import Config
+from utils.paths import runtime_path
 
 _READ_TAIL_BYTES = 1_000_000
 _MAX_SOURCE_LINES = 5_000
@@ -44,7 +45,7 @@ def create_logs_router(
             level: str | None = Query(default=None, pattern="^(INFO|WARNING|ERROR)$"),
             limit: int = Query(default=200, ge=1, le=500),
     ) -> dict[str, object]:
-        path = log_path or Config().config_dir / "runtime.log"
+        path = log_path or runtime_path(Config().config_dir, "runtime.log")
         try:
             lines = _read_recent_lines(path, start_offset=start_offset)
         except RuntimeError as error:

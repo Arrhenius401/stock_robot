@@ -9,7 +9,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-EVALUATION_PATH = Path(__file__).resolve().parents[3] / 'data' / 'exchange_disclosure_evaluation.json'
+from utils.paths import dataset_dir
+
+EVALUATION_PATH = dataset_dir() / 'exchange_disclosure_evaluation.json'
 _VERSION = 'exchange-disclosure-evaluation-v1'
 _GRADES = {'A', 'B', 'C', 'D'}
 _HOSTS = {'www.sse.com.cn', 'www.szse.cn', 'docs.static.szse.cn'}

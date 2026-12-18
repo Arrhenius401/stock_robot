@@ -18,7 +18,7 @@ from radar.store import RadarStore
 from radar.universe import UniverseRepository
 from radar.update_service import UpdateService
 from utils.config import Config
-from utils.paths import resource_root
+from utils.paths import resource_root, runtime_path
 
 
 def build_collector(*, refresh_calendar: bool = True) -> CollectorWorker:
@@ -31,10 +31,10 @@ def build_collector(*, refresh_calendar: bool = True) -> CollectorWorker:
         AkShareETFDataProvider(pacer=RequestPacer(config.get('radar.minimum_interval_seconds', 1.0))),
         TencentETFDataProvider(), SinaETFDataProvider(), OfficialExchangeETFDataProvider(),
     ))
-    market_store = RadarStore(config.config_dir / 'radar.db')
+    market_store = RadarStore(runtime_path(config.config_dir, 'radar.db'))
     refresher = RadarRefresher(repository, provider, market_store)
-    store = CollectorStore(config.config_dir / 'radar_collector.db')
-    calendar = TradingCalendar(config.config_dir / 'radar_collector.db', refresh_enabled=refresh_calendar)
+    store = CollectorStore(runtime_path(config.config_dir, 'radar_collector.db'))
+    calendar = TradingCalendar(runtime_path(config.config_dir, 'radar_collector.db'), refresh_enabled=refresh_calendar)
     worker = CollectorWorker(store, repository, calendar, refresher.refresh, state_dir=config.config_dir)
     if refresh_calendar:
         worker.update_service = UpdateService(worker, market_store, OverseasService(market_store.db_path), manual_only=False)

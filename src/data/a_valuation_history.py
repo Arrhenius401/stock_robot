@@ -16,7 +16,7 @@ from data.cache import CacheManager
 from data.collection_state import ValueResult, make_record
 from data.schemas import DataCollectionRecord
 from utils.numbers import is_finite_number
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 logger = logging.getLogger(__name__)
 SOURCE = "东方财富日频估值历史"
@@ -128,7 +128,7 @@ def load_history(symbol: str, *, refresh: bool = False) -> ValueResult[list[Valu
 
 def _source_cache() -> CacheManager:
     """独立保留该来源成功数据，失败不覆盖；缓存时间不冒充数据日期。"""
-    return CacheManager(project_state_dir() / "cache.db")
+    return CacheManager(runtime_path(project_state_dir(), "cache.db"))
 
 
 def _query_baostock(code: str, start: date, end: date) -> list:

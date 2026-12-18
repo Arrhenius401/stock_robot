@@ -2,10 +2,10 @@
 import logging
 from typing import Any
 
-from utils.paths import project_state_dir
+from utils.paths import project_state_dir, runtime_path
 
 logger = logging.getLogger(__name__)
-DEFAULT_CHECKPOINT_DIR = project_state_dir() / "langgraph_checkpoints.sqlite"
+DEFAULT_CHECKPOINT_DIR = runtime_path(project_state_dir(), "langgraph_checkpoints.sqlite", writable=True)
 
 
 def create_checkpointer(persist_dir: str | None) -> Any:

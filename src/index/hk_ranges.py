@@ -17,6 +17,7 @@ from data.schemas import IndexClosePriceData, IndexRangePriceData
 from data.source_files import SourceFileReceipt, ingest_source_file
 from index.hk_daily import _BASE, _request
 from utils.config import Config
+from utils.paths import runtime_path
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def read_ranges(content: bytes, day: date) -> list[tuple]:
 
 
 def _connect(folder: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(folder / "hsi_daily_ranges.db", timeout=5)
+    conn = sqlite3.connect(runtime_path(folder, "hsi_daily_ranges.db", writable=True), timeout=5)
     conn.execute("CREATE TABLE IF NOT EXISTS ranges (day TEXT, name TEXT, low REAL, close REAL, high REAL, PRIMARY KEY(name,day))")
     conn.execute("CREATE INDEX IF NOT EXISTS ranges_day ON ranges(day)")
     conn.execute("""CREATE TABLE IF NOT EXISTS daily_sources (
@@ -108,7 +109,7 @@ def supplement_ranges(code: str, rows: list[IndexClosePriceData]) -> list[IndexC
     if not rows:
         return rows
     folder = Config().config_dir
-    cache = CacheManager(folder / "index_collection_cache.db")
+    cache = CacheManager(runtime_path(folder, "index_collection_cache.db"))
     raw = cache.get_stale("恒生官方历史", code, "v1")
     if not raw:
         return rows

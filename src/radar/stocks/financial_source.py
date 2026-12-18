@@ -19,6 +19,7 @@ from radar.stocks.financial_task import (
 )
 from radar.stocks.research_store import StockResearchError, _id, _symbol
 from radar.stocks.structured_screen import RULE_VERSION
+from utils.paths import database_root
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,7 @@ def load_financial_task(db: Path, symbol: str, as_of: date) -> SavedFinancialTas
                 return SavedFinancialTask(source)
             if item.get('status') not in {'completed', 'partial'}:
                 raise StockResearchError('该公司财务任务未成功保存产物')
-            payload = read_financial_artifact(item, db.parent/'stock-updates/artifacts')
+            payload = read_financial_artifact(item, database_root(db)/'stock-updates/artifacts')
             if not isinstance(payload, dict) or payload.get('symbol') != symbol or payload.get('as_of') != row['target_date']:
                 raise StockResearchError('财务产物身份或截点不匹配')
             name = next(c['name'] for c in companies if c['symbol'] == symbol)

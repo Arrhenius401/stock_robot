@@ -8,11 +8,11 @@ from threading import Lock
 from typing import Literal, cast
 
 from data.global_index import GLOBAL_INDEX_MARKETS
-from utils.paths import resource_root
+from utils.paths import dataset_dir, runtime_path
 
 IndexStyle = Literal["broad", "sector", "overseas", "strategy"]
 INDEX_MARKETS = frozenset({"a-shares", "hk", "us", *GLOBAL_INDEX_MARKETS})
-_DATA = resource_root() / "data"
+_DATA = dataset_dir()
 _SOURCES = ("hsi", "cni", "csi1", "csi2", "sw", "nasdaq")
 _DEFAULT_CATALOG_LOCK = Lock()
 
@@ -84,7 +84,7 @@ class IndexMapping:
     def _load_default(self) -> None:
         global _default_catalog
         base = Path.cwd() / ".stock_robot"
-        snapshots = tuple(base / f"index-catalog-{source}.json" for source in _SOURCES)
+        snapshots = tuple(runtime_path(base, f"index-catalog-{source}.json") for source in _SOURCES)
         hsi = snapshots[0]
         aliases = hsi.with_suffix(".aliases.json")
         paths = (self._csv_path, *snapshots, aliases, hsi.with_suffix(".aliases.pending"))

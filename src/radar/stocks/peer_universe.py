@@ -18,6 +18,7 @@ from radar.stocks.index_scope import INDEX_SOURCES, POOL_INDEX_CODES
 from radar.stocks.reference_task import reference_snapshot
 from radar.stocks.research_store import _id
 from radar.stocks.structured_collect import _json
+from utils.paths import database_root
 
 VERSION = 'peer-universe-v1'
 UNIVERSE = 'index_scope_union_v1'
@@ -58,7 +59,7 @@ def read_scope_artifact(db: Path, run_id: str) -> tuple[dict[str, Any], str]:
     sha, size = reference.get('sha256'), reference.get('bytes')
     if _sha(sha) is None or type(size) is not int or not 0 < size <= 64 * 1024 * 1024:
         raise ValueError('候选范围产物引用无效')
-    root = db.parent / 'stock-updates' / 'artifacts'
+    root = database_root(db) / 'stock-updates' / 'artifacts'
     path = root / (str(sha) + '.json')
     if (path.is_symlink() or not path.is_file() or path.stat().st_size != size):
         raise ValueError('候选范围产物缺失或长度不符')
