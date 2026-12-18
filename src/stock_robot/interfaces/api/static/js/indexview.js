@@ -128,6 +128,7 @@ function compareCard(compare) {
 }
 
 function reportCard(r) {
+  // 把归档版本不同的指数报告渲染成卡片，保留 ETF 输入与实际分析指数之间的关系。
   if (r.report_version >= 2) {
     const container = el("div", "index-report-container");
     let current = r;
@@ -339,6 +340,7 @@ function matchesDirectory(item, query) {
 }
 
 function renderDirectory() {
+  // 按市场和品种组织当前目录页，分页使用服务端的总数和偏移量。
   const box = document.getElementById("indexDirectoryResults");
   const current = directoryPage || directory;
   if (!box || !current) return;
@@ -435,6 +437,7 @@ export async function loadIndexDirectory(force = false) {
 }
 
 export function initIndexView() {
+  // 将目录的搜索、刷新和提交事件绑定到当前输入框，同一个节点只绑定一次。
   const input = document.getElementById("indexInput");
   const btn = document.getElementById("indexBtn");
   if (!input || !btn || initializedInputs.has(input)) return;

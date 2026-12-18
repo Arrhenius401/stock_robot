@@ -22,6 +22,7 @@ const canComplete=item=>item.executable&&typeof item.executable==='object'?['fir
 const post=body=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 let shell=null;
 export function renderStockScreening(root,header,pool,options={}){
+  // 挂载当前股票池的筛选结果、规则与更新任务。以池 ID 保存筛选状态，卸载时作废旧请求和轮询。
  const request=options.request,base=API+'/'+encodeURIComponent(pool.id);
  const state=saved.get(pool.id)||{all:false,status:'passed',page:1,search:'',expanded:false};saved.set(pool.id,state);
  const panel=node('section','stock-management stock-screening'),notice=node('p','radar-note'),stats=node('div','stock-screening-stats'),rules=node('section','panel stock-screening-rules'),list=node('section','panel stock-screening-list');

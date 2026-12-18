@@ -53,6 +53,7 @@ function currentHkReport(report, now = Date.now()) {
 }
 
 export async function openReport(symbol, entryInputId = "stockInput", refreshCache = false) {
+  // 按标的打开报告，优先复用符合条件的本地缓存，并用请求序号防止旧结果覆盖后打开的报告。
   const seq = ++reqSeq;
   // 已知 ETF 使用跟踪指数入口；动态导入保持报告视图之间无循环依赖。
   if (/^(?:5|1)\d{5}$/.test(String(symbol))) {

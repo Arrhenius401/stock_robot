@@ -46,6 +46,7 @@ async function request(path, options = {}) {
 }
 
 export async function consumeSSE(url, body, handlers, signal) {
+  // 将浏览器或宿主提供的事件流交给同一组处理器。浏览器分支负责分帧，并统一处理会话失效。
   if (embeddedTransport) return embeddedTransport.consumeSSE(url, body, handlers, signal);
   const resp = await safeFetch(url, {
     method: "POST",
@@ -63,6 +64,7 @@ export async function consumeSSE(url, body, handlers, signal) {
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    // 网络分块可能切开 UTF-8 字符或 SSE 帧，分别用流式解码和缓冲区保留未收齐的部分。
     buf += decoder.decode(value, { stream: true });
     let idx;
     while ((idx = buf.indexOf("\n\n")) >= 0) {

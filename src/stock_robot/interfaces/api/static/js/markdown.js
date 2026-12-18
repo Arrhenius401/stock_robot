@@ -71,6 +71,7 @@ function isBlockStart(line) {
 }
 
 export function renderMarkdown(text) {
+  // 把原文按受支持的 Markdown 块渲染。先转义输入，再生成本函数控制的 HTML。
   if (!text) return "";
 
   const lines = esc(String(text)).split("\n");

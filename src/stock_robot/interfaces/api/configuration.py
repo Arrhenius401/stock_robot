@@ -168,6 +168,7 @@ def _require_number(
 
 
 def _validate_leaf(value: Any, path: tuple[str, ...]) -> Any:
+    # 按完整字段路径校验并转换可编辑配置值。密码、URL 和数值各有约束，不能只凭默认值推断类型。
     if path == ("analysis", "extra_enabled"):
         if type(value) is not bool:
             _validation_error(path, "必须是布尔值")
@@ -323,6 +324,7 @@ class _StrictLoader(yaml.SafeLoader):
 
 
 def _parse_source(source: Any) -> dict[str, Any]:
+    # 把编辑器的 YAML 转成可保存的配置对象。保留解析错误的位置，并拒绝循环引用和非有限数值。
     if not isinstance(source, str):
         _validation_error(("source",), "必须是字符串")
     try:
@@ -359,6 +361,7 @@ def _parse_source(source: Any) -> dict[str, Any]:
 
 
 def _validate_document(data: dict[str, Any]) -> dict[str, Any]:
+    # 在默认值基础上检查整份配置，再校验可编辑字段和跨字段关系，防止单个字段合法但组合无效。
     merged = copy.deepcopy(DEFAULT_CONFIG)
     _deep_merge(merged, data)
 
@@ -462,6 +465,7 @@ def create_configuration_router(
         return saved_response(config, before_update, update, saved_revision)
 
     def saved_response(config: Config, before_update: dict[str, Any], update: dict[str, Any], saved_revision: str):
+        # 调用方已保存配置。即使热重载失败，也要分别告诉前端落盘和生效的结果。
         if "radar" in update:
             from stock_robot.domains.radar.collector_store import CollectorStore
             CollectorStore(runtime_path(config.config_dir, "radar_collector.db")).settings()
@@ -501,6 +505,7 @@ def create_configuration_router(
             return JSONResponse({"source": config.source, "revision": config.revision})
 
     async def file_body(request: Request, *, save: bool):
+        # 预览与保存共用一套解析和校验。保存额外要求文件版本，以便拒绝基于旧版本的覆盖。
         if not _is_loopback_client(request):
             raise HTTPException(403, detail="仅允许本机同源页面编辑完整配置")
         try:
@@ -520,6 +525,7 @@ def create_configuration_router(
         except HTTPException as exc:
             message = str(exc.detail)
             path = message.split(":", 1)[0].split(".")
+            # 沿原始 YAML 找字段位置，行列号才能对应用户正在编辑的文本。
             node = yaml.compose(body["source"], Loader=yaml.SafeLoader)
             for part in path:
                 if not isinstance(node, yaml.MappingNode):
@@ -533,6 +539,7 @@ def create_configuration_router(
                 detail["line"] = node.start_mark.line + 1
                 detail["column"] = node.start_mark.column + 1
             raise HTTPException(422, detail=detail) from exc
+        # 只有合并表单更新才重新序列化，直接编辑 YAML 时保留原有格式和注释。
         source = yaml.safe_dump(data, allow_unicode=True, sort_keys=False) if update else body["source"]
         return body, data, merged, source
 

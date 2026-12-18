@@ -170,6 +170,7 @@ function showFormError(box, message) {
 }
 
 async function openEmailSettings(trigger) {
+  // 加载邮箱推送配置并打开编辑弹窗，提交时只收集用户本次要调整的字段。
   const token = openModal("邮箱设置", trigger);
   const body = get("subsModalBody");
   body.append(element("p", "subs-modal-intro", "保存 SMTP 配置后，可试发不含研报的测试邮件。"));
@@ -355,6 +356,7 @@ export function suggestedName(symbols) {
 }
 
 function openSubscriptionForm(sub = null, trigger = document.activeElement) {
+  // 组装新建与编辑订阅的共用表单，管理标的、推送计划和渠道，再提交给对应接口。
   const token = openModal(sub ? "编辑订阅" : "新建订阅", trigger);
   const form = element("form", "subs-modal-form");
   const selected = (sub?.symbols || []).map((item) => ({ symbol: item.symbol,
@@ -453,6 +455,7 @@ function openSubscriptionForm(sub = null, trigger = document.activeElement) {
     search.setAttribute("aria-expanded", "true");
   };
   const batchNext = async () => {
+    // 逐个校验批量输入的标的，有多项匹配时等待用户选择。弹窗失效后停止处理。
     if (!current()) return;
     if (!batch.length) {
       batchActive = false;
@@ -707,6 +710,7 @@ function updateRunCard(card, run) {
 }
 
 function renderDetail(sub, runs) {
+  // 渲染订阅配置与推送历史，并根据活动任务控制手工触发入口和结果提示。
   const root = get("subsDetail");
   root.replaceChildren(action("← 返回订阅列表", "subs-back", () => {
     ++requestToken;

@@ -63,6 +63,7 @@ function startRefresh() {
 }
 
 function render(lines, available) {
+  // 刷新日志状态、级别筛选和可见记录，区分服务尚无日志与筛选后无结果的情形。
   const root = content();
   if (!root) return;
   const previousList = root.querySelector(".logs-list");

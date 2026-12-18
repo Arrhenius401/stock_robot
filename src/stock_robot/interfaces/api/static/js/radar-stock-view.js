@@ -27,6 +27,7 @@ function post(body) { return { method: 'POST', headers: { 'Content-Type': 'appli
 function hasDrafts() { return [...sessions.values()].some(s => Object.values(s.drafts).some(d => d.reason.trim())); }
 
 export function renderRadarStockPool(root, header, pool, payload, options = {}) {
+  // 切换股票池工作区并回收上一个页面的监听。旧版页面仍支持从候选列表进入单股研究详情。
   if (activeDispose) activeDispose();
   if (!options.legacy) {
     const dispose = renderStockScreening(root, header, pool, { ...options, request: options.request || defaultRequest, openLegacy: symbol => renderRadarStockPool(root, header, pool, payload, { ...options, legacy: true, initialSymbol: symbol }) });
@@ -96,6 +97,7 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
     append(body, node('p', 'radar-note', payload.unavailable_reason || '正式选股规则尚未启用；准备资料不授予入池资格。'), prepare);
   }
   async function showCandidates(token) {
+    // 查询并显示当前池的候选页。搜索临时跳到第一页，并保留清除搜索后的原分页位置。
     body.replaceChildren(nav(), node('h3', '', '初筛范围'), node('p', 'radar-meta', '当前池指数成分并集，仅为研究范围，尚未完成资格核验。'));
     const form = node('form', 'stock-toolbar stock-search-form');
     const input = node('input', 'stock-search'); input.type = 'search'; input.placeholder = '搜索代码或公司名称'; input.setAttribute('aria-label', '搜索代码或公司名称'); input.value = state.search;
@@ -145,6 +147,7 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
     } catch (error) { if (current() && token === serial) errorBox(error, show); }
   }
   function checks(title, value) {
+    // 把核验状态、来源和明细整理成可折叠内容，让待核验和待配置项保留各自的原因。
     const section = append(node('section', 'stock-checks'), node('h3', '', title));
     append(section, node('p', 'radar-meta', label(value?.common_status || value?.admission_status || value?.style_status)));
     if (value?.financial_source) {
@@ -197,6 +200,7 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
     return section;
   }
   async function showDetail(token) {
+    // 加载并渲染当前公司的资料与复核入口，保留返回候选列表所需的视图状态。
     const symbol = state.symbol;
     const back = button('返回初筛范围', () => { state.detailScroll[symbol] = scrollHost.scrollTop || 0; state.view = 'candidates'; state.symbol = null; show(); }, 'stock-back');
     body.replaceChildren(back, node('p', 'radar-meta', '正在读取公司资料…'));

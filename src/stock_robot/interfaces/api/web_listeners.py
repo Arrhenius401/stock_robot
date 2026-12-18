@@ -35,6 +35,7 @@ class RemoteWebConfig:
 
     @classmethod
     def from_environment(cls, env: Mapping[str, str], local_port: int) -> RemoteWebConfig | None:
+        # 把环境变量解析为远程监听方案，区分直连 HTTP、Unix 套接字和受信代理转发。
         public = env.get("STOCK_ROBOT_WEB_ORIGIN", "").strip()
         path = env.get("STOCK_ROBOT_WEB_SOCKET", "").strip()
         tcp = env.get("STOCK_ROBOT_WEB_BIND", "").strip()
@@ -142,6 +143,7 @@ def _unix_socket(path: Path) -> Iterator[socket.socket]:
 def listeners(host: str, port: int, state_dir: Path, env: Mapping[str, str]) -> Iterator[
     tuple[list[socket.socket], int, ProxyAccess | None]
 ]:
+    # 准备 Uvicorn 可用的本机和远程监听器，由上下文管理器统一回收套接字。
     # HTTP 直连复用配置端口；先准备认证，成功后才打开公网监听。
     if env.get("STOCK_ROBOT_WEB_HTTP", "").strip() == "1":
         try:

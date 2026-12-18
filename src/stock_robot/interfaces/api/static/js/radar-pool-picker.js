@@ -1,5 +1,6 @@
 // 池选择仅消费目录，业务数据和任务由对应视图负责。
 export function createRadarPoolPicker(pools, currentId, onSelect) {
+  // 构造可搜索的标的池选择器，统一处理打开、筛选、键盘选择和关闭后的焦点。
   function node(tag, cls, text) {
     const el = document.createElement(tag); el.className = cls;
     if (text != null) el.textContent = text;

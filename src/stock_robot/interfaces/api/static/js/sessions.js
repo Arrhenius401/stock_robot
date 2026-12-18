@@ -59,6 +59,7 @@ function renderCachedSessions() {
 }
 
 function beginRename(item, session) {
+  // 将一行会话临时替换为重命名输入框，处理提交、取消和焦点离开，结束后恢复列表项。
   const original = session.title || "新会话";
   item.replaceChildren();
   const input = el("input", "sess-rename-input");
@@ -140,6 +141,7 @@ async function deleteSession(session) {
 }
 
 function sessionItem(session) {
+  // 构造带会话摘要和操作菜单的列表项。重命名与删除独立响应，避免同时触发会话切换。
   const active = session.session_id === store.currentSessionId;
   const item = el("div", `sess${active ? " active" : ""}`);
   item.dataset.sessionId = session.session_id;
@@ -234,6 +236,7 @@ export async function refreshSessionList() {
 }
 
 export async function selectSession(id) {
+  // 恢复目标会话的消息和成果，缓存缺失或过期时回源，并用选择序号过滤迟到的响应。
   if (switchView("chat") === false) return;
   if (id === store.currentSessionId) return;
   if (isDraftSessionId(store.currentSessionId)) cancelSessionRuns(store.currentSessionId);
@@ -297,6 +300,7 @@ export async function ensureSession() {
 }
 
 export function initSessions() {
+  // 绑定新建会话、侧栏折叠与会话事件，避免重复初始化后注册多份监听。
   if (initialized) return;
   initialized = true;
   document.getElementById("newSessionBtn").addEventListener("click", () => {

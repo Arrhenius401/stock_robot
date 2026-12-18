@@ -189,6 +189,7 @@ class WebAccess:
         return None
 
     async def _remote_response(self, request: Request) -> Response | None:
+        # 执行远程入口的来源、会话和写请求同源检查，通过后才将请求交给相应路由。
         proxy = self.proxy
         source = proxy.source(request) if proxy else None
         if proxy is None or source is None:

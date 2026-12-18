@@ -193,6 +193,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     def research(*, writable: bool = False) -> StockResearchStore:
         if not writable:
+            # 查询空环境时直接返回 404，避免首次访问详情就创建研究库。
             with read_connection(db) as connection:
                 if not has_table(connection, 'stocks_companies'):
                     raise HTTPException(404, '公司不存在')
@@ -269,6 +270,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     @router.get('/companies/{symbol}')
     def detail(symbol: str):
+        # 按同一个日期截点汇集公司资料和研究来源，计算核验结果并附上已有证据和审核记录。
         store = research()
         row = company(store, symbol)
         cutoff = datetime.now().astimezone().date()
@@ -291,6 +293,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
                                 leadership_sources={symbol: leadership_clues})
         report['market_window_source'] = trace
         evidence, reviews = store.list_evidence(symbol), store.review_history(symbol)
+        # 评估期间后台可能更新资料。返回前复核来源，避免把不同版本拼成一份详情。
         if company(store, symbol)['revision'] != row['revision']:
             raise StockRevisionConflict('读取详情期间公司资料变化，请重新读取')
         if load_dividend_source(db, symbol, cutoff) != dividend:
@@ -370,6 +373,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
             raise HTTPException(503, '模型解释暂不可用，请重试') from None
         if not isinstance(text, str) or not text.strip() or text.startswith('（LLM 分析暂时不可用'):
             raise HTTPException(503, '模型解释暂不可用，请重试')
+        # 模型调用期间资料可能变化，只有摘要和审计线索仍一致时才交付解读。
         latest = detail(symbol)
         if (summarize_research(latest['evaluation']['items'][0], body.pool_id) != summary
                 or latest['audit_clues'] != value['audit_clues']):
@@ -406,6 +410,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     @router.post('/companies/{symbol}/draft')
     def save_draft(symbol: str, body: DraftInput):
+        # 先处理同一请求的重放，再按公司版本和当前证据重做评估，把待审草稿绑定到本次评估。
         symbol = _symbol(symbol)
         replay = replay_draft(symbol, body)
         if replay is not None:

@@ -6,6 +6,7 @@ const button = (text, callback) => { const node = element('button', 'subs-btn', 
 const phases = ['calendar', 'etf', 'overseas', 'finalizing'];
 const labels = ['准备交易日历', '检查 ETF 场内行情', '获取海外指数行情', '整理更新结果'];
 export function createRadarUpdateUI(request, onChange) {
+  // 统一处理雷达更新任务的启动、恢复、轮询与结果窗口。任务按标的池关联，避免切换后显示错池结果。
   const tasks = new Map(), timers = new Map();
   let selected = null, minimized = false, context = null, generation = 0;
   const {host,dialog,body,footer,handle,place}=createRadarTaskWindow('radarUpdateNotice','更新结果与海外动态');

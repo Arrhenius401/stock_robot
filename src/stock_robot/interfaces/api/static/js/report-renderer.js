@@ -266,6 +266,7 @@ export function formatMetricValue(key, value, context = {}) {
 }
 
 function appendMetrics(grid, key, value, prefix = "") {
+  // 把指标值转换成可读行，兼容数组、对象和来源链接，并为嵌套值保留所属指标。
   const label = prefix ? `${prefix} · ${metricLabel(key)}` : metricLabel(key);
   if (Array.isArray(value)) {
     const wrap = el('div', 'report-metric-list-wrap');
@@ -447,6 +448,7 @@ function legacyHk(report) {
 }
 
 function summarySection(report, sectionIdPrefix) {
+  // 汇总报告的标的概况、行情和覆盖范围，按该存档提供的字段展示。
   const card = section("report-summary", "标的基础概况", "panel", sectionIdPrefix);
   card.appendChild(reportHeader(report));
   if (report.analysis_mode === "objective") card.appendChild(el("p", "dim-sum", "客观数据模式"));
@@ -509,6 +511,7 @@ function summarySection(report, sectionIdPrefix) {
 }
 
 function scoreSection(report, sectionIdPrefix) {
+  // 根据报告版本呈现评分和维度明细，保留新版分维度评分与旧版口径的差异。
   const card = section("report-score", report.data_quality?.score_label || "综合评分", "panel", sectionIdPrefix);
   if (legacyHk(report)) {
     card.appendChild(el("div", "report-empty", "不适用：港股不套用 A 股综合评分或交易信号；行业对比使用恒生 HSICS 口径。"));
@@ -615,6 +618,7 @@ const REDUNDANT_PEER_NOTES = new Set([
 ]);
 
 function comparisonBlock(block, operating = false) {
+  // 渲染一个同行比较分组，随指标保留参考范围、来源说明及数据问题。
   const result = el("div", "peer-block");
   const label = readable(block.label, "未记录");
   const start = readable(block.start, "未记录");
@@ -660,6 +664,7 @@ function comparisonBlock(block, operating = false) {
 }
 
 function industryComparisonSection(dimension, titleText, sectionIdPrefix, newScoring = false) {
+  // 展示行业分类和同业对比，切换报告期时同步更新样本、指标及比较口径。
   const comparison = record(record(dimension.metrics).comparison);
   const card = section("report-industry", titleText, "panel peer-comparison", sectionIdPrefix);
   const header = el("div", "dim-head report-dimension-heading");
@@ -829,6 +834,7 @@ function normalizeArchivedStockTables(card) {
 }
 
 function dimensionSection(name, label, data, sectionIdPrefix, unscored = false, applicable = true, newScoring = false, objective = false) {
+  // 根据维度、数据适用性和存档格式选择展示方式，缺失或不适用时保留相应说明。
   // 新快照由服务端统一生成表格与表注；旧快照继续使用兼容展示。
   const tableView = individualTableView(name, record(record(data).table_view));
   if (Object.keys(record(record(data).table_view)).length && applicable) {
@@ -1015,6 +1021,7 @@ function researchBody(research, state, heading) {
 }
 
 function commentarySection(report, sectionIdPrefix, options) {
+  // 按存档格式和生成状态展示综合研判，保留生成失败或解读不可用的说明。
   const card = section("report-commentary", "综合研判", "llm", sectionIdPrefix);
   const state = report.commentary_status;
   if (state && state !== "ok") {
@@ -1072,6 +1079,7 @@ function commentarySection(report, sectionIdPrefix, options) {
 }
 
 function qualitySection(report, sectionIdPrefix, individual = false) {
+  // 汇总行情来源、覆盖率和时效说明，使读者能从报告中判断结论依赖哪些数据。
   const card = section("report-quality", "数据覆盖与时效", "panel", sectionIdPrefix);
   const quality = record(report.data_quality);
   const stock = !Object.hasOwn(report, "section_technical");
@@ -1251,6 +1259,7 @@ function indexResearchBody(research, state) {
 }
 
 export function renderIndexReport(report, options = {}) {
+  // 把指数存档组装成报告页面，保留输入 ETF 与目标指数信息，并按只读状态控制模型解读操作。
   const prefix = options.sectionIdPrefix || "";
   const article = el("article", "stock-report index-report");
   const profile = report.index_profile;
@@ -1379,6 +1388,7 @@ export function renderIndexReport(report, options = {}) {
 }
 
 export function renderStockReport(report, options = {}) {
+  // 按存档类型选择个股、指数或黄金视图。个股的客观模式和事实范围会影响可展示的章节。
   const data = record(report);
   if (data.report_version >= 2 && data.code && data.section_technical) return renderIndexReport(data, options);
   if (data.report_type === "gold") return renderGoldReport(data, options);
@@ -1442,6 +1452,7 @@ export function renderStockReport(report, options = {}) {
 }
 
 export function renderStockMarkdownReport(markdown, options = {}) {
+  // 将旧版 Markdown 存档纳入统一报告页，保留原文中的旧信号和免责声明。
   // 将报告库的历史 Markdown 放入与实时个股报告一致的章节卡片体系。
   const article = el("article", "stock-report stock-individual-report");
   if (options.className) article.classList.add(String(options.className));

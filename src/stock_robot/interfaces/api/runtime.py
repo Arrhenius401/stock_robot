@@ -47,6 +47,7 @@ class RuntimeManager:
         executor_factory: Callable[[AgentCore | None, PushStore, Config], PushExecutor] = PushExecutor,
         scheduler_factory: Callable[[PushExecutor, PushStore, Config], PushScheduler] = PushScheduler,
     ) -> None:
+        # 请求读取快照只需短暂持锁，整个重载过程用另一把锁串行化。
         self._lock = Lock()
         self._reload_lock = Lock()
         if core_factory is None:
@@ -99,6 +100,7 @@ class RuntimeManager:
             logger.exception("旧运行时调度器已停止但关闭异常，继续切换")
 
         try:
+            # 先确认新调度器能启动，定时任务等快照发布后再放行。
             self._start_scheduler(candidate, paused=True)
         except Exception:  # 调度器启动为运行时隔离边界
             logger.exception("候选运行时调度器准备失败，恢复旧运行时")
@@ -131,6 +133,7 @@ class RuntimeManager:
         from stock_robot.core.pipeline import Pipeline
 
         if isinstance(pipeline, Pipeline):
+            # 新旧快照共享采集运行时，让重载前已开始的采集继续完成。
             if self._collection_runtime is None:
                 self._collection_runtime = pipeline._runtime or CollectionRuntime()
             elif pipeline._runtime is not self._collection_runtime:

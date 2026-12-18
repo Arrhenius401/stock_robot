@@ -71,6 +71,7 @@ function assistantMessage(content, thinking = "", _duration = null, message = {}
 }
 
 function mergeHistoryRuns(messages, runs, activeRuns) {
+  // 正在流式输出的轮次由页面上的实时气泡呈现，恢复历史时跳过它们的副本。
   const activeIds = new Set(activeRuns.map(run => run.serverRunId));
   const liveAssistantIds = new Set(runs.filter(run => activeIds.has(run.run_id))
     .map(run => String(run.assistant_message_id)));
@@ -78,6 +79,7 @@ function mergeHistoryRuns(messages, runs, activeRuns) {
   const saved = runs.filter(run => !activeIds.has(run.run_id));
   const byAssistant = new Map(saved.filter(run => run.assistant_message_id != null)
     .map(run => [String(run.assistant_message_id), run]));
+  // 中断或失败时可能还没有助手消息，按用户消息 ID 找回该轮已保存的内容和状态。
   const byUser = new Map(saved.filter(run => run.assistant_message_id == null)
     .map(run => [String(run.user_message_id), run]));
   const prompts = new Map(messages.filter(m => m.role === "user").map(m => [String(messageId(m)), m.content]));
@@ -281,6 +283,7 @@ export function renderSessionRuns(sessionId) {
 }
 
 export function renderMessageHistory(messages, artifacts = [], runs = []) {
+  // 把消息、保存的轮次和报告成果合并回会话时间线，再恢复仍在运行的回复。
   clearChatScroll();
   const activeRuns = (store.sessionRuns[store.currentSessionId] || [])
     .filter((run) => !run.done);
@@ -343,6 +346,7 @@ export function renderMessageHistory(messages, artifacts = [], runs = []) {
 }
 
 export async function sendMessage(text) {
+  // 管理一次发送从本地气泡到服务端轮次的生命周期。收到会话和轮次 ID 后，用它们关联后续事件与成果。
   const msg = String(text || "").trim();
   if (!msg || activeSendingRun) return;
   const empty = scrollEl().querySelector(".chat-empty");
@@ -595,6 +599,7 @@ export async function sendMessage(text) {
 }
 
 export async function showToolsPanel() {
+  // 打开并加载工具目录，复用已打开的对话框，关闭后把焦点还给触发按钮。
   const existing = document.getElementById("chatToolsDialog");
   if (existing) { if (!existing.open) existing.showModal(); return; }
   const opener = document.getElementById("quickTools");

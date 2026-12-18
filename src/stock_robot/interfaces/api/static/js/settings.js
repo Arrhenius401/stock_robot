@@ -242,6 +242,7 @@ function addSelectField(container, field, value) {
 }
 
 function addSecretField(container, field, secret, remoteWeb) {
+  // 渲染凭据的编辑与显隐状态，显示已有凭据和录入新值走不同分支，远程页面仅提供编辑入口。
   const row = el("div", "settings-field settings-secret-field");
   const label = fieldLabel(field);
   label.id = `${inputId(field.path)}-label`;
@@ -417,6 +418,7 @@ function setSaving(value) {
 }
 
 async function saveSettings() {
+  // 根据待保存内容选择表单更新或整份 YAML 保存，将版本冲突、落盘结果和运行时生效结果反馈给页面。
   if (saving) return;
   const saveBtn = document.getElementById("settingsSaveBtn");
   if (saveBtn) {
@@ -472,6 +474,7 @@ async function saveSettings() {
 }
 
 export function renderSettings(payload) {
+  // 按配置分组重建页面，同步当前文件版本和路径，并根据本机或远程访问显示可用操作。
   revision = payload.revision ?? revision;
   currentPaths = payload.paths || currentPaths;
   const box = content();
@@ -670,6 +673,7 @@ export function invalidateSettings() {
 
 // 完整文件始终由受保护的文件接口读取，不从遮罩表单重建。
 async function openFileEditor() {
+  // 打开完整 YAML 编辑器并处理读取和预览，将编辑结果交给统一的保存流程。
   if (saving || editor) return;
   const trigger = document.getElementById("settingsEditFileBtn");
   setSaving(true);

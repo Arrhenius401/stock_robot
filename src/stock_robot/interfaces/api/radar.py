@@ -199,6 +199,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
     def update_services() -> UpdateService:
         nonlocal manual_service
         with lock:
+            # 生命周期和手工更新接口共用同一个服务，待处理任务由同一个 worker 接手。
             if manual_service is None:
                 worker = collector_services(refresh_calendar=True)
                 manual_service = UpdateService(worker, RadarStore(runtime_path(worker.state_dir, "radar.db")),
@@ -369,6 +370,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
     @router.put("/collector/startup")
     @router.put("/collector/autostart")
     def update_collector_startup(body: CollectorAutostartRequest, request: Request):
+        # 从本机页面切换 Windows 采集器自启动，再返回实际启动状态和采集器心跳，供页面分别展示。
         client = request.client
         if client is None or client.host not in {"127.0.0.1", "::1"}:
             raise HTTPException(status_code=403, detail="仅允许本机页面管理采集启动项")
@@ -432,6 +434,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
         except ValueError:
             update = None
         if update is not None:
+            # 按原任务的目标日期重试，避免次日重试时误采了新的观察日期。
             target = date.fromisoformat(update["target_date"]) if update["target_date"] else None
             return update_services().enqueue(update["universe_id"], target)
         try:

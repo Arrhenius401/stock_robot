@@ -181,6 +181,7 @@ def _generated_at_from_path(
 def _summary_for_markdown(
         reports_root: Path, path: Path, report_type: Literal["stock", "index", "gold"],
         *, legacy: bool = False) -> ReportSummary | None:
+    # 识别可列入报告库的 Markdown 存档，补出标题和标的摘要。报告路径需要先通过归档格式检查。
     relative = _safe_relative(reports_root, path)
     if relative is None or path.suffix.lower() != ".md":
         return None
@@ -214,6 +215,7 @@ def _summary_for_markdown(
 
 
 def _backtest_summary(reports_root: Path, report_path: Path) -> ReportSummary | None:
+    # 用已完成回测的目录和摘要构造目录条目。旧存档缺少策略名称时，回退到策略标识。
     relative = _safe_relative(reports_root, report_path)
     if relative is None or len(relative.parts) < 6 or relative.name != "report.md":
         return None
@@ -305,6 +307,7 @@ def list_reports(
         reports_root: Path,
         report_type: ReportType | None = None,
         query: str | None = None) -> list[ReportSummary]:
+    # 汇集各类型的新旧存档，按查询条件筛选并统一排序，供报告库共用。
     if not reports_root.exists():
         return []
 
@@ -397,6 +400,7 @@ def _load_stock_snapshot(reports_root: Path, path: Path, symbol: str, markdown: 
         wrapper = json.loads(snapshot.read_text(encoding="utf-8"))
         if not isinstance(wrapper, dict) or type(wrapper.get("schema_version")) is not int or wrapper["schema_version"] != 1:
             raise ValueError("快照版本或包装无效")
+        # 文件同名也可能来自不同批次，用正文摘要确认结构化快照对应这份原文。
         digest = hashlib.sha256(markdown.encode("utf-8")).hexdigest()
         if wrapper.get("markdown_sha256") != digest:
             raise ValueError("快照摘要与 Markdown 不匹配")
@@ -418,6 +422,7 @@ def get_report_detail(
     *,
     equity_curve_max_rows: int | None = MAX_TRADE_ROWS,
 ) -> ReportDetail:
+    # 从同一个报告 ID 加载原文和相应产物。详情按报告类型读取结构化快照或回测明细。
     relative = _decode_id(report_id)
     path = reports_root / relative
     if _safe_relative(reports_root, path) is None:
@@ -445,6 +450,7 @@ def get_report_detail(
 
     run_dir = path.parent
     payload = _read_json(run_dir / "summary.json")
+    # 旧回测可能缺少曲线或成交明细，保留正文并让页面指出具体缺失文件。
     missing: list[str] = []
     if (run_dir / "equity_curve.csv").exists():
         equity_curve = _read_csv(run_dir / "equity_curve.csv", max_rows=equity_curve_max_rows)
@@ -473,6 +479,7 @@ def resolve_download_path(reports_root: Path, report_id: str) -> Path:
     if safe_relative is None:
         raise ReportLibraryError("报告不存在", 404)
     summary = _summary_from_relative(reports_root, safe_relative)
+    # 下载入口只接受报告正文，报告目录里的其他产物应走各自的读取接口。
     if summary.path != safe_relative.as_posix() or path.suffix.lower() != ".md":
         raise ReportLibraryError("报告不存在", 404)
     return path.resolve()

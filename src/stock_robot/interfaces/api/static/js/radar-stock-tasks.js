@@ -9,6 +9,7 @@ const button=(text,callback)=>{const b=node('button','subs-btn',text);b.type='bu
 const post=data=>({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 const checkName=name=>{const match=/^annual_(parent|deducted)(?:_profit)?_(\d{4})$/.exec(name||'');return match?match[2]+'年'+(match[1]==='parent'?'归母净利润':'扣非净利润'):({ttm_parent_profit:'最近十二个月归母净利润',ttm_deducted_profit:'最近十二个月扣非净利润',ttm_parent:'最近十二个月归母净利润',ttm_deducted:'最近十二个月扣非净利润'}[name]||name||'盈利条件');};
 export function createStockTaskUI(request,onChange=()=>{}){
+  // 管理股票池的采集和财务任务，按池与任务类型保存状态，切换池后仍能打开对应结果。
  const shell=createRadarTaskWindow('radarStockUpdateNotice','股票任务结果');
  const {host,dialog,body,footer,title,handle,place}=shell;
  const tasks=new Map(),timers=new Map(),starting=new Map();

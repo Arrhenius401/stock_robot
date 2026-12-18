@@ -320,6 +320,7 @@ def create_app(
     gold_service: Any = None,
     maintenance: Any = None,
 ):
+    # 组装 Web 服务及其依赖，把对话、报告和订阅入口绑定到同一套运行时。
     # 生产路径由 RuntimeManager 独占 core、执行器和推送调度器的初始所有权。
     # 测试传入 push=False、推送桩或 runtime 桩时保持既有注入行为，不创建真实依赖。
     push_store: Any = None
@@ -500,6 +501,7 @@ def create_app(
 
     @app.post("/api/v1/chat")
     async def chat(request: Request):
+        # 同步处理一轮对话并返回最终回复。轮次记录同时关联用户消息、助手回复和可归档的工具成果。
         body = await request.json()
         message = str(body.get("message", "")).strip()
         session_id = _extract_session_id(body, request)
@@ -559,6 +561,7 @@ def create_app(
 
     @app.post("/api/v1/chat/stream")
     async def chat_stream(request: Request):
+        # 先固定本轮使用的运行时，再为浏览器建立事件流。热重载只影响后续请求。
         access: WebSession | None = getattr(request.state, "web_session", None)
         body = await request.json()
         message = str(body.get("message", "")).strip()
@@ -569,6 +572,7 @@ def create_app(
         stream_core = agent_core
 
         async def event_stream():
+            # 管理一次 SSE 连接的起止，负责转发事件、检查远程会话及在断连时回收 Agent 任务。
             yield f"data: {json.dumps({'type': 'start', 'message': message}, ensure_ascii=False)}\n\n"
             if stream_core is None or sessions is None:
                 yield f"data: {json.dumps({'type': 'error', 'message': 'AI 对话不可用：Agent 核心未注入'}, ensure_ascii=False)}\n\n"
@@ -578,7 +582,9 @@ def create_app(
             session_id = _extract_session_id(body, request)
             queue: asyncio.Queue = asyncio.Queue()
 
+            # Agent 在后台生成事件，SSE 循环从队列取事件，独立处理连接状态。
             async def run_agent():
+                # 执行并保存一轮对话，按消息类型走黄金分析、直接回复或工具调用。失败和取消时保留已产生的内容。
                 run = None
                 try:
                     # 事件流入口已校验 sessions 注入，复制到局部变量并断言收窄类型
@@ -590,6 +596,7 @@ def create_app(
                     run = ChatRun(manager, record, memory)
 
                     def emit(event):
+                        # 先保存本轮内容，再推送给浏览器，便于断线后从会话记录恢复。
                         run.event(event)
                         queue.put_nowait(event)
 
@@ -693,6 +700,7 @@ def create_app(
                                 return
                             next_check = time.monotonic() + 5
                         try:
+                            # 即使 Agent 暂时没有新事件，也要按时检查远程登录是否仍有效。
                             event = await asyncio.wait_for(queue.get(), timeout=next_check - time.monotonic())
                         except TimeoutError:
                             continue
@@ -828,6 +836,7 @@ def create_app(
 
     @app.post("/api/v1/analyze")
     async def analyze(request: Request):
+        # 用同一个运行时快照完成标的分析。客观模式走事实数据路径，常规模式生成面向用户的报告。
         body = await request.json()
         symbol = str(body.get("symbol", "")).strip()
         if not symbol:
@@ -1067,6 +1076,7 @@ def create_app(
 
     @app.post("/api/v1/index")
     async def index(request: Request):
+        # 先把指数和跟踪 ETF 解析成分析目标，再批量运行指数流水线。无法解析的输入单独记录，仍处理有效目标。
         body = await request.json()
         from stock_robot.data.storage.index_mapping import ETFIndexMapping, IndexMapping
 

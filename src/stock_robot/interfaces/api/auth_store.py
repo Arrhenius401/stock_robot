@@ -145,6 +145,7 @@ class AuthStore:
             return None
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            # 密码校验在写事务外完成，发放会话前再确认凭据没有被并发更换。
             if not connection.execute("SELECT 1 FROM credential WHERE digest = ?", (digest,)).fetchone():
                 return None
             return self._new_session(connection)
@@ -176,6 +177,7 @@ class AuthStore:
                 if not connection.execute("UPDATE credential SET salt = ?, digest = ?, initial = 0 WHERE digest = ?",
                                           (salt, new_digest, digest)).rowcount:
                     return None
+                # 改密与撤销旧会话一起提交，并仅给本次改密请求签发新会话。
                 connection.execute("DELETE FROM web_session")
                 session = self._new_session(connection)
             self._clear_startup_log()

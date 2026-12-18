@@ -46,6 +46,7 @@ class LoginLimit:
             wait = self._attempts[0] + _INSTANCE_WINDOW - now
         if failures and len(failures) >= _IP_FAILURES:
             wait = max(wait, failures[0] + _IP_WINDOW - now)
+        # 尚未完成的校验也先占额度，防止并发请求在失败计数更新前一起通过。
         elif len(failures or ()) + self._pending.get(source, 0) >= _IP_FAILURES:
             wait = max(wait, 1)
         if wait > 0:

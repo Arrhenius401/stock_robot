@@ -102,6 +102,7 @@ function resetWorkspaceOverlays({ focusTarget = null } = {}) {
 }
 
 function initWorkspaceShell() {
+  // 绑定工作区的侧栏、遮罩和尺寸事件。桌面拖拽宽度会保存，移动端由抽屉控制。
   const toggle = document.getElementById("mobileNavToggle");
   const backdrop = document.getElementById("workspaceBackdrop");
   const layout = document.getElementById("appLayout");
@@ -210,6 +211,7 @@ function initWorkspaceShell() {
 }
 
 function init() {
+  // 连接全局导航、连接状态与页面初始化，根据地址恢复当前视图。
   document.querySelectorAll(".nav-item").forEach((node) => {
     node.addEventListener("click", () => {
       const focusTarget = isNarrowScreen() ? mainContent() : node;

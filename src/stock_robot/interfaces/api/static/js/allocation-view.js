@@ -63,6 +63,7 @@ function allocationSvgElement(name) {
 }
 
 function allocationCurve(rows, valueKey, benchmarkKey, valueLabel, benchmarkLabel) {
+  // 按所选区间起点分别归一化两条净值序列，让纵轴与同日提示都使用相对收益。
   if (!rows || rows.length < 2) return allocationElement("p", "radar-note", "该区间暂无可展示的净值曲线。");
   var primaryBase = Number(rows[0][valueKey]);
   var benchmarkBase = Number(rows[0][benchmarkKey]);
@@ -445,6 +446,7 @@ function allocationPoolActions() {
 }
 
 function allocationShowList() {
+  // 用已加载的标的池快照重建概览。返回列表时清掉详情选中状态。
   allocationState.detail = null;
   var root = allocationRoot();
   var snapshot = allocationState.snapshot;
@@ -503,6 +505,7 @@ function allocationCollectionStatus(snapshot) {
 }
 
 function allocationShowDetail(item, fromHistory) {
+  // 渲染所选标的详情并处理返回路径，历史详情保留历史入口，当前详情可返回最新快照。
   allocationState.detail = item;
   if (!fromHistory && allocationState.snapshot) {
     var detailHash = "#radar/" + encodeURIComponent(allocationState.universeId) + "/" + encodeURIComponent(allocationState.snapshot.run_id) + "/" + encodeURIComponent(item.symbol);
@@ -586,6 +589,7 @@ function allocationFocusCurrentPicker(generation) {
 }
 
 function allocationLoad(focusPicker) {
+  // 根据路由加载对应标的池或历史快照。为每次加载编号，防止迟到响应覆盖新页面。
   var root = allocationRoot(), generation = ++allocationLoadGeneration, historical = false, stock = false, selectedPool;
   if (focusPicker === true) allocationPickerFocusGeneration = generation;
   allocationState.detail = null;

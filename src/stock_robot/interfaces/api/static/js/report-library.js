@@ -252,6 +252,7 @@ function pathFor(rows, xColumn, yColumn, width, height, padding, min, max) {
 }
 
 function renderEquityCurve(data) {
+  // 根据回测存档的列和行渲染曲线。数据不足时显示占位，回测其他详情仍可阅读。
   const rows = data?.rows || [];
   const columns = data?.columns || [];
   if (rows.length < 2) {
@@ -359,6 +360,7 @@ function renderActiveTab(detail) {
 }
 
 function renderDetail() {
+  // 为当前存档组装下载入口和详情标签页，回测额外显示指标，个股与黄金保留结构化视图入口。
   const target = root();
   const detail = state.selected;
   if (!target || !detail) return;
@@ -413,6 +415,7 @@ async function openDetail(id) {
   target.replaceChildren(skeleton("正在打开报告详情…"));
   try {
     state.selected = await api.getReport(id);
+    // 个股和黄金报告有快照才默认展示结构化详情，缺少快照时直接打开 Markdown。
     state.tab = ((state.selected.report?.type === "stock" && state.selected.stock_payload)
       || (state.selected.report?.type === "gold" && state.selected.gold_payload)) ? "report" : "markdown";
     renderDetail();

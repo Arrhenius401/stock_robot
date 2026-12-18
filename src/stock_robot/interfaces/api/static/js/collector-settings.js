@@ -9,6 +9,7 @@ const phases = { syncing:"补齐行情", preparing:"补齐行情", scoring:"计�
 const stamp = value => value ? new Date(value).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai",hour12:false}) : "—";
 
 export function mountCollectorSettings(container) {
+  // 创建采集设置面板，协调配置、手工任务和状态轮询。返回启动、暂停和卸载入口供外层控制。
   const panel = el("section", "panel settings-section collector-panel");
   const head = el("div", "collector-card-head");
   head.appendChild(el("h2", "settings-section-title", "配置雷达自动采集"));

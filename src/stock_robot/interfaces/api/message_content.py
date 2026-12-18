@@ -77,6 +77,7 @@ def normalize_message_content(value: Any) -> dict[str, Any]:
     """从字符串、内容块或安全解析的历史字面量提取正文与推理。"""
     blocks = _as_content_blocks(value)
     if blocks is None:
+        # 普通消息和无法解析的历史内容都直接展示，避免回看时丢失原文。
         return {"text": str(value or "")}
     text = "".join(
         _block_text(block) for block in blocks if block.get("type") == "text"
@@ -102,6 +103,7 @@ def normalize_message_content(value: Any) -> dict[str, Any]:
 def normalize_model_message(message: Any) -> dict[str, Any]:
     """从 LangChain 消息读取正文及 OpenAI 兼容端点的推理附加字段。"""
     content = normalize_message_content(getattr(message, "content", ""))
+    # 附加字段有时会重复提供推理，内容块已带推理时直接使用它。
     if content.get("thinking"):
         return content
 

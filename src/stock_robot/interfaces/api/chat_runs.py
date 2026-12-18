@@ -26,6 +26,7 @@ class ChatRun:
         elif kind == "thinking":
             self.thinking += event.get("content", "")
         elif kind == "text":
+            # 最终事件携带完整内容，覆盖先前累积的片段，避免正文重复。
             self.content = event.get("content", self.content)
             self.thinking = event.get("thinking", self.thinking)
         else:

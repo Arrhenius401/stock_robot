@@ -2,6 +2,7 @@ import { api } from "./api.js";
 import { el } from "./components.js";
 
 export function createAccountSection() {
+  // 在设置页组装改密和退出操作，复用当前会话状态显示提交反馈。
   const box = el("section", "panel settings-section web-account");
   box.append(el("h2", "settings-section-title", "登录与安全"));
   const row = el("div", "web-account-row");

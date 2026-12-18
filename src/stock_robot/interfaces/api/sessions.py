@@ -42,6 +42,7 @@ class SessionStore:
                 yield conn
 
     def _init_db(self) -> None:
+        # 在同一个连接中创建会话表并补齐旧库字段，使新版轮次、成果和标题功能能读取原有会话。
         with self._lock, self._get_conn() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS sessions (
@@ -381,6 +382,7 @@ class SessionManager:
                 return session_id, self._memories[session_id]
             if session_id and self._store.session_exists(session_id):
                 memory = self._new_memory(session_id)
+                # 服务重启后从数据库恢复最近几条消息，为本轮请求提供上下文。
                 memory.messages = self._store.get_messages(session_id)[-self._max_messages:]
                 self._memories[session_id] = memory
                 return session_id, memory
@@ -449,6 +451,7 @@ class SessionManager:
     ) -> bool:
         """拒绝删除会话后的迟到写入，快照与终态使用同一次事务保存。"""
         with self._lock:
+            # 后台任务可能仍持有旧 Memory，用对象身份确认它仍属于当前会话。
             if self._memories.get(run["session_id"]) is not memory or not memory.active:
                 return False
             return self._store.update_run(
