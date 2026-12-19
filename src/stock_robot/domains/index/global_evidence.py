@@ -138,6 +138,7 @@ def fill_nikkei_month(cache: CacheManager, query: str, month: str, *, timeout: t
 
 
 def _nikkei(query: str, today: date) -> tuple[Observation, dict[str, str]]:
+    # 取日经公布的最近估值观察，再结合覆盖期内的历史记录构造同口径序列。
     url = f"{NIKKEI}?list={query}"
     fresh = {day: value for day, value in parse_nikkei_series(_get(url).text).items() if day <= today}
     day = max(fresh)
@@ -215,6 +216,7 @@ def spx_factsheet_yield(content: bytes, source: str) -> Observation:
 
 
 def _spx_yield(today: date) -> Observation:
+    # 按原始资料读取标普股息率，校验观察日期后保存可追溯的快照凭据。
     cache = evidence_cache()
 
     def parse(raw: bytes, _: SourceFileReceipt) -> Observation:
@@ -263,6 +265,7 @@ def _vanguard_ftse() -> dict[str, Observation]:
 
 
 def _kospi() -> dict[str, Observation]:
+    # 从页面标题识别 KRX 估值观察日，再读取对应指数的字段，避免混用页面更新时间。
     from bs4 import BeautifulSoup
 
     doc = BeautifulSoup(_get(KOSPI_VALUATION).text, "html.parser")
@@ -333,6 +336,7 @@ def _stoxx_history(today: date, observations: dict[str, Observation]) -> tuple[d
 
 
 def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
+    # 按最近数个发布周查找 Nasdaq 看板，只采用能识别到目标指数行的发布记录。
     from curl_cffi import requests as curl_requests
 
     label = {"NDX": "Nasdaq-100®", "SOX": "PHLX Semiconductor™ (SOX™)", "SPX": "S&P 500"}[symbol]
@@ -377,6 +381,7 @@ def _nasdaq_dashboard(symbol: str, today: date) -> dict[str, Observation]:
 
 
 def _dow_benchmark() -> dict[str, Observation]:
+    # 从基金披露页面抽取道指基准信息，保留原始资料口径，供指数报告标明参考来源。
     from bs4 import BeautifulSoup
     from curl_cffi import requests as curl_requests
 
@@ -412,6 +417,7 @@ def _dow_benchmark() -> dict[str, Observation]:
 
 
 def fetch_study_valuation(symbol: str, today: date) -> CollectionResult:
+    # 按指数并行收集公开估值观察值和历史序列，并保留各市场自己的指标定义。
     basis = {"N225": "日经官网指数权重口径", "SX5E": "STOXX 滚动估值（PE 含亏损样本）",
              "SPX": "Vanguard 标普500基准快照，PE期限未披露", "FTSE": "Vanguard 富时100基准快照，PE期限未披露",
              "KOSPI": "Maochaedung 转引韩国交易所 KOSPI 指数估值",
@@ -575,6 +581,7 @@ def _macro_reference(cache: CacheManager, area: str, label: str, today: date) ->
 
 
 def _euro_hicp(today: date) -> tuple[str, float, str, str] | None:
+    # 核对欧元区 HICP 响应的地区、频率和指数口径，再整理可用的同比指标。
     params = {"geo": "EA", "unit": "RCH_A", "coicop18": "TOTAL", "freq": "M", "lastTimePeriod": "3"}
     response = _get(EU_HICP, params, timeout=(2, 4))
     payload = response.json()
@@ -599,6 +606,7 @@ def _euro_hicp(today: date) -> tuple[str, float, str, str] | None:
 
 
 def fetch_study_macro(symbol: str, today: date) -> CollectionResult:
+    # 同时读取目标地区的宏观指标及对应时点，必要时用已保存的参考数据补充并标明来源。
     area = {"000300": "CN", "SPX": "US", "N225": "JP", "KOSPI": "KR", "FTSE": "GB", "SX5E": "XM"}[symbol]
     jobs = {
         "当地CPI同比": start_network_request(lambda: _market_cpi(area, today), name="market-cpi"),

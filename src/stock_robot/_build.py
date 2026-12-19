@@ -6,6 +6,7 @@ from setuptools.command.build_py import build_py
 
 class BuildPy(build_py):
     def run(self) -> None:
+        # 在标准 Python 构建之后复制运行所需的配置、数据和脚本，使安装包包含源码树之外的运行资源。
         super().run()
         root = Path(__file__).resolve().parents[2]
         target = Path(self.build_lib) / "stock_robot/resources"

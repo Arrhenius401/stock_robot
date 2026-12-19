@@ -65,6 +65,7 @@ def validate_storage(root: Path, database: Path) -> Path:
 
 
 def _artifact(root: Path, value: dict[str, Any]) -> dict[str, Any]:
+    # 按内容摘要写入任务产物，用体积上限决定能否直接保留完整资料。
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False, separators=(',', ':')).encode('utf-8')
     if len(raw) > _MAX_ARTIFACT:
         raise StockResearchError('股票更新单份结构化产物超过64MiB预算')
@@ -107,6 +108,7 @@ class StockUpdateRunner:
                  market_window: list[date] | None = None,
                  max_workers: int = 4,
                  window_loader: Callable[[date], tuple[list[date] | None, Any]] | None = None):
+        # 校验并发数以及缓存、产物目录的可用范围，再装配各类任务的采集器。
         if type(max_workers) is not int or not 1 <= max_workers <= 8:
             raise StockResearchError('采集并发数须为1至8')
         self.max_workers = max_workers
@@ -127,6 +129,7 @@ class StockUpdateRunner:
         self.window_loader = window_loader
 
     def _verify_artifact(self, item: dict[str, Any]) -> None:
+        # 复用旧产物前核对存储范围、大小与内容摘要，再交给本轮任务使用。
         reference = item.get('artifact')
         if not isinstance(reference, dict):
             raise StockResearchError('已完成阶段缺少可复核产物，不能跳过采集')
@@ -168,6 +171,7 @@ class StockUpdateRunner:
         return item
 
     def _financial(self, task: dict[str, Any], worker: str, token: str) -> str:
+        # 遍历冻结名单中的财务采集项，按已有记录跳过可复用结果，再分批处理剩余标的。
         latest = {item['scope']: item for item in task['results']}
         pending = False
         remaining: list[str] = []
@@ -184,6 +188,7 @@ class StockUpdateRunner:
             remaining.append(symbol)
 
         def collect_one(symbol: str) -> tuple[str, dict[str, Any], bool]:
+            # 单独采集一个标的的财务证据，将仍待核实的结果和本次产物一起记录。
             stopped = False
             try:
                 collected = collection_result(self.financial_collector(symbol, self.cache_dir/'structured-financial',
@@ -225,6 +230,7 @@ class StockUpdateRunner:
         return 'partial' if pending else 'completed'
 
     def _dividend(self, task: dict[str, Any], worker: str, token: str) -> str:
+        # 复用已完成的分红采集结果，分批处理余下标的，并保留来源受限与数据待补的区别。
         latest = {item['scope']: item for item in task['results']}
         pending = False
         blocked_sources: set[str] = set()
@@ -272,6 +278,7 @@ class StockUpdateRunner:
         return 'partial' if pending else 'completed'
 
     def _turnover(self, task: dict[str, Any], worker: str, token: str) -> str:
+        # 按任务冻结的公司范围和目标日期更新成交额，校验对应交易日历后分批处理待补项目。
         from stock_robot.domains.stock.research.turnover_source import (
             SUPPORTED_VERSIONS,
             verify_turnover_payload,
@@ -310,6 +317,7 @@ class StockUpdateRunner:
             remaining.append(symbol)
 
         def collect_one(symbol: str) -> tuple[str, dict[str, Any], bool]:
+            # 单独采集一只股票的分红资料，保留来源受限和历史证据不完整的区别。
             payload: dict[str, Any] = {'symbol': symbol, 'as_of': task['target_date']}
             stopped = False
             try:
@@ -354,6 +362,7 @@ class StockUpdateRunner:
         return 'partial' if pending else 'completed'
 
     def _refresh(self, task: dict[str, Any], worker: str, token: str) -> list[dict[str, Any]]:
+        # 按目标日和任务范围补齐行情等资料，复用已完成的结果，并把需要后续核验的环节单独登记。
         cutoff = date.fromisoformat(task['target_date'])
         companies = [{'symbol': symbol} for symbol in sorted({row['symbol'] for row in task['input_snapshot']['members']})]
         done = {item['scope'] for item in task['results'] if item['status'] == 'completed'}
@@ -399,6 +408,7 @@ class StockUpdateRunner:
         return results
 
     def _reference(self, task: dict[str, Any], worker: str, token: str) -> str:
+        # 校验任务冻结的范围后，按全局资料和逐股市值拆分采集通道，并登记各通道产物与状态。
         from stock_robot.data.collection_state import make_record
         from stock_robot.domains.radar.stocks.reference_collect import (
             ReferenceCollector,
@@ -502,6 +512,7 @@ class StockUpdateRunner:
         return 'completed' if all(status == 'completed' for status in statuses) else ('partial' if any(status in {'completed', 'partial'} for status in statuses) else 'failed')
 
     def execute_one(self, worker_id: str) -> dict[str, Any] | None:
+        # 先回收过期任务再领取一条待执行任务。执行期间续租，写入结果时仍以本次租约为准。
         self.store.recover_expired()
         task = self.store.claim(worker_id)
         if task is None:

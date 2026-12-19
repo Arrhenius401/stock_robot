@@ -156,6 +156,7 @@ def _mtime_day(path: Path) -> float:
 def _generated_at_from_path(
         relative: Path, fallback: Path, *, allow_month: bool = True,
         fallback_day: bool = False) -> float:
+    # 从兼容的报告归档命名中恢复生成时间，优先采用能够解析到的具体时间。
     if _latest_report(relative):
         try:
             return datetime.strptime(relative.name[7:17], "%Y-%m-%d").astimezone().timestamp()
@@ -363,6 +364,7 @@ def list_reports(
 
 
 def _summary_from_relative(reports_root: Path, relative: Path) -> ReportSummary:
+    # 按归档位置识别报告类型，并只为能被报告库识别的路径构造摘要。
     path = reports_root / relative
     if _latest_report(relative):
         summary = _summary_for_markdown(reports_root, path, "stock", legacy=len(relative.parts) == 1)

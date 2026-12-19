@@ -54,6 +54,7 @@ def _money(value: Decimal) -> str:
 
 
 def _valid_proposal(row: dict[str, Any], symbol: str, cutoff: date, years: list[int]) -> tuple[dict[str, Any], Decimal] | None:
+    # 将财务字段、提取来源和人工复核记录交叉核对，通过后才将候选证据交给财务事实构建。
     if row.get('symbol') != symbol or row.get('confirmable') is not True:
         return None
     if row.get('review_status') not in ('pending_verification', 'confirmed'):

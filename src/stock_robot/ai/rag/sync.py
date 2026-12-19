@@ -15,6 +15,7 @@ class LocalReportSync:
         self._engine = engine
 
     def sync(self) -> dict:
+        # 逐个同步扫描到的文件，并分别统计入库、跳过和失败，单个文件异常时仍继续处理其他文件。
         processed = 0
         skipped = 0
         failed = 0
@@ -56,6 +57,7 @@ class LocalReportSync:
         return {"processed": processed, "skipped": skipped, "failed": failed}
 
     def scan_new_files(self, ingested_hashes: set | None = None) -> list[dict]:
+        # 按报告路径扫描可导入文件，并用已入库的内容摘要识别新增或变更的报告。
         reports_path = Path(self.reports_dir)
         if not reports_path.is_dir():
             logger.warning("报告目录不存在: %s", self.reports_dir)

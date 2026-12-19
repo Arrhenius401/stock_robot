@@ -11,6 +11,7 @@ from stock_robot.report.peer_comparison import peer_content
 
 
 def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportContent:
+    # 把现成的个股维度数据写入客观报告，并同时呈现覆盖范围和使用限制。
     content = ReportContent(f"{name}（{symbol}）分析报告")
     content.text("生成时间：" + datetime.now(ZoneInfo("Asia/Shanghai")).isoformat())
     content.text(f"市场：{data['market']}；客观数据模式")
@@ -59,6 +60,7 @@ def stock_content(symbol: str, name: str, results: dict, **data: Any) -> ReportC
 
 
 def index_content(report: Any) -> ReportContent:
+    # 从指数报告的副本准备客观展示，保留原存档和请求标的信息。
     from stock_robot.domains.index.presentation import prepare_index_report
 
     report = prepare_index_report(report.model_copy(deep=True))

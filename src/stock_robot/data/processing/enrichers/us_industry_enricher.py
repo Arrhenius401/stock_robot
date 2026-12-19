@@ -43,6 +43,7 @@ _BANK_METRICS = {
 
 
 def _reference_periods(target: dict, peers: list[dict]) -> tuple[dict, dict, dict]:
+    # 从目标完整年度中筛选期间可比的同行，作为独立的年度参考资料。
     year = target.get("annual")
     if not isinstance(year, dict) or year.get("basis") != "FY":
         return {}, {}, {}
@@ -87,6 +88,7 @@ def attach_market_cap_rank(comparison: dict[str, Any], target: str, as_of: str) 
 
 class UsIndustryEnricher(DataEnricher):
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        # 从口径已核验的比较快照筛选可比公司。市值分组与各指标的有效样本分别判断，防止缺失值拖入计算。
         if ctx.market != "us":
             return ctx
         ctx.enriched_industry = None

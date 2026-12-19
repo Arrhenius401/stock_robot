@@ -77,6 +77,7 @@ class StockNameCatalog:
             logger.warning("股票名称快照不可用: %s", exc)
 
     def _refresh(self, now: float) -> None:
+        # 刷新标的名称目录，保留最近可用结果与最近一次来源异常。
         try:
             from stock_robot.core.symbols import _ak_code_name
 

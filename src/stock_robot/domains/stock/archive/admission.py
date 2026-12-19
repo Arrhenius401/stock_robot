@@ -53,6 +53,7 @@ def _amount(value: Any) -> Decimal | None:
 
 
 def _source_valid(row: dict[str, Any], symbol: str, end: datetime) -> bool:
+    # 核对档案属于当前标的，并将披露日与审核记录约束在评估允许的时间范围内。
     if row.get('symbol') != symbol or row.get('confirmable') is not True or row.get('review_status') != 'confirmed':
         return False
     if not isinstance(row.get('evidence_id'), str) or not row['evidence_id']:
@@ -100,6 +101,7 @@ def _source_valid(row: dict[str, Any], symbol: str, end: datetime) -> bool:
 
 def _groups(symbol: str, evidence: Any, end: datetime, *, kinds: tuple[str, ...] = _KINDS,
             prefix: str = "admission_") -> dict[str, tuple[dict[str, Any] | None, list[str], str]]:
+    # 按证据类别汇集当前能够确认的记录，保留缺少材料的原因供后续审核。
     result: dict[str, tuple[dict[str, Any] | None, list[str], str]] = {}
     for kind in kinds:
         rows = [row for row in evidence if isinstance(row, dict) and row.get('kind') == prefix + kind] if isinstance(evidence, list) else []

@@ -120,6 +120,7 @@ class Config:
             return self._load_unlocked()
 
     def _load_unlocked(self) -> dict[str, Any]:
+        # 读取当前配置并合并默认值。旧采集配置按迁移规则补入，以兼容升级前保存的文件。
         if not self._config_path.exists():
             self._write_default()
         with open(self._config_path, "r", encoding="utf-8") as f:

@@ -86,6 +86,7 @@ class ResilientCollector:
                     )
 
     def _read(self, kind: Kind, symbol: str, key: str, market: str) -> Snapshot | None:
+        # 把持久缓存解码成当前采集模型，并核对数据与来源记录是否完整可用。
         entry = self.cache.get_entry(kind, symbol, key)
         if entry is None:
             return None
@@ -151,6 +152,7 @@ class ResilientCollector:
 
     def _reference(self, kind: Kind, market: str, previous: Snapshot | None,
                    reason: str) -> DataReference | None:
+        # 仅允许未超出该市场和数据类型保留期的旧结果作为参考，并保留本次采集原因。
         if previous is None or not previous.rows:
             return None
         stamp = previous.record.collected_at
@@ -190,6 +192,7 @@ class ResilientCollector:
 
     def _store(self, kind: Kind, symbol: str, rows: list[Any],
                record: DataCollectionRecord, market: str) -> None:
+        # 按本次采集结果写入相应的缓存位置，使完整结果与最近尝试可以独立更新。
         try:
             with self._lock:
                 policy = policy_for(market, kind)
@@ -253,6 +256,7 @@ class ResilientCollector:
             return self._collect(symbol, market, kind, refresh)
 
     def _collect(self, symbol: str, market: str, kind: Kind, refresh: bool) -> CollectionOutcome:
+        # 分别读取最近结果、最近完整结果和最近尝试记录。新采集失败时仍可按策略返回可用参考，并保留本次失败原因。
         policy = policy_for(market, kind)
         if policy is None:
             return CollectionOutcome(None, self._contract_failure("", "缺少采集策略"))

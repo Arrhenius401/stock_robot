@@ -120,6 +120,7 @@ def _positive(value: Any) -> float | None:
 def normalize_global_prices(
     frame: Any, symbol: str, cutoff: date, *, source: str = GLOBAL_PRICE_SOURCE,
 ) -> list[IndexPriceData | IndexClosePriceData]:
+    # 将全球指数行情按交易日归一并去掉无效记录，再用前一个有效收盘计算变化。
     by_day: dict[date, IndexPriceData | IndexClosePriceData] = {}
     for raw in frame.to_dict("records"):
         try:

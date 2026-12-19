@@ -74,6 +74,7 @@ def _close(left: Any, right: Any) -> bool:
 def verify_period(period: date, start: date | None,
                   income_rows: list[dict[str, Any]], indicator: dict[str, Any] | None,
                   *, bank: bool) -> PeriodCurrencyEvidence:
+    # 将币种提示与同一报告期的起止日交叉核对。币种或期间发生冲突时保留核验失败原因。
     if indicator is None:
         return PeriodCurrencyEvidence(period, start, "", False, "未取得同期分析指标")
     if _date(indicator.get("REPORT_DATE")) != period:

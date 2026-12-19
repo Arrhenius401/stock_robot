@@ -75,6 +75,7 @@ def collect_risk_warning(state_dir: Path, *, fetch: Callable[[int], tuple[int, b
 
 def _collect_risk_warning_locked(state_dir: Path, root: Path, fetch: Callable[[int], tuple[int, bytes]],
                                  sleep: Callable[[float], Any]) -> dict[str, Any]:
+    # 先登记本轮风险名单采集状态，再逐源保存凭据，成功结果由同一清单绑定。
     manifest_path = root / 'manifest.json'
     started = datetime.now(_BJ)
     failed = {'version': VERSION, 'status': 'failed', 'as_of': started.date().isoformat()}
@@ -142,6 +143,7 @@ def load_risk_warning_source(state_dir: Path, symbol: str, as_of: date, *, _allo
 
 
 def _load_risk_warning_source_locked(state_dir: Path, symbol: str, as_of: date) -> dict[str, Any]:
+    # 按研究截点读取风险名单快照并核验来源，不能用于当前观察日时保留原因。
     out: dict[str, Any] = {'symbol': symbol, 'as_of': as_of.isoformat(), 'status': 'unavailable',
                            'observation': 'unknown', 'reviewed': False, 'formal_screening_enabled': False}
     try:

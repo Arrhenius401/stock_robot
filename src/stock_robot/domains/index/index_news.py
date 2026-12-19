@@ -50,6 +50,7 @@ def search_index_news(symbol: str, name: str, market: str) -> list[dict[str, str
 
 
 def _search_items(keyword: str, aliases: tuple[str, ...]) -> list[dict[str, str]]:
+    # 清洗搜索结果的标题、链接和发布时间，再按目标时间范围去重保留候选。
     candidates = []
     now = datetime.now(_HK_TZ)
     for row in search_news(keyword):

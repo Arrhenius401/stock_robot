@@ -233,6 +233,7 @@ class StrategyDataProvider:
         return parse_price_rows(symbol, rows)
 
     def fetch_prices(self, symbol: str, provider: str = "csi", end: date | None = None) -> list[IndexPriceData]:
+        # 以指数来源、代码和截止日定位行情缓存，复用失败时才尝试其他数据源。
         end = end or datetime.now().astimezone().date()
         key = f"{provider}:{symbol}:{end}"
         cached = self._read_refresh_cached("strategy_price", key)
@@ -265,6 +266,7 @@ class StrategyDataProvider:
         return []
 
     def fetch_etf_prices(self, symbol: str, end: date | None = None) -> list[IndexPriceData]:
+        # 按 ETF 代码和前复权口径读取行情，保留与跟踪指数序列各自的采集范围。
         end = end or datetime.now().astimezone().date()
         key = f"{symbol}:qfq:{end}"
         cached = self._read_refresh_cached("strategy_etf_price", key)
@@ -303,6 +305,7 @@ class StrategyDataProvider:
         return [p for p in parse_price_rows(symbol, rows) if start <= p.trade_date <= end]
 
     def _members(self, symbol: str, provider: str) -> tuple[list[ConstituentSnapshot], date]:
+        # 按指数供应商获取成分，缓存内继续保留所属来源及观察时点。
         key = f"{provider}:{symbol}"
         cached = self._read_refresh_cached("strategy_members", key)
         if cached is not None and not self.refresh_cache:
@@ -340,6 +343,7 @@ class StrategyDataProvider:
 
     @staticmethod
     def _parse_members(raw: bytes, columns: list[str], provider: str) -> tuple[list[ConstituentSnapshot], date]:
+        # 校验成分工作表的字段布局，再解析权重日期与行业分类，防止错列影响权重。
         df: Any = pd.read_excel(BytesIO(raw))
         if len(df.columns) != len(columns):
             raise ValueError("官方权重文件列结构变化")
@@ -365,6 +369,7 @@ class StrategyDataProvider:
         return list(by_symbol.values()), as_of
 
     def _cached_report(self, report: str, symbols: list[str], as_of: date) -> tuple[list[dict], list[str]]:
+        # 按财报类型、成分范围和截点定位缓存，避免把另一批标的的记录混进当前分析。
         digest = hashlib.sha256(",".join(sorted(symbols)).encode()).hexdigest()[:20]
         key = f"{report}:{digest}:{as_of}"
         cached = self._read_refresh_cached("strategy_financial", key)
@@ -426,6 +431,7 @@ class StrategyDataProvider:
         return quotes
 
     def _quotes(self, symbols: list[str], as_of: date) -> tuple[dict[str, dict], list[str]]:
+        # 给同一批成分取同一观察日的行情，并分别记录缺失或失败的标的。
         key = hashlib.sha256((str(as_of)+",".join(sorted(symbols))).encode()).hexdigest()[:24]
         cached = self._read_refresh_cached("strategy_quotes", key)
         if cached is not None and not self.refresh_cache:
@@ -453,6 +459,7 @@ class StrategyDataProvider:
         return quotes, errors
 
     def collect(self, target: AnalysisTarget) -> StrategySnapshot:
+        # 先确认策略指数成分及权重日期，再按成分范围收集策略计算依赖的数据。
         entry = IndexMapping().lookup(target.symbol)
         provider = entry.provider if entry and entry.provider else "csi"
         kind = entry.strategy_kind if entry else ""

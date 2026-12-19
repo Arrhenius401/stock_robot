@@ -142,6 +142,7 @@ class HistoricalScorer:
     """仅在需要评估调出后的持股时重算，继续调用原报告分析器。"""
 
     def __init__(self, root: Path, code: str):
+        # 从同一研究数据根目录加载标的行情、财报和行业版本，供后续按观察日截取可见证据。
         self.root, self.code = root, code
         self.quotes = read_bars(root, code)
         self.observed = sorted(self.quotes)
@@ -173,6 +174,7 @@ class HistoricalScorer:
         self.financial_cache: dict[tuple, tuple[dict, Any]] = {}
 
     def financial(self, day: str) -> tuple[dict, Any] | None:
+        # 只使用回测当天之前可获得的财报和行业版本，避免把事后公告追溯到历史交易日。
         periods = sorted((p for p, r in self.reports.items()
                           if p < str(r.get("NOTICE_DATE") or "")[:10] < day), reverse=True)
         annual = next((p for p in periods if p.endswith("12-31")), None)
@@ -229,6 +231,7 @@ class HistoricalScorer:
         return evidence, result
 
     def score(self, day: str) -> dict:
+        # 在指定交易日拼接当时可见的财务、行情和股息证据，再构造当日评分输入。
         pack = self.financial(day)
         if pack is None:
             return {"signal": None, "reason": "调出后财务或历史行业不可用", "strict": False}

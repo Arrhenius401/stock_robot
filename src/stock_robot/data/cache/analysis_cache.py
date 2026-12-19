@@ -77,6 +77,7 @@ def cached_result(cache: CacheManager | None, kind: str, symbol: str,
                   identity: dict[str, Any], ttl: int, loader: Callable[[], T],
                   validate: Callable[[Any], bool], *, refresh: bool = False,
                   order_key: Callable[[Any], str] | None = None) -> CachedResult[T]:
+    # 先按采集身份查找已验证的成功结果。重新采集后仅在结果满足校验且时限未过时写回。
     key = cache_key(identity)
     baseline = None
     if cache is not None:

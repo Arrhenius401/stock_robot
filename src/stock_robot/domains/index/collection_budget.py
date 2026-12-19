@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Callable[[str, int, int, str], None] | None = None, *, refresh_cache: bool = False) -> IndexAnalysisContext:
+    # 把有时限的指数采集放在独占临时目录中，供启动与回收采集子进程时交换结果。
     root = runtime_root() / 'tmp'
     root.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='index-collect-', dir=root) as temporary:

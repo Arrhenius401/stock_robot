@@ -18,6 +18,7 @@ class ExternalMCPClient:
         self._request_id = 0
 
     def connect(self):
+        # 启动外部 MCP 子进程并完成 stdio 初始化握手，只有握手成功才建立客户端连接。
         cmd = [self._command] + self._args
         try:
             proc = subprocess.Popen(

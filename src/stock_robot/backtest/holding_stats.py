@@ -70,6 +70,7 @@ def paired(
 
 
 def describe(rows: list[dict], months: int, seed: int) -> dict:
+    # 先构造配对的持有期统计，再按起始月份和市值分组计算对比结果。
     base = paired(rows, months, seed)
     size_by_month = defaultdict(list)
     for r in rows:

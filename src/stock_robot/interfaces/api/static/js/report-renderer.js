@@ -184,6 +184,7 @@ function marketCapText(value) {
 }
 
 function appendTopPeers(grid, value, peerNames) {
+  // 将同行代码与已知名称组合成列表，资料不足时保留占位信息。
   const names = record(peerNames);
   const peers = Array.isArray(value) ? value : [];
   const wrap = el("div", "report-metric-list-wrap");
@@ -237,6 +238,7 @@ function fixedNumber(value, digits) {
 }
 
 export function formatMetricValue(key, value, context = {}) {
+  // 按指标格式化金额、比例和倍数，并区分缺失和异常值。
   if (value == null || value === 'N/A') return '暂无数据';
   if (typeof value !== 'number') return value;
   if (!Number.isFinite(value)) return '数据异常';
@@ -313,6 +315,7 @@ function appendMetrics(grid, key, value, prefix = "") {
 }
 
 export function appendReadableMetric(grid, key, value, context = {}) {
+  // 根据字段类型选择展示控件，估值不可用时保留对应原因。
   if (key === 'operating_trends' && (!Array.isArray(value) || value.length === 0)) return;
   // 适用性结构供机器消费；正文用原因列表和对应指标状态展示，避免重复展开。
   if (key === 'valuation_applicability' || key === 'historical_valuation_applicability' || key === 'valuation_details') return;
@@ -409,6 +412,7 @@ function reportSymbol(report) {
 }
 
 function reportHeader(report) {
+  // 拼装报告标的和概览信息，沿用存档已有的概览结构。
   const header = el("div", "report-header");
   const left = el("div", "report-identity");
   left.appendChild(el("span", "stock-name", readable(report.name, reportSymbol(report))));
@@ -580,6 +584,7 @@ function comparisonNumber(value, unit = "") {
 }
 
 function comparisonTable(headers, rows, className, captionText) {
+  // 将比较字段与表头对应，并为辅助阅读提供标题和专用列布局。
   const table = el("table", className);
   const columns = newsTableColumns(headers);
   if (columns) table.classList.add("report-news-table");
@@ -778,6 +783,7 @@ function annualCashflowPeriod(value) {
 }
 
 function individualTableView(name, view) {
+  // 将年度期间从指标值中抽出，作为表格说明与原有注释一起展示。
   const metrics = {}, notes = [...(view.notes || [])];
   let annualPeriod = "";
   for (const [key, value] of Object.entries(record(view.metrics))) {
@@ -806,6 +812,7 @@ function individualTableView(name, view) {
 }
 
 function normalizeArchivedStockTables(card) {
+  // 按章节辨认旧版报告表格，统一指标展示并保留原有脚注。
   let dimension = "";
   const digits = "⁰¹²³⁴⁵⁶⁷⁸⁹";
   const label = cell => Array.from(cell.childNodes).map(node => node.nodeName === "SUP"
@@ -939,6 +946,7 @@ function newsFactsTable(rows, marked = false) {
 }
 
 function newsFactsSection(data, title, sectionIdPrefix) {
+  // 优先展示归档里的新闻事实并兼容旧结构，缺数据时保留说明。
   const card = section("report-sentiment", title, "panel", sectionIdPrefix);
   const dimension = record(data), view = record(dimension.table_view), metrics = record(dimension.metrics);
   let rows = view.news_rows;
@@ -993,6 +1001,7 @@ function researchRows(labels, values) {
 }
 
 function researchBody(research, state, heading) {
+  // 组合经营事实与模型解读，只有解读状态可用才读取对应模型内容。
   const box = el("div", "report-research");
   const add = (parent, ...children) => children.forEach(child => parent.appendChild(child));
   const profile = record(research.business_profile);
@@ -1173,6 +1182,7 @@ function archivedCommentaryBody(part) {
 }
 
 function goldDirectionSummary(report) {
+  // 按黄金报告版本提取长短期方向，兼容旧归档保存的结构。
   if (report.report_schema === "gold-observation-v2") {
     const markets = record(report.markets ?? record(report.facts).markets);
     const marketSummary = (label, value) => {
@@ -1232,6 +1242,7 @@ function renderGoldReport(report, options) {
 }
 
 function indexResearchBody(research, state) {
+  // 将指数定位与解读资料拼成正文，按生成状态选择可展示内容。
   const box = el("div", "report-research");
   const add = (title, body) => {
     box.appendChild(el("h3", "", title));
@@ -1474,6 +1485,7 @@ export function renderStockMarkdownReport(markdown, options = {}) {
   const disclaimers = [];
   let commentary = null;
   parts.forEach((part, index) => {
+    // 按段识别旧 Markdown 的研判、观察和免责声明，保留原章节归属。
     const match = part.match(/^##\s+(.+)$/m);
     const title = match?.[1] || "";
     const isCommentary = /AI.*解读|综合研判/.test(title);
@@ -1540,6 +1552,7 @@ function artifactTime(artifact, report) {
 }
 
 export function renderReportSummary(artifact) {
+  // 把报告成果规范化为摘要卡，保留打开原成果需要的标识。
   const item = record(artifact);
   const report = normalizeArtifactReport(item);
   const card = el("article", "report-summary-card");

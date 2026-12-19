@@ -185,6 +185,7 @@ function isCurrentSettingsView(state) {
 }
 
 function addLabeledField(container, field, value) {
+  // 按字段类型生成输入控件，并保存原始值供变更检测。
   const row = el("label", "settings-field");
   row.appendChild(fieldLabel(field));
   const control = el("div", "settings-control");
@@ -216,6 +217,7 @@ function addLabeledField(container, field, value) {
 }
 
 function addSelectField(container, field, value) {
+  // 为枚举字段生成下拉控件，将选项变化纳入相同保存流程。
   const row = el("label", "settings-field");
   row.appendChild(fieldLabel(field));
   const select = document.createElement("select");
@@ -267,6 +269,7 @@ function addSecretField(container, field, secret, remoteWeb) {
   secretDisplays.set(field.path, state);
   displaySecret(field.path);
   toggle.addEventListener("click", async () => {
+    // 优先显示当前未保存的输入。读取已保存值时检查请求是否仍有效，避免切页或隐藏后被迟到响应重新显示。
     if (revealedSecrets.has(field.path)) {
       invalidateSecret(field.path, true);
       return;
@@ -323,6 +326,7 @@ function addSecretField(container, field, secret, remoteWeb) {
 }
 
 function addSection(container, section, config, remoteWeb) {
+  // 按配置节和组构造输入项，使用字段定义选择对应控件。
   const panel = el("section", "panel settings-section");
   panel.appendChild(el("h3", "settings-section-title", section.title));
   if (section.description) panel.appendChild(el("p", "settings-section-description", section.description));
@@ -540,6 +544,7 @@ export function renderSettings(payload) {
     else collectorController?.pause();
   }
   MODULES.forEach((module, index) => {
+    // 按模块创建导航与标签页。切换时收起密钥显示，并只在采集设置可见时轮询。
     const button = el("button", "settings-module-button");
     const icon = el("span", "settings-module-icon", module.icon);
     icon.setAttribute("aria-hidden", "true");
@@ -571,6 +576,7 @@ export function renderSettings(payload) {
       }
     };
     module.tabs.forEach((title, tabIndex) => {
+      // 将每个标签与内容面板、键盘导航和当前选中状态关联。
       const tab = el("button", "settings-tab-button", title);
       tab.type = "button";
       tab.id = `settings-tab-${index}-${tabIndex}`;
@@ -639,6 +645,7 @@ async function loadSettings() {
 }
 
 export function initSettings() {
+  // 一次性安装设置页监听，切页和关闭前检查草稿状态。
   if (initialized) return;
   initialized = true;
   window.addEventListener("beforeunload", (event) => {
@@ -748,6 +755,7 @@ async function openFileEditor() {
     });
     node.addEventListener("close", () => { input.value = ""; node.remove(); editor = null; trigger.focus(); });
     apply.onclick = async () => {
+      // 先向服务端验证整份文件，再将通过的文本交给统一的保存入口。
       apply.disabled = true; input.disabled = true; restore.disabled = true; errorBox.textContent = "";
       try {
         const result = await api.previewConfigFile(input.value);

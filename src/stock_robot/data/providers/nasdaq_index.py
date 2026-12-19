@@ -61,6 +61,7 @@ def latest_nasdaq_close(now: datetime) -> date:
 
 
 def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePriceData]:
+    # 按交易日整理 Nasdaq 收盘与日内区间字段，构造可计算相邻交易日变化的历史序列。
     if not isinstance(payload, list):
         raise TypeError("Nasdaq 指数历史响应格式无效")
     closes: dict[date, float] = {}
@@ -100,6 +101,7 @@ def _parse_history(payload: Any, symbol: str, end: date) -> list[IndexClosePrice
 
 
 def _with_open(symbol: str, rows: list[IndexClosePriceData]) -> list[IndexPriceData | IndexClosePriceData]:
+    # 按日期把新浪行情的开盘信息补到已有序列中，保留已有指数收盘数据。
     response = collection_get(_SINA_HISTORY, params={"symbol": f".{symbol}"}, timeout=(2, 4))
     response.raise_for_status()
     quotes = {q["d"]: q for q in response.json()}
@@ -123,6 +125,7 @@ def _with_open(symbol: str, rows: list[IndexClosePriceData]) -> list[IndexPriceD
 
 
 def _dividend_points(symbol: str, rows: list[IndexClosePriceData]) -> IndexDividendPoints:
+    # 在指定年度范围收集分红证据，用行情日期对齐计算所需的收盘价。
     end = rows[-1].trade_date
     anniversary = end.replace(year=end.year - 1, day=min(end.day, monthrange(end.year - 1, end.month)[1]))
     start = anniversary + timedelta(days=1)
@@ -152,6 +155,7 @@ def _dividend_points(symbol: str, rows: list[IndexClosePriceData]) -> IndexDivid
 
 
 def fetch_history(symbol: str, *, include_dividends: bool = False) -> CollectionResult:
+    # 根据 Nasdaq 已完成的最近交易日确定历史范围，按需要附加股息资料或开盘字段。
     now = market_now()
     end = latest_nasdaq_close(now)
     start = end - timedelta(days=1835)

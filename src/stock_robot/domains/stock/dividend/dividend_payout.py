@@ -28,6 +28,7 @@ def _sum_amounts(values: list[Decimal]) -> Decimal:
 
 
 def _evidence_valid(row: dict[str, Any], as_of: date, *, payment: bool = False) -> bool:
+    # 校验分红证据的来源与附带凭据，确保计算字段能追溯到有效记录。
     source = row.get("source_url")
     if not isinstance(source, str):
         return False

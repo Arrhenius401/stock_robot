@@ -83,6 +83,7 @@ def select_financial(
     dependencies: Sequence[frozenset[str]] = (),
     on_error: Callable[[str, Exception], None] | None = None,
 ) -> FinancialSelection:
+    # 用财报包选择逻辑处理候选来源，再将选择结果转为财务分析使用的结构。
     result = select_package(
         providers,
         entity=symbol,

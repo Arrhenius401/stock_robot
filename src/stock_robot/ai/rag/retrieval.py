@@ -29,6 +29,7 @@ class RetrievalPipeline:
         top_k: int = 5,
         filters: dict | None = None,
     ) -> list[dict]:
+        # 向量查询先取较宽的候选集，再按转换后的相关分数排序并截取所需条数。
         query_embedding = self._embedding.embed([query])
         chroma_filter = self._build_chroma_filter(filters) if filters else None
         n_results = max(top_k * 2, 10)
@@ -70,6 +71,7 @@ class RetrievalPipeline:
         top_k: int = 5,
         filters: dict | None = None,
     ) -> list[dict]:
+        # 在已取得的文本中按关键词匹配，并用同一组元数据条件限定可返回的记录。
         try:
             all_data = collection.get()
         except Exception as e:  # noqa: BLE001 — chromadb 异常降级为空结果
@@ -115,6 +117,7 @@ class RetrievalPipeline:
         return {}
 
     def _match_filters(self, metadata: dict, filters: dict | None) -> bool:
+        # 逐项校验检索过滤条件，缺少可匹配的元数据时排除该条记录。
         if not filters:
             return True
         for key, value in filters.items():

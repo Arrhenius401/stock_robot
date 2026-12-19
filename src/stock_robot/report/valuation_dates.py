@@ -65,6 +65,7 @@ def date_presentation(metrics: dict[str, Any], dates: dict[str, Any], summary: s
 
 
 def stock_date_presentation(ctx: AnalysisContext, metrics: dict[str, Any], summary: str = "") -> dict[str, Any]:
+    # 统一呈现估值快照、历史窗口和估值派生值的各自日期。
     enriched = ctx.enriched_valuation
     dates: dict[str, Any] = dict(valuation_snapshot_dates(ctx))
     if enriched:

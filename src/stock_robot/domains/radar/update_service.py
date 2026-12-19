@@ -194,6 +194,7 @@ class UpdateService:
             return False
 
     def _execute(self, task: dict[str, Any]) -> None:
+        # 执行一次雷达更新并续租任务所有权，分别记录 ETF 与海外市场结果。
         task_id = task["id"]
         owner = self.worker.worker_id
         done = threading.Event()

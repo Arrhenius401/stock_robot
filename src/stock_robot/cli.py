@@ -290,6 +290,7 @@ def help_command(ctx: click.Context, command_path: tuple[str, ...]) -> None:
 @click.option("--as-of", type=click.DateTime(formats=["%Y-%m-%d"]), help="用所选逐日模型生成指定收盘日的信号报告")
 def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_of=None):
     """分析股票并生成研报"""
+    # 将命令行参数转成一次分析请求，再用同一批分析结果生成 Markdown 和结构化快照，一起交给报告存档。
     from stock_robot.core.config import Config
     from stock_robot.core.symbols import (
         normalize_symbol,

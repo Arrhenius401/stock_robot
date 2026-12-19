@@ -49,6 +49,7 @@ class SourceRequests:
 
     @contextmanager
     def request(self, deadline: float | None = None):
+        # 在来源并发条件下申请请求槽位，将排队时间计入本次采集耗时。
         entered = time.monotonic()
         with self._condition:
             while True:
@@ -274,6 +275,7 @@ class CollectionRuntime:
                         scope.timings, scope.cache_hits, scope.reused, self.summary())
 
     def submit(self, fn: Callable[..., T], *args: Any, deadline: float | None = None, **kwargs: Any) -> Future[T]:
+        # 提交任务时保留调用方的采集上下文和计时信息。工作线程内的嵌套任务走就地执行路径，避免占满线程后互相等待。
         if getattr(self._local, "worker", False):
             raise RuntimeError("禁止在采集池工作线程中嵌套提交并等待同池任务")
         entered = time.monotonic()
@@ -329,6 +331,7 @@ class CollectionRuntime:
 
     def map_completed(self, fn: Callable[[T], R], items: Iterable[T], *,
                       max_inflight: int | None = None, deadline: float | None = None) -> Iterator[R]:
+        # 限制同时在途的采集任务数，按完成顺序产出结果，再继续消费输入。
         iterator = iter(items)
         count = max_inflight if max_inflight is not None else 2 * self.max_workers
         if count < 1:
@@ -373,6 +376,7 @@ class CollectionRuntime:
 
     def _request(self, method: str, url: str, *, source: str | None, deadline: float | None,
                  session_key: str, transport: Callable[..., Any] | None = None, **kwargs: Any) -> requests.Response:
+        # 将单次请求纳入当前采集任务的截止时间，并按来源管理并发和连接复用。
         inherited = _deadline.get()
         if inherited is not None:
             deadline = inherited if deadline is None else min(inherited, deadline)

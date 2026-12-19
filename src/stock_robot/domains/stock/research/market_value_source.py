@@ -33,6 +33,7 @@ def _read(path: Path, digest: str, size: int | None = None) -> Any:
 
 
 def _scope(value: Any, symbol: str, cutoff: date, *, required_pools: list[str] | None = None) -> None:
+    # 核验范围清单的观察日、所选股票池和公司名单，再用于限定市值采集范围。
     if not isinstance(value, dict):
         raise TypeError('冻结范围无效')
     scope_day = _day(value.get('as_of'))
@@ -79,6 +80,7 @@ def _scope(value: Any, symbol: str, cutoff: date, *, required_pools: list[str] |
 
 
 def _window(value: Any, cutoff: date) -> list[date]:
+    # 校验市值评估的交易窗口和日期顺序，使后续计算按指定的交易日取值。
     if (not isinstance(value, dict) or value.get('version') != 'stock-market-window-v1' or value.get('market') != 'XSHG'
             or value.get('as_of') != cutoff.isoformat() or value.get('research_only') is not True
             or value.get('formal_screening_enabled') is not False):

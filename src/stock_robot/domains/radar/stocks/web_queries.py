@@ -57,6 +57,7 @@ def public_task(row: Any) -> dict[str, Any]:
 
 
 def scope_snapshot(connection: sqlite3.Connection | None, state_dir: Path, pool_id: str) -> dict[str, Any]:
+    # 从最新的股票池更新结果恢复候选范围。缺少任务或有效范围产物时返回对应状态。
     result: dict[str, Any] = {'companies': [], 'scope_status': 'not_prepared', 'scope_complete': False,
                               'source_snapshots': [], 'scope_error': None, 'scope_as_of': None}
     if pool_id not in POOL_INDEX_CODES:

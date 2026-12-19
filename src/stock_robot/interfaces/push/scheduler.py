@@ -21,6 +21,7 @@ class PushScheduler:
         self._paused = False
 
     def start(self, *, paused: bool = False):
+        # 按推送配置创建调度器，并在运行时要求暂停的情况下延后执行定时任务。
         if not self._config.get("push.enabled", True):
             logger.info("push.enabled=false，跳过推送调度")
             return

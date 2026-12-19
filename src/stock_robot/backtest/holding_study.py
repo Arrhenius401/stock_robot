@@ -96,6 +96,7 @@ class ExcludedWindow(ValueError):
 def _window(
     code: str, p: Panel, m: int, months: int, case: str, trace: bool
 ) -> dict[str, Outcome]:
+    # 在同一持有窗口中按策略和成本设定演算，保留因行情或交易条件不足而无法配对的情况。
     start, end = p.ends[m], p.ends[m + months]
     if start not in p.observations or p.observations[start].drawdown is None:
         raise ExcludedWindow("无预热", {})
@@ -160,6 +161,7 @@ def run_study(
     cases: tuple[str, ...] = ("base",),
     trace: tuple[str, str] | None = None,
 ) -> dict:
+    # 在固定数据发布批次上构建样本并汇总各持有期结果。发布统计和清单前复核研究代码与数据来源的一致性。
     if (
         not sample
         or set(sample) - set(history.symbols)
@@ -309,6 +311,7 @@ def run_study(
 
 
 def main():
+    # 共用命令入口处理持有研究的构建、查询和运行，各子命令在进入研究流程前校验各自参数。
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("build", "query", "run"):

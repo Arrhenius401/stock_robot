@@ -16,6 +16,7 @@ def cpi_freshness_day(month: date, release: date | None) -> date:
 
 
 def fetch_cpi_yoy(as_of: date) -> tuple[date, float] | None:
+    # 校验美国 CPI 返回的序列，再从可用的观察期计算同比。
     response = collection_get(_URL, timeout=(3, 5))
     response.raise_for_status()
     payload = response.json()

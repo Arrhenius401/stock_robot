@@ -26,6 +26,7 @@ def _turnover_result(evidence: dict[str, Any]) -> tuple[str, str] | None:
 
 
 def _cashflow_result(evidence: dict[str, Any]) -> tuple[str, str] | None:
+    # 按年度汇总补到的现金流证据，保留无法判断期末余额或合计的情形。
     years = evidence.get('years')
     if not isinstance(years, dict) or not years:
         return None
@@ -48,6 +49,7 @@ def _cashflow_result(evidence: dict[str, Any]) -> tuple[str, str] | None:
 
 
 def recheck_run(run_path: Path, details_path: Path, output_path: Path | None = None) -> dict[str, Any]:
+    # 对照任务结果与原详情表逐项复核，生成需要更新的记录及可追溯的复核结果。
     run = json.loads(run_path.read_text(encoding='utf-8'))
     items = run.get('items') if isinstance(run, dict) else None
     if not isinstance(items, list):

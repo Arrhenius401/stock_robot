@@ -53,6 +53,7 @@ def _read_result(root: Path, company: dict[str, str]) -> tuple[dict[str, Any], s
 
 def _reparse(source: dict[str, Any], company: dict[str, str], directory: Path,
              as_of: date, years: list[int], extract: Callable[..., Any]) -> dict[str, Any]:
+    # 用已归档的原件重新提取年度数据，并核对结果仍对应同一家公司。
     archived = deepcopy(source["archive"])
     extraction = extract(archived, directory / "archive", as_of)
     _check_symbols(extraction, company["symbol"])

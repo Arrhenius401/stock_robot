@@ -55,6 +55,7 @@ def _ratio_pct(value: Any) -> float | None:
 
 
 def _annual_facts(row: dict[str, Any], source: str) -> dict[str, Any] | None:
+    # 将可确认起止日期的年度报表转换为经营指标，按银行与普通公司报表采用各自字段。
     try:
         start, end = _date(row.get("START_DATE")), _date(row.get("REPORT_DATE"))
     except (TypeError, ValueError):
@@ -104,6 +105,7 @@ def _bank_metrics(row: dict[str, Any], revenue: float | None) -> dict[str, Any]:
 
 
 def build_jpm_special(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    # 按报告期和报表口径选取摩根大通年度经营资料，多份记录不能唯一确定时保留缺口。
     candidates: dict[tuple[date, str], list[dict[str, Any]]] = {}
     for row in rows:
         if row.get("SECURITY_CODE") != "JPM" or row.get("SECUCODE") != "JPM.N" or row.get("CURRENCY") != "USD":
@@ -184,6 +186,7 @@ def build_operating(rows: list[dict[str, Any]], code: str, source: str) -> dict[
 
 
 def fetch_operating(code: str) -> dict[str, Any] | None:
+    # 规范美股代码后选择可用的经营资料来源，按标的特殊口径决定是否尝试获取。
     code = _code(code)
     if normalize_us_code(code) == "BRK.B":
         return None

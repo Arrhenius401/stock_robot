@@ -41,6 +41,7 @@ def _hk_start(row: FinancialData, field: str) -> date | None:
 
 def financial_ttm(rows: list[FinancialData], field: str, market: str, *,
                   require_precision: bool = False) -> float | None:
+    # 按市场区分累计财报和单季披露口径，只在期间能接续且精度符合要求时计算 TTM。
     ordered = sorted(rows, key=lambda row: row.fiscal_quarter)
     if not ordered:
         return None

@@ -50,6 +50,7 @@ def _date(value: Any) -> date | None:
 
 
 def parse_company_concept(payload: dict[str, Any], concept: str) -> list[SecRevenueFact]:
+    # 核对概念名称及美元单位，把同一财务区间披露的收入字段整理成可追溯的记录。
     if payload.get("tag") != concept or payload.get("taxonomy") != "us-gaap":
         raise ValueError("SEC 响应概念或命名空间不匹配")
     units = payload.get("units") or {}
@@ -79,6 +80,7 @@ def parse_company_concept(payload: dict[str, Any], concept: str) -> list[SecReve
 
 
 def single_quarters(facts: list[SecRevenueFact]) -> list[SecRevenueFact]:
+    # 优先使用直接披露的单季金额，再用同口径累计值补出能确认的季度。
     output: dict[date, SecRevenueFact] = {}
     for fact in sorted(facts, key=lambda item: (item.end, (item.end - item.start).days)):
         days = (fact.end - fact.start).days
@@ -156,6 +158,7 @@ class _Amount:
 
 
 def _amounts(concepts: dict, tag: str, today: date) -> list[_Amount]:
+    # 按披露概念、币种和财务期间整理 SEC 金额记录，保留重复期间的核验结果。
     usd = concepts.get(tag, {}).get("units", {}).get("USD", [])
     by_period: dict[tuple[date | None, date], list[_Amount]] = {}
     for row in usd:
@@ -179,6 +182,7 @@ def _amounts(concepts: dict, tag: str, today: date) -> list[_Amount]:
 
 
 def _quarters(observations: list[_Amount]) -> dict[date, _Amount]:
+    # 分别组织直接披露和累计值推导的季度金额，再按报告期挑选可用记录。
     direct: dict[date, list[_Amount]] = {}
     derived: dict[date, list[_Amount]] = {}
     by_start: dict[date, list[_Amount]] = {}

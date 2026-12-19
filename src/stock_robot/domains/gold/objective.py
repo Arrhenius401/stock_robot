@@ -18,6 +18,7 @@ from stock_robot.report.table_notes import number_table_notes
 
 
 def gold_content(payload: dict[str, Any]) -> ReportContent:
+    # 把黄金分析结果组织为客观报告，保留两地行情的各自日期和收盘时点说明。
     content = ReportContent("黄金市场客观数据报告")
     content.text("生成时间：" + _generated_at(payload.get("generated_at")))
     markets = payload.get("markets") or {}

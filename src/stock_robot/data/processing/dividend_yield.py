@@ -80,6 +80,7 @@ def _previous_year(day: date) -> date:
 
 
 def _sina_dividends(symbol: str, as_of: date) -> list[dict[str, Any]]:
+    # 先核验响应确实属于请求股票，再按除息日筛选派息。要求历史覆盖计算窗口的起点。
     if not re.fullmatch(r"\d{6}", symbol):
         raise ValueError("无效 A 股代码")
     response = collection_get(
@@ -214,6 +215,7 @@ def _hk_f10_dividend_yield(code: str) -> DividendYield:
 
 
 def _hk_sina_dividend_amount(code: str, as_of: date) -> float:
+    # 核对港股派息页面的标的和表结构，再按日期汇总可确认的金额，并记录历史覆盖边界。
     url = f"https://stock.finance.sina.com.cn/hkstock/dividends/{int(code)}.html"
     response = collection_get(url, timeout=(4, 8))
     response.raise_for_status()
@@ -259,6 +261,7 @@ def _hk_sina_dividend_amount(code: str, as_of: date) -> float:
 
 
 def hk_dividend_yield(code: str) -> DividendYield:
+    # 优先使用港股股息率主源，主源无法给值时才按可确认的分派和收盘价补算。
     primary = _hk_f10_dividend_yield(code)
     if primary.value is not None or not re.fullmatch(r"\d{5}", code) or not 1 <= int(code) <= 2799:
         return primary

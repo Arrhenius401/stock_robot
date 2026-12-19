@@ -70,6 +70,7 @@ def normalize_history(frame: pd.DataFrame, start: date, end: date) -> pd.DataFra
 class HistoryStore:
     """同库增加行情与覆盖表，用户导入文件保持独立。"""
     def __init__(self, db_path: Path):
+        # 准备行情存储位置和版本所需的表结构，保持已归档数据可用。
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn, conn:
@@ -174,6 +175,7 @@ class HistorySynchronizer:
         self, symbol: str, market: str, start: date, end: date, *, reuse: bool = False,
         trading_days: Sequence[date] | None = None,
     ) -> tuple[pd.DataFrame, str, Any]:
+        # 依据已有行情覆盖和已知缺口确定补采起点，优先复用已验证的历史数据。
         key = self.store.selected(symbol, market, self.provider_id, end)
         coverage = self.store.coverage(key) if key else None
         sync_start = min(start, date.fromisoformat(coverage["first_date"])) if coverage else start
@@ -256,6 +258,7 @@ class HistorySynchronizer:
         self, symbol: str, start: date, end: date,
         trading_days: Sequence[date] | None = None,
     ) -> tuple[pd.DataFrame, str, str, Any]:
+        # 从行情提供器取数据后连同来源和复权口径一并返回，供历史存储识别批次。
         if isinstance(self.provider, FallbackETFDataProvider):
             result = self.provider.fetch_daily_result(
                 symbol, start, end, require_target=True, trading_days=trading_days

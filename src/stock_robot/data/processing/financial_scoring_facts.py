@@ -83,6 +83,7 @@ def us_ttm_roe_fact(ctx: AnalysisContext) -> dict[str, Any]:
 
 
 def _reported(ctx: AnalysisContext) -> list[dict[str, Any]]:
+    # 先按财期组织已披露的财务数据，再从同一期候选记录中提取可用评分事实。
     candidates: dict[str, list[FinancialData]] = {}
     for row in ctx.financial_data or []:
         if (row.symbol == ctx.symbol and row.period_basis == "cumulative"
@@ -152,6 +153,7 @@ class FinancialScoringFactsService:
         self.cache = cache
 
     def enrich(self, ctx: AnalysisContext, *, refresh: bool = False) -> AnalysisContext:
+        # 从已报告的数据和同行比较里挑选可信年度 ROE，并记录为何缺少可计分口径。
         if ctx.market == "us":
             ctx.financial_scoring_facts["annual_roe"] = us_ttm_roe_fact(ctx)
             return ctx

@@ -81,6 +81,7 @@ def _apply_absence(source: dict[str, Any], collection: dict[str, Any], row: sqli
 
 
 def load_dividend_source(db: Path, symbol: str, as_of: date) -> dict[str, Any]:
+    # 只读加载指定截点可用的分红证据，同时保留来源和未就绪状态供核验使用。
     symbol = _symbol(symbol)
     source: dict[str, Any] = {'symbol': symbol, 'evaluation_as_of': as_of.isoformat(), 'status': 'unavailable',
                               'as_of': None, 'channel': 'structured_dividend', 'result': None}

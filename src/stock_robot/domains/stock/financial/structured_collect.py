@@ -111,6 +111,7 @@ class _Requests:
         self.errors: list[str] = []
 
     def get(self, url: str, params: dict[str, str]) -> tuple[bytes, dict[str, Any]] | None:
+        # 以资料版本、截点和请求参数确定缓存身份，命中后仍按当前任务口径验证响应。
         if self.stopped:
             return None
         if url not in _URLS:

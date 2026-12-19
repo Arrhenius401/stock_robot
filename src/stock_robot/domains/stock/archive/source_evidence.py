@@ -16,6 +16,7 @@ def _database(root: Path) -> Path:
 
 
 def source_record(source: dict, root: Path, *, store: bool) -> dict:
+    # 按存储模式转换源记录的原文或引用，避免在公开结果里意外带上内部正文。
     if store and 'raw' in source:
         raw = base64.b64decode(source['raw'], validate=True)
         digest = hashlib.sha256(raw).hexdigest()

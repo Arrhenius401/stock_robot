@@ -25,6 +25,7 @@ class OfficialHistoryStore:
         self.provider = provider
 
     def fetch(self, symbol: str, end: date) -> list[dict]:
+        # 检查已归档的中证行情是否覆盖请求区间，按标的和截止日记录补采结果。
         start = history_start(end)
         status_key = f"{symbol}:{end}"
         status = self.provider._read_cached("csi_history_status", status_key)

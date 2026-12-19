@@ -23,6 +23,7 @@ class IndustryAnalyzer(AnalysisModule):
         )
 
     def _analyze_hk(self, context: AnalysisContext) -> AnalysisResult:
+        # 根据港股行业来源和港股通归类决定可用的比较范围。资料不完整时保留行业信息和核验状态。
         data = context.industry_data
         if data is not None and data.peer_scope == "东财行业（非恒生HSICS）":
             return AnalysisResult(dimension=self.dimension, status="partial", score=None,
@@ -120,6 +121,7 @@ class IndustryAnalyzer(AnalysisModule):
 
     def analyze(self, context: AnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 按市场选择行业展示和比较路径，再记录同业样本与指标口径。缺少行业数据时保留明确状态。
         from stock_robot.data.processing.hk_cny import cny_context
 
         context = cny_context(context)

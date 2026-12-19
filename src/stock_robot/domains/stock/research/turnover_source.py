@@ -55,6 +55,7 @@ def verify_turnover_payload(payload: Any, symbol: str, as_of: str) -> dict[str, 
 
 
 def load_turnover_source(db: Path, symbol: str, as_of: date) -> dict[str, Any]:
+    # 只读加载指定标的在截止日可用的成交额来源，供筛选解释覆盖范围与缺口。
     symbol = _symbol(symbol)
     source: dict[str, Any] = {'symbol': symbol, 'evaluation_as_of': as_of.isoformat(), 'status': 'unavailable',
                               'as_of': None, 'channel': 'structured_turnover', 'payload': None}

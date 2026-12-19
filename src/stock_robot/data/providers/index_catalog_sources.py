@@ -53,6 +53,7 @@ def _unique(items: list[CatalogEntry]) -> list[CatalogEntry]:
 
 
 def parse_hsi_catalog(payload: dict[str, Any]) -> list[CatalogEntry]:
+    # 验证恒生指数目录响应，再按价格和全收益等版本生成目录记录，并折叠重复项。
     if str(payload.get('code')) != '0' or not isinstance(payload.get('data'), list):
         raise ValueError('恒生目录响应无效')
     versions = {'PI': 'price', 'TRI_Grs': 'gross_total_return', 'TRI_Net': 'net_total_return'}

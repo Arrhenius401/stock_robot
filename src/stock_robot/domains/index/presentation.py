@@ -161,6 +161,7 @@ def _valuation_source_names(*urls: str | None, fallback: str) -> str:
 def build_quality(
     ctx: IndexAnalysisContext, sections: dict[str, dict], profile: IndexProfile | None = None,
 ) -> dict:
+    # 结合指数类型与采集记录评估各维度，整体质量只统计适用且应采集的项目。
     profile = profile or profile_for(ctx.target.market, ctx.target.index_style, symbol=ctx.target.symbol)
     applicable_sections = profile.quality_sections
     dimensions = []
@@ -286,6 +287,7 @@ def build_quality(
 
 
 def valuation_rows(ctx: IndexAnalysisContext, *, include_monthly: bool = True) -> list[dict[str, str]]:
+    # 将估值快照和历史样本转换为带口径说明的展示行，月度参考值按调用场景决定是否显示。
     val = ctx.valuation_data
     if val is None:
         return []

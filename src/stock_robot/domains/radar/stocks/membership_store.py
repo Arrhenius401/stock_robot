@@ -116,6 +116,7 @@ class StockMembershipStore:
                 'formal_screening_enabled': False, 'requires_review': True}
 
     def apply(self, *, evaluation_id: str | None, changes: list[dict[str, Any]], expected_pool_revisions: dict[str, Any], request_id: str, actor: str) -> dict[str, Any]:
+        # 将多个池的变更及预期版本一起校验并写入，利用请求标识处理同一次提交的重放。
         request_id, actor = _text(request_id, '请求标识'), _text(actor, '操作人')
         if len(request_id) > 200:
             raise StockResearchError('请求标识不能超过200字')

@@ -30,6 +30,7 @@ def _options(cell: dict[str, Any], differences: list[dict[str, Any]]) -> list[De
 
 def _positive_check(code: str, metric: str, parts: list[dict[str, Any]], differences: list[dict[str, Any]],
                     *, ttm: bool = False) -> dict[str, Any]:
+    # 按单期或滚动期口径收集可用利润证据，期间数不足时给出待核验结果。
     relevant = [row for row in differences if row['metric'] == metric
                 and row['period_end'] in {part['period_end'] for part in parts}]
     values = [_options(part, [row for row in relevant if row['period_end'] == part['period_end']]) for part in parts]
@@ -55,6 +56,7 @@ def _positive_check(code: str, metric: str, parts: list[dict[str, Any]], differe
 
 
 def _cash_reference(data: dict[str, Any]) -> dict[str, Any]:
+    # 汇总三年现金流与利润，并保留利润口径的上下限供比较条件使用。
     result: dict[str, Any] = {'ratio': None, 'reference_condition_status': 'pending_verification',
         'applicability': 'requires_issuer_classification', 'dividend_applicability': 'pending_verification',
         'growth_role': 'quality_indicator_only',

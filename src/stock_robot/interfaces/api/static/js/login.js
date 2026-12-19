@@ -34,6 +34,7 @@ toggle.addEventListener("click", () => {
 });
 
 form.addEventListener("submit", async event => {
+  // 提交登录时锁定表单，根据结果展示错误或返回目标页面。
   event.preventDefault();
   if (submit.disabled) return;
   submit.disabled = true;

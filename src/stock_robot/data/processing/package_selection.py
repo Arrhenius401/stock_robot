@@ -138,6 +138,7 @@ def _dependency_safe(
     period_of: Callable[[RowT], date],
     row_compatible: Callable[[RowT, Position, str], bool] | None,
 ) -> bool:
+    # 逐组检查拼接来源的依赖是否完整，避免选择单项时破坏成组数据的可比性。
     for group in dependencies:
         if name not in group:
             continue

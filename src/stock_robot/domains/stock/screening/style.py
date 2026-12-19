@@ -57,6 +57,7 @@ def _annual(rows: Any, years: list[int]) -> dict[int, dict[str, Any]] | None:
 
 def _cash_ratio(groups: dict[str, Any], common_groups: dict[str, Any], issuer: Any,
                 cutoff: date, years: list[int]) -> tuple[str, str, list[str], dict[str, Any] | None]:
+    # 协调现金流和利润的年度口径并保留证据标识，对不适用的发行人返回对应说明。
     cash, cash_ids, cash_reason = groups['cash_flow']
     profit, profit_ids, profit_reason = common_groups['profitability']
     identifiers = sorted(set(cash_ids + profit_ids))
@@ -143,6 +144,7 @@ def _structured_cash(source: dict[str, Any], symbol: str, cutoff: date, years: l
 
 def _cash_review(groups: dict[str, Any], issuer: Any,
                  cash_special: dict[str, Any] | None = None) -> tuple[str, str, list[str]]:
+    # 按公司类型和已复核现金流资料生成判断，证据缺口随结果保留。
     payload, identifiers, reason = groups['cash_review']
     if payload is None:
         if isinstance(cash_special, dict) and cash_special.get('outcome') in {'passed', 'failed', 'pending_verification', 'not_applicable'}:
@@ -164,6 +166,7 @@ def _cash_review(groups: dict[str, Any], issuer: Any,
 
 
 def _dividend_history(groups: dict[str, Any], cutoff: date, years: list[int]) -> dict[str, Any]:
+    # 核查所需年度的派息事实及其适用条件，再给出风格分支是否可判定。
     payload, identifiers, reason = groups['dividend_history']
     role = 'dividend_branch_condition'
     if (payload is None or payload.get('currency') != 'CNY' or payload.get('scope') != 'a_share'
@@ -197,6 +200,7 @@ def _dividend_history(groups: dict[str, Any], cutoff: date, years: list[int]) ->
 
 
 def _liquidity(groups: dict[str, Any], cutoff: date, market_window: Any) -> tuple[str, str, list[str], dict[str, Any] | None]:
+    # 先核对成交额证据覆盖的是同一批交易日，再判断流动性条件。
     payload, identifiers, reason = groups['liquidity']
     parsed = [_day(day) for day in market_window] if isinstance(market_window, list) else []
     window = [day for day in parsed if day is not None]

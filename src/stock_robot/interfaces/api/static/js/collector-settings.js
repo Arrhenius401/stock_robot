@@ -38,6 +38,7 @@ export function mountCollectorSettings(container) {
   const alive = generation => generation === epoch && panel.isConnected === true && store.currentView === "settings";
   const notify = (text, kind = "action") => { messageKind = kind; messageUntil = Date.now() + 6000; message.textContent = text; message.hidden = !text; };
   function render(data) {
+    // 用任务、设置和心跳更新采集面板，分别展示计划与实际运行状态。
     payload = data;
     const config = data.settings || data.schedule;
     if (!config) return;
@@ -82,6 +83,7 @@ export function mountCollectorSettings(container) {
     poll();
   }
   function dialog(title, kind) {
+    // 创建采集对话框前回收旧实例，防止重复打开时留下相互干扰的处理器。
     if (modal) { modal.close(); modal.remove(); }
     const node = el("dialog", "collector-dialog");
     node.dataset.kind = kind;
@@ -113,6 +115,7 @@ export function mountCollectorSettings(container) {
     finally { busy=false; const data=await api.radarCollectorStatus().catch(()=>payload); if(alive(generation)) render(data); }
   });
   function renderHistory(body) {
+    // 将本次取得的运行记录重建为历史列表，保留各任务的状态与操作入口。
     if (!body) return;
     body.replaceChildren();
     const runs = payload?.runs || [];
@@ -145,6 +148,7 @@ export function mountCollectorSettings(container) {
   }
   history.onclick = () => renderHistory(dialog("采集记录", "history"));
   setup.onclick = async () => {
+    // 在独立弹窗中读取与修改系统自启动状态，以页面版本过滤迟到响应。
     if(!payload?.settings) return;
     const generation=epoch;
 

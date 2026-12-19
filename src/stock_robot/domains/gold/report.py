@@ -109,6 +109,7 @@ def _market_summary(pairs: list[tuple[str, dict[str, Any]]], fast: str) -> str:
 def _technical_lines(
     pairs: list[tuple[str, dict[str, Any]]], fast: str, slow: str, slope_window: str
 ) -> list[str]:
+    # 逐一组织两地黄金市场的技术指标与波动状态，跨市场描述基于双方都有的观测。
     lines, observations, high_volatility = [], [], []
     for label, market in pairs:
         if market.get("status") != "ok":

@@ -87,6 +87,7 @@ def _strategy_metrics(equity: pd.Series) -> dict[str, float]:
 
 
 def _benchmark_metrics(frame: pd.DataFrame) -> dict[str, dict[str, float]]:
+    # 逐个将策略净值与各基准的对齐区间比较，避免比较指标混用日期范围。
     source: Any = frame
     strategy = cast(pd.Series, pd.to_numeric(source["strategy_equity"], errors="coerce"))
     result: dict[str, dict[str, float]] = {}

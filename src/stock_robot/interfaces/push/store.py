@@ -18,6 +18,7 @@ def _now() -> str:
 
 
 def _process_alive(pid: int | None) -> bool:
+    # 按平台检查进程是否仍存活，供推送任务恢复时判断旧执行者状态。
     if pid is None or pid <= 0:
         return False
     if sys.platform == "win32":
@@ -74,6 +75,7 @@ class PushStore:
         return conn
 
     def _init_db(self) -> None:
+        # 在写事务中准备推送订阅与运行记录表，兼容旧库仍需保留的字段。
         with self._get_conn() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -148,6 +150,7 @@ class PushStore:
             return cur.rowcount > 0
 
     def queue_run(self, sub: Subscription, trigger: Literal["manual", "scheduled"]) -> int:
+        # 将手工或定时推送登记为待执行记录，使后台处理能统一读取并识别重复任务。
         if sub.id is None:
             raise ValueError("订阅尚未保存")
         try:

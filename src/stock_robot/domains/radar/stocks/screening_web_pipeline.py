@@ -21,6 +21,7 @@ class WebPipeline:
         self.pipeline = pipeline
 
     def preview(self, pool: str, cutoff: date | None = None) -> dict[str, Any]:
+        # 用相同截点组装范围、缓存凭据和成本阶段，使正式执行能检验预览是否过时。
         cutoff = cutoff or datetime.now().astimezone().date()
         scope = self.pipeline.scope(pool)
         evidence = self.pipeline.evidence(cutoff)
@@ -57,6 +58,7 @@ class WebPipeline:
         return plan
 
     def execute(self, task: dict[str, Any], confirmation: dict[str, Any], plan: Any, progress: Any) -> dict[str, Any]:
+        # 执行前复核用户确认的预览摘要，防止采集范围变化后仍沿用旧确认。分阶段记录输出和异常。
         pool, cutoff = task['pool_id'], date.fromisoformat(task['as_of'])
         expected = confirmation['preview_sha256']
         if self.preview(pool, cutoff)['preview_sha256'] != expected:

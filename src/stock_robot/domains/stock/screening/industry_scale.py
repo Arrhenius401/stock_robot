@@ -138,6 +138,7 @@ def save_industry_scale(path: Path, payload: dict[str, Any]) -> None:
 
 def _state_rows(state_dir: Path, db: Path, as_of: date, symbols: list[str]) -> tuple[list[dict[str, Any]],
                                                                                     dict[str, str]]:
+    # 按目标日取得同业公司的行业和市值记录，记录组成样本所用的清单。
     from stock_robot.domains.stock.research.market_value_registry import (
         load_market_value_source,
     )
@@ -193,6 +194,7 @@ def _valid_source(source: Any) -> bool:
 
 
 def _valid_v2(payload: dict[str, Any]) -> None:
+    # 核对新版规模快照的同业范围与各来源凭据，确认规模比较可以复核。
     if payload.get('universe') != UNIVERSE_V2:
         raise ValueError('市值排名范围标识无效')
     source = payload.get('source')
@@ -227,6 +229,7 @@ def _valid_v2(payload: dict[str, Any]) -> None:
 
 
 def load_industry_scale(state_dir: Path, symbol: str, as_of: date) -> dict[str, Any]:
+    # 校验行业规模资料的标的与截点，返回对应的同业规模信息和可用状态。
     result: dict[str, Any] = {'symbol': symbol, 'as_of': as_of.isoformat(), 'status': 'unavailable',
                               'scale': None, 'threshold': None, 'min_peers': None, 'reason': '同行业市值排名缺失或校验失败'}
     path = Path(state_dir) / 'stock-leadership' / 'scale.json'

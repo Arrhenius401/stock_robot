@@ -24,6 +24,7 @@ class ValuationAnalyzer(AnalysisModule):
 
     def analyze(self, context: AnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 分开处理可展示的估值快照和足以参加评分的证据，按市场与数据充分性决定哪些指标可用。
         from stock_robot.data.processing.hk_cny import cny_context
 
         context = cny_context(context)
@@ -177,6 +178,7 @@ class ValuationAnalyzer(AnalysisModule):
 
     @staticmethod
     def _build_summary(metrics: dict, historical_reference: bool = False) -> str:
+        # 将有证据的估值指标组合成摘要，缺失的估值或分位字段保持省略。
         parts = []
         pe = metrics.get("pe_ttm")
         if pe is not None:

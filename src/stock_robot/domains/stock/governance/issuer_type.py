@@ -50,6 +50,7 @@ def _source_day(value: Any, *, month: bool = False) -> date | None:
 
 
 def _valid_sources(payload: Any, as_of: date | None = None) -> bool:
+    # 核对发行人名录的观察日和来源信息，避免用事后记录回填较早截点。
     if not isinstance(payload, dict):
         return False
     roster_day = _source_day(payload.get('as_of'))

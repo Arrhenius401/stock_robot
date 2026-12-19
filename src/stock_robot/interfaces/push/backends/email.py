@@ -105,6 +105,7 @@ class EmailBackend:
 
     def send(self, *, title: str, content: str,
              content_type: str = "markdown") -> None:
+        # 校验 SMTP 配置后构造邮件内容，通过配置对应的连接方式完成发送。
         if not (self._host and self._user and self._password and self._to_addr):
             raise ValueError("邮件配置缺失：smtp_host/smtp_user/smtp_password/to_addr")
         body = render_email_html(content, content_type)

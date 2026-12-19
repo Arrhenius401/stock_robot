@@ -35,6 +35,7 @@ def _years(as_of: date) -> list[int]:
 
 
 def _dividend_annual(db: Path, symbol: str, as_of: date) -> list[dict[str, Any]]:
+    # 优先取已核验分红来源的年度数据，缺少时才尝试旧库记录。
     source = load_dividend_source(db, symbol, as_of)
     result = source.get('result') or {}
     annual = result.get('annual')
@@ -78,6 +79,7 @@ def _dividend_annual(db: Path, symbol: str, as_of: date) -> list[dict[str, Any]]
 
 
 def _dividend_item(symbol: str, name: str, pools: list[str], as_of: date, db: Path) -> dict[str, Any]:
+    # 同时检查目标年度与可用派息记录，只为缺证据的年份安排补全。
     annual = _dividend_annual(db, symbol, as_of)
     years = _years(as_of)
     passed = {int(row['year']) for row in annual

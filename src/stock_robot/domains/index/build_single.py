@@ -48,6 +48,7 @@ class IndexReportBuilder:
 
     def build(self, ctx: IndexAnalysisContext,
               results: list[AnalysisResult]) -> IndexReport:
+        # 按市场和指数风格挑选适用章节，再将各维度结果和质量说明组装成同一份指数报告。
         if not ctx.extra_analysis_enabled:
             from stock_robot.analysis.mode import objective_results
 

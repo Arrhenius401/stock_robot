@@ -41,6 +41,7 @@ def _time(entry: dict[str, Any]) -> None:
 
 @lru_cache(maxsize=2)
 def _classifications(history: bytes, taxonomy: bytes, cutoff: date) -> dict[str, list[dict[str, str]]]:
+    # 将行业分类体系与成员归属历史关联，保留生效日期以便按研究截点选择分类。
     frame = pd.read_excel(io.BytesIO(taxonomy), sheet_name=1, header=None, dtype=str).fillna('')
     definitions: dict[str, dict[str, str]] = {}
     first = second = ''

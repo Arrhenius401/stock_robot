@@ -48,6 +48,7 @@ def build_industry_data(symbol: str, rows: list[dict[str, Any]],
                         connect: set[str], *,
                         market_quotes: dict[str, dict[str, Any]] | None = None,
                         classification_as_of: str = "") -> IndustryData | None:
+    # 从已映射的港股通成员中构造同行估值比较，先确定目标估值日期和同业范围。
     market_quotes = market_quotes or {}
     if symbol not in connect:
         return None
@@ -161,6 +162,7 @@ def build_industry_data(symbol: str, rows: list[dict[str, Any]],
 
 def fetch_sector_pool(session: requests.Session,
                       symbol: str, *, deadline: float | None = None) -> tuple[list[dict[str, Any]], str]:
+    # 在共同截止时间内逐页取得候选估值，完整性检查通过后再使用跨页样本。
     deadline = deadline or time.monotonic() + COLLECTION_BUDGET
     rows: list[dict[str, Any]] = []
     page = 1
@@ -226,6 +228,7 @@ class HKIndustryAdapter(DataSource):
         return CollectionResult(rows=self._fetch_impl(symbol, **kwargs), record=None)
 
     def _fetch_impl(self, symbol: str, **_kwargs) -> list:
+        # 校验目标的恒生行业及港股通身份，再决定从缓存或在线采集构造同行比较。
         cache_only = bool(_kwargs.get("comparison_cache_only", False))
         deadline = time.monotonic() + (0 if cache_only else COLLECTION_BUDGET)
         members = load_hsics_members()
@@ -265,6 +268,7 @@ class HKIndustryAdapter(DataSource):
                 return [data]
 
         def restore_cached() -> IndustryData:
+            # 恢复旧的同行比较快照时补上本轮分类状态和采集截止时间，使下游能判断参考范围。
             if old is None:
                 restored_data = build_industry_data(symbol, [], members, connect)
             else:

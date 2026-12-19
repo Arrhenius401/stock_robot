@@ -76,6 +76,7 @@ export function renderStockScreening(root,header,pool,options={}){
   }catch(exc){if(current()&&windowMode==='preview')body.replaceChildren(node('p','radar-note','范围读取失败：'+exc.message),button('重试',startUpdate));}
  }
  async function openPlan(){
+  // 加载当前池的资料补全计划，计划返回后才允许确认。
   windowMode='plan';plan=null;title.textContent='待检验资料补全';
   body.replaceChildren(node('p','','正在生成补全计划…'));footer.replaceChildren(button('关闭',()=>dialog.close()));if(!dialog.open)dialog.showModal();shell.place(dialog,'dialog');
   try{

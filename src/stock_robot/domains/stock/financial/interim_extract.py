@@ -31,6 +31,7 @@ def _label_pattern(label: str) -> str:
 
 
 def _column_layout(header: str, months: int) -> tuple[int, int, int | None, str] | None:
+    # 先识别中报表头的本期与同期列，再辨别调整前后字段，避免错列计算。
     compact = re.sub(r'\s+', '', header)
     if '本报告期' not in compact or '上年同期' not in compact or compact.find('本报告期') > compact.find('上年同期'):
         return None

@@ -10,6 +10,7 @@ METRIC_LABELS = {"revenue_growth_yoy": "营收同比", "roe": "ROE", "net_margin
 
 
 def _period_score(period: dict[str, Any]) -> dict[str, Any]:
+    # 先核验报告期与指标，再用有效指标重新分配权重。样本不足时保留判定理由。
     result: dict[str, Any] = {"score": None, "metrics": [], "reason": "",
                               "start": period.get("start", ""), "end": period.get("end", ""),
                               "basis": period.get("basis", "")}

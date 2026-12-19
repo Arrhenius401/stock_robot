@@ -56,6 +56,7 @@ class StockMembershipDraftStore:
         return sorted(result, key=lambda item: (item['pool_id'], item['symbol']))
 
     def create(self, *, evaluation_id: str, changes: list[dict[str, Any]], request_id: str, actor: str) -> dict[str, Any]:
+        # 以评估、请求标识和变更内容定位一份草稿，在事务中检查并保存对应记录。
         evaluation_id, request_id, actor = _sha(evaluation_id), _text(request_id, '请求标识'), _text(actor, '操作人')
         if len(request_id) > 200:
             raise StockResearchError('请求标识不能超过200字')
@@ -132,6 +133,7 @@ class StockMembershipDraftStore:
                 'publication_enabled': False, 'members_published': 0}
 
     def cancel(self, draft_id: str, *, expected_revision: int, actor: str, reason: str) -> dict[str, Any]:
+        # 在写事务里核对草稿版本和当前状态，再登记取消原因及操作者。
         draft_id, actor, reason = _sha(draft_id), _text(actor, '操作人'), _text(reason, '撤销理由')
         if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or not 1 <= expected_revision < 2**63 - 1:
             raise StockResearchError('草案版本须为可递增的正整数')

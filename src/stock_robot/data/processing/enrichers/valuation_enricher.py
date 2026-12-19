@@ -89,6 +89,7 @@ def _compute_ttm(financials: list) -> tuple[float | None, float | None]:
 class ValuationEnricher(DataEnricher):
     @staticmethod
     def extended_history(ctx: AnalysisContext) -> dict[str, dict]:
+        # 按估值快照声明的历史窗口和来源整理展示记录，避免跨来源拼接。
         snapshot = ctx.valuation_data
         if snapshot is None or snapshot.history_window_days <= 365:
             return {}
@@ -119,6 +120,7 @@ class ValuationEnricher(DataEnricher):
         return result
 
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        # 先补可推导的市销率，再按市场与已有历史来源决定是否重建估值序列。重建依赖足量行情和可信财务口径。
         self._fill_derived_ps(ctx)
         if ctx.market in {"hk", "us"} or (ctx.valuation_data is not None and ctx.valuation_data.history_source.startswith(("百度", "东财"))):
             return self._enrich_measured(ctx, ctx.market)

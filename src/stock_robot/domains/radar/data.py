@@ -194,6 +194,7 @@ class AkShareETFDataProvider:
         columns: dict[str, str],
         required: list[str],
     ) -> pd.DataFrame:
+        # 采集行情前应用来源限速与熔断，随后将有效数据规范成统一字段。
         if self._circuit_open:
             raise ProviderCircuitOpenError("AkShare ETF 数据源本轮已熔断")
         self._pacer.wait_turn()
@@ -460,6 +461,7 @@ class OfficialExchangeETFDataProvider:
         return result.value
 
     def fetch_daily_result(self, symbol: str, start: date, end: date) -> ValueResult[pd.DataFrame]:
+        # 校验行情日期区间与标准字段，并把源异常和数据不完整分别传给上层。
         if start > end:
             raise ValueError("start 不能晚于 end")
         source = provider_label(self)
@@ -629,6 +631,7 @@ class LocalETFDataProvider:
             raise RadarDataError(f"读取本地行情 CSV 失败: {path.name}") from exc
 
     def _normalize(self, frame: pd.DataFrame, symbol: str) -> pd.DataFrame:
+        # 验证行情字段和标的身份后再标准化交易记录，防止把其他证券的结果纳入序列。
         normalized = frame.rename(columns=self._DAILY_COLUMNS).copy()
         required = {"date", "open", "high", "low", "close", "amount"}
         missing = required - set(normalized.columns)

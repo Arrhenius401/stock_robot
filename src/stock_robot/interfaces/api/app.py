@@ -1423,6 +1423,7 @@ def create_app(
 
     @app.post("/api/v1/subscriptions/{subscription_id}/run")
     async def run_subscription(subscription_id: int):
+        # 用同一个运行时快照读取订阅和推送执行器，再登记并触发手工任务。
         snapshot = _runtime_snapshot()
         store = _require_push(snapshot)
         sub = store.get(subscription_id)
@@ -1489,6 +1490,7 @@ def create_app(
 
     @app.post("/api/v1/push/email/test")
     async def test_push_email():
+        # 先检查本轮运行时里的邮箱配置齐备，再通过该配置发送试验邮件。
         snapshot = _runtime_snapshot()
         if snapshot is None:
             raise HTTPException(status_code=503, detail="推送配置未初始化")

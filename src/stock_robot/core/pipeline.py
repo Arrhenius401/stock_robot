@@ -110,6 +110,7 @@ HK_VALUATION_DEGRADED_TTL = 1800
 class Pipeline:
     def __init__(self, registry: Registry, config: Config | None = None,
                  llm_enabled: bool | None = None, runtime: CollectionRuntime | None = None):
+        # 保存注入的运行时和注册表，再从配置决定本轮分析可用的扩展模块与模型能力。
         self._runtime = runtime
         self._registry = registry
         self._config = config or Config()
@@ -168,6 +169,7 @@ class Pipeline:
     def _collect(self, symbol: str, name: str, market: str = "a-shares",
                 refresh_cache: bool = False, data_types: list[str] | None = None,
                 on_progress: ProgressCallback = None) -> AnalysisContext:
+        # 按市场和所需维度安排采集，把各数据类型的结果和采集记录合并到同一份分析上下文。
         ctx = AnalysisContext(symbol=symbol, name=name, market=market)
 
         # 申万分类必须先于行业成分股采集确定，保证同业池与报告口径一致。
@@ -193,6 +195,7 @@ class Pipeline:
 
         @timed("collect_task")
         def fetch_one(data_type: str):
+            # 为单一数据类型选择专用采集或通用适配器。优先判断缓存是否适用，失败后按该类型的规则决定是否回退。
             from stock_robot.core.resilient_collection import Kind, supports
 
             if market == "us" and data_type == "industry":
@@ -546,6 +549,7 @@ class Pipeline:
             dimension: str | None = None, refresh_cache: bool = False,
             on_progress: ProgressCallback = None, sentiment_task: SentimentTask | None = None
             ) -> tuple[list[AnalysisResult], dict[str, str], AnalysisContext]:
+        # 由本轮启用的分析模块决定采集范围，再补充上下文、计算指标并生成解读。指定单一维度时只采集它依赖的数据。
         data_types = None
         analysis_modules = self._registry.get_analysis_modules()
         if dimension:
@@ -594,6 +598,7 @@ class Pipeline:
         sentiment_enricher = SentimentEnricher(cache=self._cache, refresh=refresh_cache)
 
         def start_sentiment_if_ready(*, industry_ready=False):
+            # 仅在主要数据可用、扩展分析已启用时提前启动舆情任务，并复用已产生的任务。
             if not self._extra_analysis_enabled or market == "us":
                 return
             if sentiment_task is not None and sentiment_task.future is not None:
@@ -888,6 +893,7 @@ class Pipeline:
                              reason="本次美股报表不完整或不可用，上次完整报表仅作历史参考")
 
     def _get_cached(self, symbol: str, data_type: str) -> list | None:
+        # 按市场和数据类型还原缓存对象。区分港股新闻、估值等有专用来源口径的缓存记录。
         if data_type == "news" and symbol.endswith(".HK"):
             # 不调用会删除过期值的 get；保留旧快照供刷新失败兜底。
             results = self._get_stale_cached(symbol, data_type)
@@ -1062,6 +1068,7 @@ class Pipeline:
 
     def _set_cache(self, symbol: str, data_type: str, data: list,
                    record: DataCollectionRecord | None = None):
+        # 写缓存前先检查结果及来源诊断。港股估值与新闻使用各自的专用缓存规则。
         if record is not None and (not record_consistent(record) or record.error_kind == "contract_error"):
             logger.error("拒绝缓存不一致或契约错误的采集记录 %s/%s", symbol, data_type)
             return
@@ -1140,6 +1147,7 @@ class Pipeline:
             logger.warning(f"缓存 {data_type} 失败: {e}")
 
     def _deserialize_cache(self, data_type: str, symbol: str, data_list: list) -> list:
+        # 按数据类型选择缓存反序列化模型，逐项恢复为分析上下文所需的数据对象。
         from stock_robot.data.schemas import (
             FinancialData,
             IndustryData,

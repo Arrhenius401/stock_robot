@@ -35,6 +35,7 @@ class AnnualReportCashflowAdapter:
 
     def collect(self, item: dict[str, Any], as_of: date,
                 providers: dict[str, Callable[..., Any]] | None = None) -> AdapterResult:
+        # 为补全任务校验标的和所需年度，再经指定适配器采集证据。
         symbol = item.get('symbol')
         years = [int(value) for value in (item.get('gap') or {}).get('years') or []]
         if not isinstance(symbol, str) or not years:

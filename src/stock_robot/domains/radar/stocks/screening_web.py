@@ -188,6 +188,7 @@ class ScreeningService:
         return self.pipeline.preview(pool)
 
     def plan(self, pool: str) -> dict[str, Any]:
+        # 从当前已发布的研究结果构建补全计划，优先使用正式流水线提供的计划口径。
         if self.pipeline is not None:
             return self.pipeline.plan(pool)
         snap = self.snapshot(pool)
@@ -212,6 +213,7 @@ class ScreeningService:
 
     def start(self, pool: str, kind: str, scope: dict[str, Any] | None = None,
               plan_sha256: str | None = None, preview_sha256: str | None = None) -> dict[str, Any]:
+        # 持锁检查确认信息及已有任务，再安排本轮筛选，避免重复提交并发创建多个任务。
         with self.lock:
             active = next((t for t in self._read('tasks') if t['status'] in {'queued', 'running'}), None)
             if active:
@@ -242,6 +244,7 @@ class ScreeningService:
             return task
 
     def _run(self, task: dict[str, Any], scope: Any, plan: Any) -> None:
+        # 执行网页确认过的筛选任务，按阶段持久化进度，供页面重新打开后恢复显示。
         def progress(attempted: int, total: int, results: Any = None, phase: str = 'collect') -> None:
             task.update(status='running', phase=phase, progress={'attempted': attempted, 'total': total}, updated_at=_now())
             if results is not None:

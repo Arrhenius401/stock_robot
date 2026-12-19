@@ -79,6 +79,7 @@ def _invalid_nodes(value: Any) -> bool:
 
 
 def _validate_pool(node: Any) -> None:
+    # 校验股票池评估节点的状态值、规则与核验明细，使结果可以复核。
     if not isinstance(node, dict):
         raise StockResearchError('股票池或分支结果须为对象')
     choices = {
@@ -122,6 +123,7 @@ class StockEvaluationStore:
         return self.research.list_companies(page_size=2**63 - 1)['items']
 
     def capture_inputs(self, *, symbol: str | None = None) -> dict[str, Any]:
+        # 保存评估前冻结所需公司与证据版本，区分单家公司范围与全量范围。
         if symbol is None:
             listed = self._roster()
         else:
@@ -144,6 +146,7 @@ class StockEvaluationStore:
         return _copy(inputs)
 
     def _manifest(self, inputs: Any) -> dict[str, Any]:
+        # 校验并规范化评估输入清单，按公司代码排序，使同一批输入有稳定的记录顺序。
         inputs = _copy(inputs)
         if (not isinstance(inputs, dict) or not isinstance(inputs.get('scope'), str)
                 or inputs['scope'] not in {'all', 'single'} or not isinstance(inputs.get('companies'), list)):
@@ -226,6 +229,7 @@ class StockEvaluationStore:
         return inputs
 
     def _assert_sources(self, inputs: dict[str, Any], connection: sqlite3.Connection, *, full: bool = False) -> None:
+        # 在保存前重读公司版本和引用来源，避免输入清单生成后有并发更新仍写入旧评估。
         current = {row['symbol']: dict(row) for row in connection.execute('SELECT * FROM stocks_companies')}
         supplied = {entry['company']['symbol']: entry for entry in inputs['companies']}
         if inputs['scope'] == 'all' and set(current) != set(supplied):
@@ -284,6 +288,7 @@ class StockEvaluationStore:
                     raise StockRevisionConflict(f'证据原始资料或审核已变化：{symbol}')
 
     def _report(self, report: Any, inputs: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        # 将评估结果逐项与冻结的公司版本核对，再判定结果是否完整。
         report = _copy(report)
         if not isinstance(report, dict):
             raise StockResearchError('评估报告必须为对象')
@@ -369,6 +374,7 @@ class StockEvaluationStore:
 
     def save_evaluation(self, report: dict[str, Any], inputs: dict[str, Any], *,
                         market_window: list[Any] | None = None) -> dict[str, Any]:
+        # 归一化评估结果及其输入快照，再通过同一事务确认来源和保存可复核的结果。
         manifest = self._manifest(inputs)
         prepared, status = self._report(report, manifest)
         window = None
@@ -410,6 +416,7 @@ class StockEvaluationStore:
         return saved
 
     def _freshness(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        # 按评估日期、完整性与依赖资料检查快照时效，列出需要重新评估的原因。
         reasons: list[str] = []
         if snapshot['status'] != 'complete':
             reasons.append('partial_evaluation')

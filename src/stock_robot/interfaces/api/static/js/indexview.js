@@ -38,6 +38,7 @@ const COMPARE_KEYS = {
 const content = () => document.getElementById("indexContent");
 
 export async function openIndex(codes) {
+  // 校验并拆分指数输入，再按请求序号保护当前页面的报告。
   const seq = ++reqSeq;
   const prevView = store.currentView;  // 记录原视图：422 校验失败时回退
   switchView("index");
@@ -105,6 +106,7 @@ function tdWithTag(entry) {
 }
 
 function compareCard(compare) {
+  // 按服务端给出的列与行渲染对比，并保留估值比较的截止日期。
   const card = el("div", "panel");
   card.appendChild(el("div", "panel-title", "多指数对比"));
   const table = el("table");
@@ -231,6 +233,7 @@ function tagFor(kind, tag) {
 }
 
 function sectionCard(label, section, tag) {
+  // 按维度状态呈现指标与摘要，已有专用摘要时沿用存档口径。
   section = section.display?.summary ? {...section, summary:section.display.summary} : section;
   const card = el("div", "panel");
   const head = el("div", "dim-head");
@@ -396,6 +399,7 @@ function renderDirectory() {
 }
 
 async function loadDirectoryPage(offset = 0) {
+  // 按当前关键词与市场过滤加载目录页，忽略先前查询的迟到响应。
   const seq = ++directorySequence;
   const box = document.getElementById("indexDirectoryResults");
   const query = document.getElementById("indexDirectorySearch")?.value.trim() || "";
@@ -447,6 +451,7 @@ export function initIndexView() {
   const refresh = document.getElementById("indexDirectoryRefresh");
   const refreshStatus = document.getElementById("indexDirectoryRefreshStatus");
   refresh?.addEventListener("click", async () => {
+    // 刷新指定来源后重新读取指数目录，刷新时暂停重复触发。
     refresh.disabled = true;
     if (refreshStatus) refreshStatus.textContent = "正在更新所选指数目录…";
     try {

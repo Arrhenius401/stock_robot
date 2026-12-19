@@ -183,6 +183,7 @@ def _raw_reviews(state_dir: Path, claim: dict[str, Any], symbol: str) -> str:
 
 
 def _valid_announcement_raw(state_dir: Path, claim: dict[str, Any], symbol: str) -> bool:
+    # 核查公告原始文件路径及其内的公司标识，使声明能追溯到属于该标的的公告。
     raw_file = claim.get('announcement_raw_file')
     expected = f"announcements/{symbol}.json"
     if not isinstance(raw_file, str) or raw_file != expected:
@@ -213,6 +214,7 @@ def _valid_announcement_raw(state_dir: Path, claim: dict[str, Any], symbol: str)
 
 
 def _valid_disclosure(state_dir: Path, claim: dict[str, Any], symbol: str) -> bool:
+    # 核查披露原件及对应证券身份，再验证声明所指的披露记录。
     disclosure_file = claim.get('disclosure_file')
     expected = f"disclosures/{symbol}.json"
     if not isinstance(disclosure_file, str) or disclosure_file != expected:
@@ -253,6 +255,7 @@ def _period_title_matches(title: str, report: date) -> bool:
 
 
 def _valid_claim(state_dir: Path, claim: Any, symbol: str, cutoff: date) -> bool:
+    # 核对行业地位声明的标的、财期、名次和原文引句，避免仅凭提取的数字采信记录。
     if not isinstance(claim, dict) or any(not isinstance(claim.get(key), str) or not claim[key].strip() for key in _REQUIRED):
         return False
     if claim.get('symbol') != symbol or claim.get('metric') not in {'share', 'rank'}:
@@ -311,6 +314,7 @@ def _load_claims(state_dir: Path, symbol: str, as_of: date) -> tuple[list[dict[s
 
 
 def load_leadership_source(state_dir: Path, symbol: str, as_of: date) -> dict[str, Any]:
+    # 用同一截点读取行业规模与公司声明，分别记录可用材料和缺少的来源。
     out: dict[str, Any] = {'symbol': symbol, 'as_of': as_of.isoformat(), 'status': 'unavailable',
                            'observation': 'unknown', 'claims': [], 'scale': None, 'reason': '行业地位来源缺失'}
     claims, claims_sha, claims_error = _load_claims(state_dir, symbol, as_of)

@@ -95,6 +95,7 @@ class IndexPipeline:
 
     def run(self, targets: list[AnalysisTarget],
             on_progress: ProgressCallback = None, *, refresh_cache: bool = False) -> IndexPipelineResult:
+        # 逐个构造指数报告并汇总错误，多目标齐备时再按适用规则生成对比结果。
         reports: list[IndexReport] = []
         contexts: list[IndexAnalysisContext] = []
         errors: list[str] = []

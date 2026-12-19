@@ -257,6 +257,7 @@ class OverseasService:
         return '海外行情源暂不可用，请稍后重试'
 
     def _fetch(self, mapping: dict[str, Any]) -> dict[str, Any]:
+        # 根据海外行情目录选择请求来源，失败时按该来源配置继续尝试后续入口。
         if mapping['source'] == 'eastmoney':
             urls = ['https://push2his.eastmoney.com/api/qt/stock/kline/get']
             params = {'secid': f"100.{mapping['code']}", 'klt': '101', 'fqt': '0',

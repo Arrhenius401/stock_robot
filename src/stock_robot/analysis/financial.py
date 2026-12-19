@@ -15,6 +15,7 @@ class FinancialAnalyzer(AnalysisModule):
 
     def analyze(self, context: AnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 根据市场和评分模板组织财务证据。专用行业与港美股分支保留自己的适用指标和计量口径。
         from stock_robot.data.processing.hk_cny import cny_context
 
         context = cny_context(context)
@@ -227,6 +228,7 @@ class FinancialAnalyzer(AnalysisModule):
 
     @staticmethod
     def _get_scorer(config: dict[str, Any]):
+        # 依据评分配置里的策略标识选择财务计分器，让行业专用规则与通用规则共享同一分析入口。
         strategy_key = config.get("meta", {}).get("strategy_key", "GeneralScorer")
         from stock_robot.analysis.scorers.bank import BankScorer
         from stock_robot.analysis.scorers.cyclical import CyclicalScorer

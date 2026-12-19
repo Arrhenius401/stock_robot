@@ -19,6 +19,7 @@ def _percentile(target: float | None, values: list[float]) -> float | None:
 
 class HKIndustryEnricher(DataEnricher):
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        # 分别筛出有效的港股同行 PE 与 PB 样本，再用中位数比较目标，样本覆盖决定比较充分性。
         if ctx.market != "hk":
             return ctx
         ind_data = ctx.industry_data

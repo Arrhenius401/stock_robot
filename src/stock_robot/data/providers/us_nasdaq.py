@@ -27,6 +27,7 @@ def _request(ticker: str, section: str) -> dict[str, Any]:
 
 
 def _regular_quote(block: Any, now: datetime, session: str) -> dict[str, Any] | None:
+    # 解析 Nasdaq 常规时段报价，识别收盘时间标记和计价币种后再返回价格。
     from stock_robot.data.providers.us_stock import (
         US_TZ,
         us_market_early_closes,

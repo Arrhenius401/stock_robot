@@ -145,6 +145,7 @@ class Planner:
         return "\n".join(parts)
 
     def _parse_response(self, response: str, fallback_goal: str) -> ConversationRoute:
+        # 把模型返回的规划文本还原成受支持的路由模式，解析失败时交还给调用方的默认路由。
         response = response.strip()
         if "```" in response:
             lines = response.split("\n")

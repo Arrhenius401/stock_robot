@@ -108,6 +108,7 @@ def _source_day(value: Any) -> date | None:
 
 def parse_sina_history(raw: bytes, symbol: str, market_window: list[date], *,
                        decoder: Callable[..., Any] | None = None) -> dict[str, Any]:
+    # 只提取市场窗口内属于指定标的的日线，重复和缺失交易日作为独立诊断保留。
     days = _window(market_window)
     _encoded(raw, symbol)
     decoded = (decoder or decode_sina_body)(raw, symbol)
@@ -178,6 +179,7 @@ def _atomic(path: Path, raw: bytes) -> None:
 
 
 def _cache(root: Path, manifest: Path, symbol: str, now: datetime) -> tuple[bytes, dict[str, Any]] | None:
+    # 读取已有市场历史产物并核对标的与交易窗口，供本轮补采复用。
     try:
         if not manifest.is_file():
             return None

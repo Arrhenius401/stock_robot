@@ -146,6 +146,7 @@ bus.addEventListener("view-change", (event) => {
 });
 
 function deepDocument(data) {
+  // 将深度研报原文渲染为阅读视图，并提供跳转判断与下载入口。
   const article = el("article", "deep-research");
   const tools = el("div", "deep-tools");
   const jump = el("button", "", "综合判断");
@@ -181,6 +182,7 @@ function deepDocument(data) {
 }
 
 export async function openDeepResearch(symbol) {
+  // 校验标的后加载深度研报，用请求序号保护后来打开的页面。
   const seq = ++reqSeq;
   const box = content();
   clearEntryError("stockInput");

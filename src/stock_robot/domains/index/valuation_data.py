@@ -236,6 +236,7 @@ class StrategyValuationProvider(StrategyDataProvider):
 
     def fetch(self, symbol: str, provider: str = "csi", end: date | None = None, *,
               include_daily_pe: bool = True) -> IndexValuationData | None:
+        # 分开读取官方日频估值和资料快照，保留披露口径与历史分位可用性的差异。
         end = end or datetime.now().astimezone().date()
         notes = ["公开官方数据未提供可验证的 PB 日频历史，PB 历史分位不可用"]
         history: dict[date, float | None] = {}

@@ -42,6 +42,7 @@ def _identities(cache: CacheManager) -> dict:
 
 
 def _daily_table(series: str, cache: CacheManager, refresh: bool) -> dict:
+    # 按恒生日报所属系列读取最新发布数据，优先复用仍适用的缓存。
     key = ("hsi_index_bulletin", series, "latest")
     saved = None if refresh else cache.get(*key)
     if saved:
@@ -81,6 +82,7 @@ def _daily_table(series: str, cache: CacheManager, refresh: bool) -> dict:
 
 def add_daily_valuation(symbol: str, code: str, cache: CacheManager,
                         previous: ValueResult[IndexValuationData], *, refresh: bool = False) -> ValueResult[IndexValuationData]:
+    # 从恒生官方日报补充每日估值，保留原有估值字段及相关来源说明。
     try:
         identity = _identities(cache).get(code)
         if not identity:

@@ -24,6 +24,7 @@ class IndexTechnicalAnalyzer(AnalysisModule):
     def analyze(
         self, context: IndexAnalysisContext, config: dict[str, Any] | None = None
     ) -> AnalysisResult:
+        # 先按交易日清洗可用价格，再分别计算均线和价格区间。区间高低点要求对应窗口的 OHLC 完整。
         prices = context.price_data or []
         if not prices:
             return AnalysisResult(

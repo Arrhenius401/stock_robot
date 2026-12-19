@@ -176,6 +176,7 @@ class RadarStore:
         return counts
 
     def _initialize(self) -> None:
+        # 在同一数据库事务中准备雷达结果所需的表结构，确保后续查询可兼容已有存储。
         with closing(self._connect()) as conn, conn:
             conn.executescript(
                 """

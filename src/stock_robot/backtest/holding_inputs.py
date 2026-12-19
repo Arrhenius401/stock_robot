@@ -71,6 +71,7 @@ def panel(
     days: list[str],
     start: str,
 ) -> Panel:
+    # 从同一发布批次拼接每日行情、分红和历史成员信息，再提取持有期观测值。
     if release.digest != history.batch["source_sha256"]:
         raise ValueError("财务库与行情发布批次不同")
     exchange = "sh" if symbol.startswith("6") else "sz"

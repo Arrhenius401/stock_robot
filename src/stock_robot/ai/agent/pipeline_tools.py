@@ -42,6 +42,7 @@ def _wrap_pipeline(pipeline) -> _TargetsRunner:
     """
     class _Adapter:
         def run(self, targets):
+            # 逐个运行标的流水线，并把成功结果和异常汇入同一个响应，便于批量调用方保留已完成的成果。
             result = _PipelineAdapterResult()
             for target in targets:
                 try:
@@ -118,6 +119,7 @@ class AnalyzeStockTool:
         self._pipeline = pipeline
 
     async def execute(self, **kwargs) -> ToolResult:
+        # 先按市场归一化股票代码，再调用分析流水线，将报告和工具可展示的摘要一起返回。
         symbol = str(kwargs.get("symbol", "")).strip()
         if not symbol:
             return ToolResult(status="error", error="股票代码不能为空",
@@ -190,6 +192,7 @@ class AnalyzeIndexTool:
         self._pipeline = index_pipeline
 
     async def execute(self, **kwargs) -> ToolResult:
+        # 先从指数目录解析标的，再构造指数分析目标。目录提供市场和指数类型，供下游选择分析口径。
         symbol = str(kwargs.get("symbol", "")).strip()
         if not symbol:
             return ToolResult(status="error", error="指数代码不能为空",
@@ -257,6 +260,7 @@ class GetSnapshotTool:
         self._pipeline = index_pipeline
 
     async def execute(self, **kwargs) -> ToolResult:
+        # 校验标的和流水线可用性后读取行情快照，将失败转成工具可以返回的状态。
         symbol = str(kwargs.get("symbol", "")).strip()
         if not symbol:
             return ToolResult(status="error", error="指数代码不能为空",
@@ -299,6 +303,7 @@ class ScreenStocksTool:
     source = "pipeline"
 
     async def execute(self, **kwargs) -> ToolResult:
+        # 把行业查询交给数据层，再将结果或失败原因统一包装为工具响应。
         industry = str(kwargs.get("industry", "")).strip()
         if not industry:
             return ToolResult(status="error", error="行业名称不能为空",

@@ -306,6 +306,7 @@ def fetch_a_industry(symbol: str, *, cache: CacheManager | None = None,
 def fetch_financial_rows(symbols: list[str], market: str, *, start: str,
                          deadline: float, cache: CacheManager | None = None,
                          refresh: bool = False) -> CollectionResult:
+    # 用相同市场、标的集合和期间定位财务缓存。缓存失效时将标的分批查询，并记录实际取得时间。
     symbols = sorted(set(symbols))
     key = _key(market, "main-indicator-v1", start, *symbols)
     old, fresh, saved_at = read_snapshot_entry(cache, "peer_financial", key, 21600)
@@ -318,6 +319,7 @@ def fetch_financial_rows(symbols: list[str], market: str, *, start: str,
     hk = market == "hk"
 
     def fetch(batch):
+        # 按市场选择证券和报告期参数，逐页取得这一批标的的财务行。
         code_key = "SECUCODE" if hk else "SECURITY_CODE"
         date_key = "STD_REPORT_DATE" if hk else "REPORT_DATE"
         codes = ",".join('"' + s + '"' for s in batch)

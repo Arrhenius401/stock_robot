@@ -30,6 +30,7 @@ def pdf_url(url: str) -> bool:
 
 
 def download_pdf(url: str) -> bytes:
+    # 检查公告附件地址并读取 PDF，核验原始文件格式后才交给报表提取。
     if not pdf_url(url):
         raise ValueError("港交所财报地址未通过验证")
     with source_request("www1.hkexnews.hk"), requests.get(

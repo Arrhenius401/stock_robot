@@ -52,6 +52,7 @@ class Release:
 
     @classmethod
     def open(cls, catalog: Path, index: str = "hs300") -> Release:
+        # 从目录中定位唯一有效的研究发布批次，再解析数据库和清单的位置。
         root = catalog.resolve().parent
         items = [
             x
@@ -165,6 +166,7 @@ def _number(value: Any) -> Decimal | None:
 def normalize(
     symbol: str, period: str, notice: str | None, updated: str | None, raw: str
 ) -> Report:
+    # 在写入历史财报前核对标的、币种与披露时间，只接受符合历史截点口径的记录。
     row = json.loads(raw, parse_float=Decimal)
     if (
         not isinstance(row, dict)
@@ -318,6 +320,7 @@ class FinancialHistory:
     """加载一次一致的只读视图，避免一次研究中途切换数据集。"""
 
     def __init__(self, path: Path):
+        # 加载并核验历史财务数据的批次身份，再按标的整理可用于截点查询的披露序列。
         self._series: dict[str, list[Report]] = {}
         with closing(read_only(path)) as con:
             con.execute("BEGIN")

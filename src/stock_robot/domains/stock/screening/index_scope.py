@@ -44,6 +44,7 @@ def _exchange(symbol: str) -> str | None:
 
 
 def _records(raw: bytes) -> tuple[list[Any], list[list[Any]]]:
+    # 按官方成分文件实际格式选择解析入口，并限制表大小后再提取成分。
     if raw.startswith(b'PK'):
         from openpyxl import load_workbook
 

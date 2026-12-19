@@ -70,6 +70,7 @@ function renderDrawerContent(artifact, commentaryState = {}) {
 }
 
 async function retryCommentary(artifact) {
+  // 基于当前报告成果重试解读，只让仍对应此抽屉的结果刷新页面。
   const sequence = ++requestSequence;
   const id = artifactId(artifact);
   const report = normalizeArtifactReport(artifact);
@@ -97,6 +98,7 @@ function isCurrent(sequence, id) {
 }
 
 export async function openReportDrawer(artifact, trigger = null) {
+  // 记录抽屉对应的报告成果与触发元素，为异步加载及关闭后焦点恢复做准备。
   if (!artifact) return;
   const sequence = ++requestSequence;
   const id = artifactId(artifact);
@@ -164,6 +166,7 @@ export function closeReportDrawer({ restoreFocus = true } = {}) {
 }
 
 async function refreshReport() {
+  // 重新读取当前成果的标的报告，以请求序号防止写入已切换的抽屉。
   const artifact = store.currentArtifact;
   const id = artifactId(artifact);
   const symbol = artifact?.payload?.symbol ?? artifact?.payload?.code

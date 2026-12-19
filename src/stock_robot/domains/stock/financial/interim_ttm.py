@@ -81,6 +81,7 @@ def _quarter_identity(fields: dict[str, Any], origin: dict[str, Any]) -> date | 
 
 
 def _known_period(row: dict[str, Any], symbol: str, cutoff: date) -> date | None:
+    # 从已核实的证据提取当前观察截点允许使用的财务期间。
     if not _base_valid(row, symbol, cutoff, require_hash=row['kind'] != 'quarterly_financial_document'):
         return None
     payload = row['payload']
@@ -104,6 +105,7 @@ def _known_period(row: dict[str, Any], symbol: str, cutoff: date) -> date | None
 
 
 def _parse(row: dict[str, Any], symbol: str, cutoff: date) -> tuple[dict[str, Any], Decimal] | None:
+    # 按照目标标的与截点核对中期财务证据，再提取期间、所需指标和来源标识。
     if not _base_valid(row, symbol, cutoff) or row.get('confirmable') is not True:
         return None
     review = row.get('latest_review')

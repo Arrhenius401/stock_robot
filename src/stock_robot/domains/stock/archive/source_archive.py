@@ -103,6 +103,7 @@ def read_archived_pdf(root: Path, record: dict[str, Any], *, max_bytes: int) -> 
 
 
 def _artifact(root: Path, url: str, record: Any) -> dict[str, Any] | None:
+    # 将归档引用解析为实际文件，再核对内容和大小后才视为可用原件。
     if not isinstance(record, dict):
         return None
     try:
@@ -181,6 +182,7 @@ def collect_documents(documents: list[dict[str, Any]], archive_dir: Path, *,
     host_locks: dict[str, Any] = {}
 
     def fetch(url: str, failures: int = 0) -> dict[str, Any]:
+        # 按源地址采集归档材料并保存尝试结果，已有归档用于识别内容是否需要重新入库。
         result: dict[str, Any] = {'source_url': url, 'status': 'failed', 'attempted_at': _now()}
         previous = None
         try:

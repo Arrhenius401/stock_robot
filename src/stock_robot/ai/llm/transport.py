@@ -17,6 +17,7 @@ class DeadlineTransport(httpx.BaseTransport):
         self._ssl_context = ssl.create_default_context()
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
+        # 将同步入口的请求体与当前截止时间交给异步传输，再把响应送回同步调用方。
         deadline = request_deadline.get()
         body = request.read()
 

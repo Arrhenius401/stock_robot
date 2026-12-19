@@ -96,6 +96,7 @@ class StockUpdateStore:
 
     @staticmethod
     def _financial_snapshot(snapshot: Any, pools: list[str], target: str) -> dict[str, Any]:
+        # 核对财务任务引用的候选范围日期与目标日，防止使用观察截点之后的名单。
         if (not isinstance(snapshot, dict) or snapshot.get('kind') != 'financial_review'
                 or snapshot.get('pool_ids') != pools or len(pools) != 1
                 or snapshot.get('scope_complete') is not True):
@@ -136,6 +137,7 @@ class StockUpdateStore:
 
     def enqueue(self, *, kind: str, pool_ids: list[str], target_date: date | str, rule_version: str,
                 snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+        # 验证任务种类、股票池范围与观察日期后冻结输入，再按任务身份防止重复入队。
         if not isinstance(kind, str) or kind not in _KINDS:
             raise StockResearchError('股票更新任务类型无效')
         pools, target, rules = self._pools(pool_ids), self._date(target_date), _text(rule_version, '规则版本')
@@ -299,6 +301,7 @@ class StockUpdateStore:
 
     @staticmethod
     def _item(item: Any) -> dict[str, Any]:
+        # 校验单项任务结果的结构和可序列化字段，使执行进度能被持久化及恢复。
         if (not isinstance(item, dict) or not {'scope', 'status', 'summary'} <= set(item)
                 or set(item) - {'scope', 'status', 'summary', 'artifact'}
                 or not isinstance(item['status'], str) or item['status'] not in _ITEM_STATUSES):

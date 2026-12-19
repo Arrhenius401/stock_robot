@@ -273,6 +273,7 @@ class ScreeningPipeline:
 
     def _collect_firm(self, pool: str, scope: dict[str, Any], cutoff: date,
                       progress: Callable[..., None] | None) -> list[dict[str, Any]]:
+        # 按资料类型读取可复用的逐股证据，缺少时按该类型继续补采并记录失败。
         versions = {'financial_review': FINANCIAL_RULE_VERSION, 'dividend_review': DIVIDEND_VERSION,
                     'turnover_review': TURNOVER_VERSION}
         errors = []
@@ -302,6 +303,7 @@ class ScreeningPipeline:
 
     def evaluate(self, companies: list[dict[str, Any]], cutoff: date,
                  progress: Callable[..., None] | None = None) -> dict[str, Any]:
+        # 以同一个市场窗口与证据截点运行股票池评估，并保留资料不足的阶段说明。
         store = StockResearchStore(self.db)
         window, trace = load_market_window(self.state, cutoff)
         if window is None:
@@ -413,6 +415,7 @@ class ScreeningPipeline:
 
     def _apply(self, pool: str, report: dict[str, Any], plan: dict[str, Any], cutoff: date, run_id: str,
                progress: Callable[..., None] | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        # 只应用计划里已确认的事项，先写出输入明细，再对照产物复核本次执行结果。
         workspace = self.state / 'stock-screening' / run_id
         items = plan_firm_items(plan)
         if not items:

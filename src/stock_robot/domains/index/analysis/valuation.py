@@ -23,6 +23,7 @@ class IndexValuationAnalyzer(AnalysisModule):
 
     def analyze(self, context: IndexAnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 按外部证据、策略指数或常规指数选择估值展示，只有合格的历史样本才参与分位和标签。
         val = context.valuation_data
         if val is None:
             record = context.collection_records.get("index_valuation")

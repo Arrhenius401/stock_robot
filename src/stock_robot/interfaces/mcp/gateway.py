@@ -75,6 +75,7 @@ class MCPGateway:
             raise ValueError(f"外部 MCP Client 不存在: {client_name}")
 
         mcp_tools = client.list_tools()
+        # 先转成项目的统一工具接口，再注册到内部服务，使调用方按同一种契约读取定义。
         protocols = MCPAdapter.bulk_translate(mcp_tools, source="mcp_external")
         for tool in protocols:
             self._server.register_tool(tool)

@@ -14,6 +14,7 @@ class CapitalFlowAnalyzer(AnalysisModule):
 
     def analyze(self, context: IndexAnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 按指数市场解释资金数据，分别呈现适用的融资、南北向等指标及数据日期。
         cf = context.capital_flow
         if cf is None:
             return AnalysisResult(dimension=self.dimension, status="unavailable",

@@ -52,6 +52,7 @@ class ClaudeAdapter(LLMBackend):
                                     disable_thinking=self._disable_thinking)
 
     def generate(self, prompt: str, system: str | None = None, **kwargs) -> str:
+        # 在同一个时间预算内调用 Claude，按响应内容块提取可展示的回答。
         deadline = time.monotonic() + self._timeout
 
         def _create(request_max_tokens: int):

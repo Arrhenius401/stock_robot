@@ -58,6 +58,7 @@ class SentimentAnalyzer(AnalysisModule):
 
     def analyze(self, context: AnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 优先使用已核验的舆情评估，按市场和扩展分析开关选择展示内容，并为只能使用旧版新闻数据的情况保留降级路径。
         if context.market == "us" and context.extra_analysis_enabled:
             # 美股 v1 只展示检索事实；即使残留旧评估也不进入计分。
             objective = context.model_copy(update={"extra_analysis_enabled": False})

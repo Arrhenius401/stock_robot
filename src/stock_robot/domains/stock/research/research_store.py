@@ -93,6 +93,7 @@ class StockResearchStore:
     """独立专表管理研究资料，同库ETF数据保持原样。"""
 
     def __init__(self, db_path: Path, *, clock: Callable[[], datetime] | None = None, read_only: bool = False):
+        # 初始化研究库连接前确定只读或可写模式，时间戳统一由该实例的时钟提供。
         self.db_path = Path(db_path)
         if type(read_only) is not bool:
             raise StockResearchError('只读选项须为布尔值')
@@ -168,6 +169,7 @@ class StockResearchStore:
 
     def _evidence(self, symbol: str, kind: str, payload: dict[str, Any], origin: dict[str, Any], *,
                   confirmable: bool) -> dict[str, Any]:
+        # 规范化证据正文与来源字段，生成可用于后续审核的记录。
         if not isinstance(payload, dict):
             raise StockResearchError('证据必须是JSON对象')
         serialized = _json(payload)
@@ -214,6 +216,7 @@ class StockResearchStore:
     def _import(self, records: list[dict[str, Any]], sha: str, label: str, cutoff: date, kind: str,
                 original: dict[str, Any] | None = None,
                 transaction_guard: Callable[[sqlite3.Connection], None] | None = None) -> dict[str, Any]:
+        # 先校验整批公司与证据，再在写事务里入库。批次标识绑定资料类型、日期和来源内容。
         sha, label, day = _sha(sha), _text(label, '来源名称'), self._date(cutoff)
         if not isinstance(records, list):
             raise StockResearchError('候选必须是列表')
@@ -317,6 +320,7 @@ class StockResearchStore:
         return revision
 
     def _validate_financial_dependencies(self, connection: sqlite3.Connection, row: dict[str, Any]) -> None:
+        # 按评估截点核对财务证据依赖清单，确认引用与写入时仍可查询的来源记录一致。
         payload = row['payload']
         payload = json.loads(payload) if isinstance(payload, str) else payload
         if '_financial_dependencies' not in payload:
@@ -380,6 +384,7 @@ class StockResearchStore:
             raise StockRevisionConflict('规范事实与当前原文的准备结果不一致，请重新准备')
 
     def add_financial_fact_batch(self, symbol: str, facts: list[dict[str, Any]], *, expected_revision: int) -> dict[str, Any]:
+        # 校验公司版本和整批财务事实后再写入，避免并发编辑造成部分事实落在旧版本。
         self._check_revision(expected_revision)
         symbol = _symbol(symbol)
         if not isinstance(facts, list) or not facts:
@@ -413,6 +418,7 @@ class StockResearchStore:
 
     def add_evidence(self, symbol: str, *, kind: str, payload: dict[str, Any], source_url: str,
                      disclosed_on: date, content_sha256: str, expected_revision: int) -> dict[str, Any]:
+        # 规范化证据内容与出处，按当前公司版本保存并标记材料能否直接用于确认。
         self._check_revision(expected_revision)
         symbol, kind = _symbol(symbol), _text(kind, '证据种类')
         origin = {'source_url': _url(source_url), 'disclosed_on': self._date(disclosed_on),
@@ -435,6 +441,7 @@ class StockResearchStore:
 
     def save_review(self, symbol: str, evidence_id: str, *, expected_revision: int, decision: str,
                     reviewer: str, reason: str) -> dict[str, Any]:
+        # 在校验公司版本和证据归属后登记复核结论，保留操作者与理由供审计。
         self._check_revision(expected_revision)
         symbol, evidence_id = _symbol(symbol), _sha(evidence_id)
         if not isinstance(decision, str) or decision not in {'confirmed', 'rejected', 'needs_evidence'}:
@@ -479,6 +486,7 @@ class StockResearchStore:
                 'total': total, 'page': page, 'page_size': page_size}
 
     def list_evidence(self, symbol: str) -> list[dict[str, Any]]:
+        # 列出公司证据并整理复核状态，以当前时点判断各份材料是否仍适用。
         symbol = _symbol(symbol)
         now = self._now()
         with closing(self._connect()) as connection:

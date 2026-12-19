@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 
 class IndustryEnricher(DataEnricher):
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        # 按所属市场分派行业补充逻辑。A 股同行估值比较只使用可用样本并记录覆盖范围。
         if ctx.market == "us":
             # 美股由独立充实器消费同源行情快照。
             return ctx

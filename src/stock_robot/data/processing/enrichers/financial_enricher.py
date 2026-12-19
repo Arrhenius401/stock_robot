@@ -9,6 +9,7 @@ from stock_robot.data.schemas import (
 
 class FinancialEnricher(DataEnricher):
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        # 按市场检查可用财务期和关键字段的数量，将充分性结论写回上下文供评分使用。
         financials = ctx.financial_data or []
         count = len(financials)
 

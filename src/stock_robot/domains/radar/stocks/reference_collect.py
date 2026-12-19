@@ -60,6 +60,7 @@ class ReferenceClient:
         self.stopped: set[str] = set()
 
     def get(self, url: str, params: dict[str, str]) -> tuple[bytes, dict[str, Any]]:
+        # 将来源和查询条件纳入缓存身份，校验来源在允许范围内后再读取快照或请求网络。
         if url not in {MARKET_URL, *INDUSTRY_URLS.values()}:
             raise ReferenceUnavailable('资料端点未获允许')
         identity = {'version': 'stock-reference-cache-v1', 'as_of': self.as_of.isoformat(), 'source_url': url, 'request_params': params}
@@ -159,6 +160,7 @@ class ReferenceCollector:
                         'complete' if complete else 'partial', cache_status='cache' if cached else 'live'))
 
     def collect(self, channel: str, symbol: str | None = None, *, window: Any = None) -> ValueResult[dict[str, Any]]:
+        # 在任务冻结的日期与标的范围内分派档案、行业或市值采集，返回对应通道的证据。
         base = {'as_of': self.as_of.isoformat(), 'scope': self.scope}
         if channel == 'profile':
             result = self.roster_collector(self.cache / 'official-roster', as_of=self.as_of, refresh=self.snapshot['force_refresh'])

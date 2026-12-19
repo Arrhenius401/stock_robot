@@ -72,6 +72,7 @@ function beginRename(item, session) {
     if (!saving) renderCachedSessions();
   };
   const save = async () => {
+    // 提交更名时锁定输入，保存失败后保留用户输入供修改。
     const title = input.value.trim();
     if (!title) {
       input.value = original;
@@ -119,6 +120,7 @@ function beginRename(item, session) {
 }
 
 async function deleteSession(session) {
+  // 在用户确认后删除会话，并同步页面与本地状态。
   if (!window.confirm(`删除会话「${session.title || "新会话"}」？该操作不可恢复。`)) return;
   try {
     await api.deleteSession(session.session_id);
@@ -193,6 +195,7 @@ function sessionItem(session) {
 }
 
 export function renderSessionList(sessions, updateCache = true) {
+  // 按可见性规则重建会话列表，按调用场景决定是否更新缓存。
   const visibleSessions = sessions.filter(
     (session) => !store.sessionTombstones[session.session_id],
   );
@@ -215,6 +218,7 @@ export function renderSessionList(sessions, updateCache = true) {
 }
 
 export async function refreshSessionList() {
+  // 用请求序号和列表版本判断返回列表是否还能应用。
   const request = ++listRequestSequence;
   const revision = store.sessionListRevision;
   try {

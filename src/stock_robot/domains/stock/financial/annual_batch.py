@@ -43,6 +43,7 @@ def _sha(payload: bytes) -> str:
 
 
 def _save(path: Path, value: Any) -> str:
+    # 将结果序列化并通过临时文件原子替换，避免读到只写了一半的存档。
     payload = _bytes(value)
     descriptor, temporary = tempfile.mkstemp(prefix=".batch-", dir=path.parent)
     try:
@@ -138,6 +139,7 @@ def _workspace(root: Path, binding: dict[str, Any]) -> None:
 
 def _collect(company: dict[str, str], root: Path, as_of: date, years: list[int],
              discover: Callable[..., Any], archive: Callable[..., Any], extract: Callable[..., Any]) -> dict[str, Any]:
+    # 发现并筛选单个公司的年度公告，再存档和验证证据。受来源限制的批次保留对应状态。
     symbol = company["symbol"]
     discovery = discover([company], as_of, root / "discovery", mode="annual_report")
     _check_symbols(discovery, symbol)

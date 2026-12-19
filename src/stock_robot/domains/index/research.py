@@ -30,6 +30,7 @@ def json_facts(value: Any) -> Any:
 
 
 def _positioning(ctx: IndexAnalysisContext, report: IndexReport, profile: IndexProfile) -> list[dict[str, str]]:
+    # 结合指数表现、技术指标和用户输入的 ETF 生成定位说明，明确实际分析的标的。
     performance = (report.section_performance or {}).get("metrics", {})
     technical = report.section_technical.get("metrics", {})
     etf = ctx.requested_instrument or {}
@@ -62,6 +63,7 @@ def _positioning(ctx: IndexAnalysisContext, report: IndexReport, profile: IndexP
 
 
 def _technical_text(section: dict) -> str:
+    # 只在行情和技术指标足够时生成技术摘要，把已核实的指标结合到同一段说明。
     if (section.get("display") or {}).get("summary"):
         return section["display"]["summary"]
     metrics = section.get("metrics", {})

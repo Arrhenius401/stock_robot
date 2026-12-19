@@ -49,6 +49,7 @@ class IndexProfile:
 
 
 def profile_for(market: str, style: str | None, *, symbol: str = "") -> IndexProfile:
+    # 按指数市场与风格选择适用的分析配置，决定后续哪些章节和质量项目参与评估。
     if market in GLOBAL_INDEX_MARKETS:
         return IndexProfile("global", GLOBAL_INDEX_MARKETS[market].label, market, style,
                             _BASE | {"macro", "sentiment"}, (*_FACTS, "macro", "sentiment"),

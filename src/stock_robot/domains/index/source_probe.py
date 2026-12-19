@@ -28,6 +28,7 @@ MAX_BYTES = 20 * 1024 * 1024
 
 
 def _summary(source: str, payload: Any, symbol: str, provider: str, end: date) -> dict:
+    # 按探测来源提取少量代表字段，供诊断确认实际返回的是哪类估值或资料。
     if source == "factsheet":
         return parse_factsheet_text(payload, symbol, provider, end)
     if not isinstance(payload, dict):

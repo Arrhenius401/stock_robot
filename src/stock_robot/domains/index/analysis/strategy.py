@@ -35,6 +35,7 @@ class IndexStrategyAnalyzer(AnalysisModule):
         return "index_strategy"
 
     def analyze(self, context: IndexAnalysisContext, config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 按成分权重衡量财务年份覆盖，先确定可比较年份，再汇总策略指标。
         snapshot = context.strategy_data
         if snapshot is None or not snapshot.members:
             errors = snapshot.errors if snapshot else ["专项数据未采集"]

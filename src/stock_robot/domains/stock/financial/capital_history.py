@@ -232,6 +232,7 @@ def _atomic(path: Path, raw: bytes) -> None:
 
 
 def _cache(root: Path, manifest: Path, symbol: str, start: date, cutoff: date, now: datetime) -> tuple[bytes, dict[str, Any]] | None:
+    # 读取股本历史缓存时校验与所需标的及时期的一致性，缓存不适用时交给采集路径。
     try:
         if not manifest.is_file():
             return None

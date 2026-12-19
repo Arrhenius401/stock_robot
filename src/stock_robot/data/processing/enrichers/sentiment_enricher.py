@@ -94,6 +94,7 @@ class SentimentEnricher(DataEnricher):
         return self.apply(ctx, self.assess(ctx))
 
     def assess(self, ctx: AnalysisContext) -> EnrichedSentiment:
+        # 以采集日和已取得的新闻构造舆情评估，同时保留采集失败或扩展分析关闭的原因。
         inputs = assessment_inputs(ctx)
         end = ctx.collected_at.astimezone(HK_TZ).date()
         enriched = EnrichedSentiment(total_count=len(inputs), assessment_status="unavailable",

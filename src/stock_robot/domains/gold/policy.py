@@ -39,6 +39,7 @@ def _finite(value: object, *, positive: bool = False) -> bool:
 
 
 def _valid(series: GoldSeries, now: datetime) -> bool:
+    # 统一检查来源、时间和数据类型约束，确保行情与储备序列各自符合所需的质量规则。
     info = SOURCE_INFO.get(series.key)
     if (
         info is None

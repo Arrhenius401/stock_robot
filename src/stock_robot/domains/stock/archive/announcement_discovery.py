@@ -55,6 +55,7 @@ def _identity(payload: Any, symbol: str) -> str:
 
 
 def _document(item: Any, symbol: str, org_id: str, start: date, end: date, *, mode: str = "dividend") -> dict[str, Any] | None:
+    # 先校验公告标的、发布日期和附件路径，再把合格记录转换成可归档的公告条目。
     if not isinstance(item, dict) or item.get('secCode') != symbol or item.get('orgId') != org_id:
         raise ValueError('公告公司身份不一致')
     identifier = item.get('announcementId')
@@ -170,6 +171,7 @@ def discover_announcements(companies: list[dict[str, Any]], as_of: date, cache_d
     diagnostics: list[dict[str, Any]] = []
 
     def fetch(url: str, body: dict[str, Any], validate: Callable[[Any], Any]) -> Any:
+        # 按请求地址、筛选条件和研究截点定位公告缓存，并在本轮请求预算内完成采集。
         nonlocal stopped, requested, last_capture
         key = hashlib.sha256(json.dumps([url, body, as_of.isoformat()], sort_keys=True).encode()).hexdigest()
         path = root / (key + '.json')

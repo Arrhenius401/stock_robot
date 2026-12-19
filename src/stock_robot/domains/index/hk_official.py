@@ -92,6 +92,7 @@ class HongKongOfficialProvider:
         self.request = request or _request
 
     def _load(self, kind, key, url, params, parser, refresh):
+        # 先解析已保存的恒生官方资料，缓存不适用时刷新，并为失败路径保留可用旧记录。
         entry = self.cache.get_entry(kind, key, "v1")
         old = None
         if entry:

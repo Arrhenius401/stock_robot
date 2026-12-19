@@ -2,6 +2,7 @@
 const element = (tag, cls, text) => { const node=document.createElement(tag); node.className=cls||''; if(text!=null)node.textContent=text; return node; };
 const button = (text, callback) => { const node=element('button','subs-btn',text); node.type='button'; node.onclick=callback; return node; };
 export function createRadarTaskWindow(noticeId, resultTitle, options = {}) {
+  // 为任务通知和详情创建共享控件，分别记忆两种窗口的位置。
   const positions={notice:null,dialog:null};
   const host = element('aside', 'radar-update-toast'); host.hidden = true; host.id = noticeId; host.setAttribute('role', 'status'); host.setAttribute('aria-live', 'polite');
   const dialog = element('dialog', 'radar-update-dialog'); dialog.setAttribute('aria-labelledby', noticeId + 'Title');

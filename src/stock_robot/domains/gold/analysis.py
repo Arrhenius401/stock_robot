@@ -65,6 +65,7 @@ def _change(points: list[GoldObservation], window: int, key: str) -> float | Non
 def _change_rank(
     points: list[GoldObservation], window: int, key: str, rules: GoldRules
 ) -> dict:
+    # 把当前变化与同一窗口长度的历史变化比较，并返回参与排序的样本数量。
     result: dict[str, Any] = {
         "percentile": None,
         "percentile_status": "五年变化分布及预热样本不足",
@@ -120,6 +121,7 @@ def _empty_window(window: int, unit: str) -> dict:
 
 
 def _monthly_window(points: list[GoldObservation], months: int) -> dict:
+    # 以连续自然月衡量黄金储备变化，缺月时保留窗口不足的原因。
     result = _empty_window(months, "数量变化")
     if len(points) <= months:
         return result
@@ -157,6 +159,7 @@ def _future_publication(series: GoldSeries, now: datetime) -> bool:
 def _factor(
     key: str, series: GoldSeries | None, now: datetime, rules: GoldRules
 ) -> dict:
+    # 按因子的发布频率检查新鲜度，再计算主窗口和边际窗口变化。失效或窗口不足会写入限制说明。
     today = now.date()
     points, issues = _clean(series, today)
     monthly = key in ("global_reserves", "china_reserves")
@@ -307,6 +310,7 @@ def _slope(values: list[float], rules: GoldRules, offset: int = 0) -> float | No
 
 
 def _price_position(bars: list[GoldBar], rules: GoldRules) -> dict:
+    # 按多个历史跨度评估当前价格位置，每个跨度独立检查有效样本数量。
     result = {}
     for years, minimum in [
         (3, rules.min_price_3y_samples),
@@ -333,6 +337,7 @@ def _price_position(bars: list[GoldBar], rules: GoldRules) -> dict:
 
 
 def _volatility(bars: list[GoldBar], rules: GoldRules) -> dict:
+    # 用日收益计算当前年化波动，再用同口径历史窗口估计其所处分位。
     values = [b.close for b in bars]
     returns = [b / a - 1 for a, b in pairwise(values)]
     annual = math.sqrt(rules.annual_days) * 100
@@ -385,6 +390,7 @@ def _volatility(bars: list[GoldBar], rules: GoldRules) -> dict:
 def _market(
     key: str, series: GoldSeries | None, collection: GoldCollection, rules: GoldRules
 ) -> dict:
+    # 用已清洗且仍有效的日线计算趋势、位置和波动。历史行情过期时保留来源信息，技术判断反映数据缺口。
     bars, issues = _clean(series, collection.generated_at.date(), bars=True)
     observed_values = [bar.close for bar in bars]
     fresh = (
@@ -551,6 +557,7 @@ def _market(
 
 
 def _fx_decomposition(collection: GoldCollection, rules: GoldRules) -> list[dict]:
+    # 核对国内金价、国际金价和汇率的单位与时效，再按三者共有日期计算影响，避免错日比较。
     domestic, international, fx = (
         collection.series.get(k) for k in ("domestic", "international", "fx")
     )

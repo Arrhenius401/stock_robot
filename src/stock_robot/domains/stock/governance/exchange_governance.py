@@ -128,6 +128,7 @@ def _text(value: Any) -> str | None:
 
 
 def _link(value: Any, base: str) -> str | None:
+    # 将监管文件地址规范化为受支持的链接格式，再交给来源校验。
     text = _text(value)
     if text is None:
         return None
@@ -182,6 +183,7 @@ def _category(measure_type: str | None, source: str) -> str:
 
 
 def _normalize(source: str, row: dict[str, Any], page_sha: str) -> dict[str, Any] | None:
+    # 统一不同交易所的监管记录字段，保留原始文档标识与归类结果。
     base = SZSE_BASE if source.startswith('szse') else SSE_BASE
     if source == 'sse':
         document_id = _text(row.get('docId'))
@@ -414,6 +416,7 @@ def _collect_source(key: str, staging: Path, progress: dict[str, Any],
 
 def _index(records: list[dict[str, Any]], as_of: str, sources: dict[str, Any],
            dropped: int) -> dict[str, Any]:
+    # 按证券代码索引并去重监管记录，无法匹配到公司的记录单独计数。
     symbols: dict[str, list[dict[str, Any]]] = {}
     seen: set[tuple[str, str]] = set()
     unmatched = 0
@@ -468,6 +471,7 @@ def _page_payload(source: str, raw: bytes) -> tuple[int, int, int, list[Any]]:
 
 def _parse_page(source: str, ref: dict[str, Any], raw: bytes) -> tuple[int, int, int, int,
                                                                      tuple[dict[str, Any], ...]]:
+    # 用来源与页面摘要定位已解析的页面，同时校验当前引用的行数。
     key = (source, ref['sha256'])
     cached = _PAGE_CACHE.get(key)
     if cached is not None:
@@ -491,6 +495,7 @@ def _parse_page(source: str, ref: dict[str, Any], raw: bytes) -> tuple[int, int,
 
 def _read_pages(root: Path, manifest: dict[str, Any]) -> tuple[list[dict[str, Any]],
                                                               dict[str, dict[str, int]]]:
+    # 按清单逐源读取已归档页面，汇总记录和页数统计，供快照完整性检查使用。
     records: list[dict[str, Any]] = []
     stats: dict[str, dict[str, int]] = {}
     for key, source in manifest['sources'].items():
@@ -621,6 +626,7 @@ def collect_exchange_governance(state_dir: Path, *,
 def _collect_locked(state_dir: Path, root: Path, fetch: Callable[[str, dict[str, str], str], tuple[int, bytes]],
                     sleep: Callable[[float], Any], resume: bool = True,
                     on_page: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
+    # 在写锁内组织监管快照采集。恢复进度前先核对观察日，防止复用另一日的暂存页。
     started = datetime.now(_BJ)
     staging = _staging_dir(root)
     staging.mkdir(parents=True, exist_ok=True)
@@ -674,6 +680,7 @@ def _collect_locked(state_dir: Path, root: Path, fetch: Callable[[str, dict[str,
 
 
 def _validate_manifest(state_dir: Path) -> dict[str, Any]:
+    # 发布快照使用前核对清单、采集时间和索引引用，确保资料来自相同观察日。
     root = _root(state_dir)
     manifest_path = _path(root, 'manifest.json')
     raw_manifest = _bytes(manifest_path)
@@ -730,6 +737,7 @@ def rebuild_exchange_governance_index(state_dir: Path, *, _allow_locked: bool = 
 
 
 def _rebuild_locked(state_dir: Path) -> dict[str, Any]:
+    # 读取现有监管清单并按版本选择能使用的重建路径，使新索引仍与归档原件对应。
     root = _root(state_dir)
     manifest_path = _path(root, 'manifest.json')
     raw_manifest = _bytes(manifest_path)

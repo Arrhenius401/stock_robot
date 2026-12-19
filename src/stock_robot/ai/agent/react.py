@@ -114,6 +114,7 @@ class ReActExecutor:
         self, user_input: str, on_event: EventCallback | None = None, *,
         history: Sequence[MemoryMessage] | None = None,
     ) -> AgentOutcome:
+        # 用本轮历史驱动工具调用并汇总流式事件。记录工具与助手消息的关联，失败时清理未完成轮次写入的工具消息。
         if self._model is None:
             raise RuntimeError("LangChain 模型未注入，无法执行自主循环")
 

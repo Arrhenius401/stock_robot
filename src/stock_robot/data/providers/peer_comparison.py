@@ -33,6 +33,7 @@ class PeerComparisonService:
         self.cache = cache
 
     def enrich(self, ctx: AnalysisContext, *, refresh: bool = False) -> AnalysisContext:
+        # 校验行业快照已具备比较所需的范围和日期，再汇集同业估值与财务数据。
         data = ctx.industry_data
         # 旧头部样本统计不能悄悄进入新比较；明确许可前不增加网络请求。
         ctx.enriched_industry = EnrichedIndustry()

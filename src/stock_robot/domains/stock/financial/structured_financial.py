@@ -107,6 +107,7 @@ def normalize_structured_financials(collection: dict[str, Any]) -> dict[str, Any
             indexed.setdefault((table, end.isoformat()), []).append((row, valid))
 
     def cell(metric: str, end: date, *, table_override: str | None = None) -> dict[str, Any]:
+        # 从指定报表、期间和字段取值，发现冲突或无效值时保留状态供筛选使用。
         table, field, scope = _FIELDS[metric]
         if table_override is not None:
             table, field = table_override, _MAIN[metric]

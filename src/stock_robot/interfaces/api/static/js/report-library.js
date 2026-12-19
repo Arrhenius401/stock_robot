@@ -88,6 +88,7 @@ function renderHeader() {
 }
 
 function renderFilters() {
+  // 构造报告类型筛选按钮，改变选项后刷新对应存档列表。
   const filters = el("div", "report-library-filters");
   [
     ["", "全部"],
@@ -110,6 +111,7 @@ function renderFilters() {
 }
 
 function renderToolbar() {
+  // 将搜索输入与当前查询条件关联，提交和清空共用刷新入口。
   const toolbar = el("section", "report-library-toolbar");
   const input = el("input");
   input.id = "reportLibrarySearch";
@@ -168,6 +170,7 @@ function renderList() {
 }
 
 async function loadReports() {
+  // 按当前筛选条件读取报告目录，使用请求序号过滤旧响应。
   const target = root();
   if (!target) return;
 
@@ -297,6 +300,7 @@ function renderEquityCurve(data) {
 }
 
 function renderTrades(data) {
+  // 按存档提供的列展示成交明细，空记录时保留可解释的状态。
   const rows = data?.rows || [];
   const columns = data?.columns || [];
   if (!rows.length || !columns.length) {
@@ -332,6 +336,7 @@ function renderMarkdownTab(detail) {
 }
 
 function renderActiveTab(detail) {
+  // 根据报告类型与所选标签展示结构化报告、回测内容或原文。
   if (state.tab === "curve") return renderEquityCurve(detail.equity_curve);
   if (state.tab === "trades") return renderTrades(detail.trades);
   if (detail.report?.type === "index" && detail.index_payload && state.tab === "report") {

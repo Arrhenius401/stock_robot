@@ -13,6 +13,7 @@ class TechnicalAnalyzer(AnalysisModule):
 
     def analyze(self, context: AnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 先统一行情口径并按日期排序，再计算技术指标。缺少价格资料时返回可解释的状态。
         from stock_robot.data.processing.hk_cny import cny_context
 
         context = cny_context(context)

@@ -46,6 +46,7 @@ def bounded_provider_call(module_name: str, function_name: str, kwargs: dict[str
 def _run_request(
     module_name: str, function_name: str, kwargs: dict[str, Any] | None, args: tuple[Any, ...], timeout: float,
 ) -> Any:
+    # 将来源请求放入可独立回收的子进程，以便在超过采集时限时结束等待。
     context = multiprocessing.get_context("spawn")
     parent, child = context.Pipe(duplex=False)
     process = context.Process(target=_request_child, args=(child, module_name, function_name, args, kwargs or {}), daemon=True)

@@ -37,6 +37,7 @@ class GoldSourceAdapter(DataSource):
         ))
 
     def _collect(self, symbol: str, **kwargs: Any) -> CollectionResult:
+        # 按黄金数据源键分派采集，检查请求时间、预算和专用价格规则后再发起读取。
         key = kwargs.get("key")
         now = kwargs.get("now")
         timeout = kwargs.get("timeout")

@@ -88,6 +88,7 @@ def _fetch_f10_profile(symbol: str, market: str) -> dict[str, Any]:
 @timed("business_profile")
 def load_business_profile_result(cache: CacheManager, symbol: str, market: str = "a-shares", *,
                                  refresh: bool = False) -> ValueResult[dict[str, Any]]:
+    # 按市场选择公司简介来源并校验标的格式，缓存键同时包含市场和代码，避免跨市场复用。
     is_a = market == "a-shares"
     label = _THS_LABEL if is_a else _F10_LABEL
     unavailable = {"symbol": symbol, "market": market, "status": "unavailable",

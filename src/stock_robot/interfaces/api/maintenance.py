@@ -12,6 +12,7 @@ from stock_robot.maintenance.runner import MaintenanceRunner
 
 
 def create_maintenance_router(runner: MaintenanceRunner | None = None) -> APIRouter:
+    # 提供维护状态查询和手工清理入口，复用应用注入的维护任务。
     router = APIRouter()
 
     @router.get("/api/v1/maintenance/status")

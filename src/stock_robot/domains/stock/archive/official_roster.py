@@ -161,6 +161,7 @@ def parse_sse_roster(raw: bytes, board: str = 'sse_main') -> dict[str, Any]:
 
 
 def _zip_budget(raw: bytes) -> None:
+    # 在读取官方名录归档前检查压缩包的大小及条目预算，限制需要解析的输入。
     if not isinstance(raw, bytes) or len(raw) > _MAX_BODY:
         raise ValueError('深交所XLSX压缩响应超过4MiB或类型无效')
     try:
@@ -324,6 +325,7 @@ def _atomic(path: Path, raw: bytes) -> None:
 
 
 def _cache(root: Path, manifest: Path, source: str, cutoff: date, now: datetime) -> tuple[bytes, dict[str, Any]] | None:
+    # 加载官方名录缓存时核验其结构和来源，无法使用时交给正常采集路径。
     try:
         if not manifest.is_file():
             return None

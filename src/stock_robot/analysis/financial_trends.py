@@ -27,6 +27,7 @@ def _previous_year(day: date) -> date | None:
 
 
 def _same_period(before: FinancialData, after: FinancialData, field: str) -> bool:
+    # 先确认两个报告期的字段与期间可比，再判断增减。现金流和金额字段额外检查披露与计量口径。
     if not comparable_fields(before, after, field):
         return False
     if (before.period_basis == "unknown" or before.period_basis != after.period_basis

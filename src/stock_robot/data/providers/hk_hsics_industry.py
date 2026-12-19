@@ -143,6 +143,7 @@ def build_crosswalk(pairs: Mapping[str, str] | list[tuple[str, str]]) -> dict[st
 
 def build_members(f10: Mapping[str, F10Profile], pdf: Mapping[str, HsciPdfMember],
                   crosswalk: Mapping[str, str], connect: set[str]) -> list[HsicsMember]:
+    # 按股票代码构造成员记录，保留行业可映射与尚待核验的不同状态。
     members: list[HsicsMember] = []
     for code in sorted(connect):
         profile = f10.get(code)
@@ -213,6 +214,7 @@ def _validated_pair(csv_bytes: bytes, json_bytes: bytes) -> bytes:
 
 def publish_snapshot(snapshot: HsicsSnapshot, rows: list[HsicsMember],
                      csv_path: Path, json_path: Path) -> HsicsSnapshot:
+    # 按稳定顺序生成行业成员 CSV，将文件摘要写入清单，使读取端能验证对应的成员版本。
     rows = sorted(rows, key=lambda row: row.symbol)
     buffer = io.StringIO(newline="")
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, lineterminator="\n")
@@ -264,6 +266,7 @@ def publish_snapshot(snapshot: HsicsSnapshot, rows: list[HsicsMember],
 
 
 def load_members(csv_path: Path, json_path: Path) -> dict[str, HsicsMember]:
+    # 读取已发布的行业成员表并按代码建立索引，解析失败时保持调用方可识别的异常状态。
     try:
         content = _validated_pair(csv_path.read_bytes(), json_path.read_bytes())
     except (OSError, ValueError, HsicsIndustryError) as exc:
@@ -481,6 +484,7 @@ def load_connect_symbols(path: Path | None = None) -> set[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # 从命令行确定成员表和清单的位置，再按指定输出路径发布行业快照。
     parser = argparse.ArgumentParser(description="手动更新恒生 HSICS 港股通行业快照")
     parser.add_argument("--csv", type=Path, help="行业映射 CSV 路径")
     parser.add_argument("--json", type=Path, help="快照元数据 JSON 路径")
@@ -514,6 +518,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def fetch_f10_profile(session: requests.Session, symbol: str) -> F10Profile:
+    # 将港股代码规范成资料端点的格式，再从响应中提取对应公司的简介字段。
     secucode = symbol if symbol.endswith(".HK") else symbol.zfill(5) + ".HK"
     params = {
         "reportName": F10_REPORT,

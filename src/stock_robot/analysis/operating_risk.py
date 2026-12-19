@@ -33,6 +33,7 @@ class RiskReport:
 
 
 def operating_risk(view: Snapshot) -> RiskReport:
+    # 从可用的季度资料提取经营风险事件，并带上数据视图自身的限制和告警。
     events = []
     warnings = list(view.warnings)
     warnings.append(view.limitation)

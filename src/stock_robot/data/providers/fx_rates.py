@@ -119,6 +119,7 @@ def _load(currency: str, target: str, window: str, *, ecb: bool = False) -> dict
 def _converted_rate(
     currency: str, target: str, start: date, end: date, *, average: bool,
 ) -> FxRate:
+    # 根据单日或区间均价口径依次尝试汇率来源，全部失败时返回可追溯原因。
     window = f"{start}..{end}" if average else end.isoformat()
     reason = "汇率数据获取失败"
     for ecb, source in ((False, SOURCE), (True, ECB_SOURCE)):

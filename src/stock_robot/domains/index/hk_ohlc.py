@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 def match_hk_ohlc(official: list[IndexClosePriceData], quotes: list[list[Any]],
                       *, source: str = "腾讯") -> list[IndexPriceData] | None:
+    # 逐日把恒生官方收盘与同日行情匹配，只有匹配的日期才补入开盘与区间字段。
     expected = {row.trade_date for row in official}
     by_day = {}
     for quote in quotes:

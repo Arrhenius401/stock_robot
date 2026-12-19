@@ -154,6 +154,7 @@ def _consider_unit(
     cutoff: float,
     result: SweepResult,
 ) -> None:
+    # 只有文件名、标的和月份一致的过期报告才进入清理。存在快照时还要确认它与正文配对。
     match = NAME_PATTERN.fullmatch(markdown.name)
     if match is None:
         return
@@ -188,6 +189,7 @@ def _consider_orphan(
     cutoff: float,
     result: SweepResult,
 ) -> None:
+    # 按可能对应的正文文件名识别孤立快照，再根据归档日期和可验证信息判断能否清理。
     stem = snapshot.name[: -len(SNAPSHOT_SUFFIX)]
     markdown_name = stem + ".md"
     match = NAME_PATTERN.fullmatch(markdown_name)

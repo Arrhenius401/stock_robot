@@ -52,6 +52,7 @@ def _cached_rows(kind: str, raw: dict, *, nasdaq_price: bool = False) -> list:
 def _extend_global_history(
     current: CollectionResult, saved: dict, *, preserve_newer: bool = False,
 ) -> tuple[CollectionResult, bool]:
+    # 按交易日合并指数新旧行情，并在来源或更新时间不兼容时避免拼接。
     previous = {r.trade_date: r for r in _cached_rows("index_price", saved, nasdaq_price=preserve_newer)}
     fresh = {r.trade_date: r for r in current.rows}
     if not previous or not fresh:
@@ -98,6 +99,7 @@ class IndexRequestCache:
         self.cache = CacheManager(path)
 
     def fetch_cached(self, adapter: Any, symbol: str, kind: str, *, refresh: bool = False, **kwargs: Any) -> CollectionResult:
+        # 按指数风格和请求口径区分缓存。估值快照、历史行情等不同请求分别记录来源与可用状态。
         now = datetime.now().astimezone()
         key = f'{symbol}:{kwargs.get("index_style", "")}'
         if kind == "index_valuation" and kwargs.get("current_only"):

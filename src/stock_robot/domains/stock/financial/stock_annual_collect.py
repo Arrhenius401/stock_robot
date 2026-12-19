@@ -27,6 +27,7 @@ def _packet_importer(
     store = None
 
     def import_packet(packet: dict[str, Any]) -> dict[str, Any]:
+        # 逐家公司导入复核包，记录原件与证据条目之间的联系。
         nonlocal store
         if store is None:
             store = StockResearchStore(db)

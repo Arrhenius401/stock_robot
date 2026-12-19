@@ -100,10 +100,12 @@ function stopPoll() {
   pollTimer = null;
 }
 function schedulePoll(run) {
+  // 仅当推送任务活跃且视图仍有效时安排下一次状态查询。
   stopPoll();
   if (!run || !ACTIVE.has(run.status) || store.currentView !== "subscriptions" || !selectedId) return;
   const id = selectedId;
   pollTimer = setTimeout(async () => {
+    // 查询任务前后核对当前选中订阅，防止切换后刷新上一条详情。
     if (selectedId !== id || store.currentView !== "subscriptions") return;
     try {
       const current = await api.getSubscriptionRun(id, run.id);
@@ -208,6 +210,7 @@ async function openEmailSettings(trigger) {
         caption.htmlFor = input.id;
         const control = element("div", "subs-password-control");
         passwordToggle = action("显示", "subs-password-toggle", async () => {
+          // 切换当前弹窗里的密码显隐，读取旧凭据时验证弹窗仍有效。
           if (passwordRevealed) {
             passwordRevealed = false;
             input.type = "password";
@@ -254,6 +257,7 @@ async function openEmailSettings(trigger) {
     let savedSnapshot = inputSnapshot();
     let runtimeApplied = true;
     const test = action("发送测试邮件", "subs-btn", async () => {
+      // 配置已经保存并在运行时生效才发测试邮件，改动未保存时先提示保存。
       if (!runtimeApplied) {
         showFormError(message, "配置已保存，但当前服务尚未应用；请重启服务后再试发邮件。");
         return;
@@ -289,6 +293,7 @@ async function openEmailSettings(trigger) {
     buttons.append(test, save);
     form.append(buttons);
     form.addEventListener("submit", async (event) => {
+      // 密码没改时省略该字段，保留已保存的凭据。配置在运行时生效后才允许试发。
       event.preventDefault();
       const email = {};
       for (const [key, , type] of definitions) {
@@ -504,6 +509,7 @@ function openSubscriptionForm(sub = null, trigger = document.activeElement) {
     }
   };
   const searchOne = async (query, attempt = 0) => {
+    // 为单个标的输入执行查询，用序号避免过时结果抢占当前输入。
     const seq = ++searchSeq;
     if (!query) { clearResults(); setSearchState("输入名称或代码，从候选中添加。"); return; }
     setSearchState("正在搜索…");
@@ -590,6 +596,7 @@ function openSubscriptionForm(sub = null, trigger = document.activeElement) {
     element("div", "subs-field-label", "已选标的"), chosen, count,
     nameLine, nameRow, field("每日发送时间（北京时间）", time), message, buttons);
   form.addEventListener("submit", async (event) => {
+    // 提交前确认标的选择完成，再根据弹窗当前模式创建或更新订阅。
     event.preventDefault();
     if (batchActive || search.value.trim()) {
       showFormError(message, "请先从候选列表选择标的，或处理完粘贴的代码。");
@@ -643,6 +650,7 @@ function listCard(sub) {
 }
 
 async function loadList(quiet = false) {
+  // 加载订阅列表并检查页面与请求标识，静默刷新时保留现有页面。
   const token = ++requestToken;
   const root = get("subsList");
   if (!quiet) root.replaceChildren(element("p", "subs-loading", "正在读取订阅…"));
@@ -665,6 +673,7 @@ async function loadList(quiet = false) {
 }
 
 function runCard(run, id) {
+  // 将运行记录渲染为任务进度和失败明细，并显示当前处理标的。
   const card = element("section", "subs-run");
   card.dataset.runId = String(run.id);
   const head = element("div", "subs-run-head");
@@ -786,6 +795,7 @@ function renderDetail(sub, runs) {
 }
 
 async function openDetail(id, quiet = false) {
+  // 先记录选中的订阅，再按请求序号拉取详情，避免旧响应重绘页面。
   selectedId = id;
   syncNotice();
   const token = ++requestToken;
@@ -812,6 +822,7 @@ async function openDetail(id, quiet = false) {
 }
 
 export function initSubscriptions() {
+  // 初始化一次订阅页面的按钮、导航与弹窗事件。
   if (initialized) return;
   initialized = true;
   get("subEmailBtn").addEventListener("click", (event) => openEmailSettings(event.currentTarget));

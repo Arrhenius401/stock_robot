@@ -63,6 +63,7 @@ function renderListHeader(snapshot = state.snapshot) {
 }
 
 function renderList() {
+  // 按标的类别组织快照列表，并用同一条标的记录连接排名和详情。
   const target = root(); const snapshot = state.snapshot;
   const header = renderListHeader(snapshot);
   target.replaceChildren(header, el("p", "radar-note", snapshot.research_notice || "研究评分，不构成投资建议。"));
@@ -122,6 +123,7 @@ function factorsSection(item) {
 }
 
 function equityCurve(rows, benchmarkId, seriesKey = "strategy_equity", seriesLabel = "策略净值") {
+  // 将策略与对应基准描到同一回测曲线，数据不足时保留占位说明。
   const strategy = rows.map((row) => Number(row[seriesKey] != null ? row[seriesKey] : row.equity));
   const base = rows.map((row) => Number(row[`${benchmarkId}_equity`]));
   const values = [...strategy, ...base].filter(Number.isFinite);
@@ -183,6 +185,7 @@ function loadPerformance(container) {
 }
 
 function renderBacktest(container) {
+  // 组装回测指标、费用和对比曲线，并保留请求区间与实际数据范围。
   const result = state.backtest; const summary = (result && result.summary) || {}; const benchmark = (summary.benchmarks && summary.benchmarks[state.benchmark]) || {};
   const metrics = el("div", "radar-detail-metrics");
   metrics.append(

@@ -243,6 +243,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
     router = APIRouter(prefix='/stocks', route_class=StockRoute, lifespan=lifespan)
 
     def candidates_data(pool_id: str, search: str = '', page: int = 1):
+        # 按已冻结的股票池范围分页显示候选，补充当前页展示所需的行业信息。
         pool(pool_id)
         with read_connection(db) as connection:
             scope = scope_snapshot(connection, state, pool_id)
@@ -528,6 +529,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     @router.post('/{pool_id}/financial-review', status_code=202)
     def start_financial(pool_id: str, body: FinancialInput | None = None):
+        # 先校验股票池，再创建或恢复财务资料采集任务，唤醒后台执行器处理。
         pool(pool_id)
         if body is not None and body.resume_run_id is not None:
             # 先只读确认身份，拒绝错误请求时不创建存储。
@@ -551,6 +553,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     @router.post('/{pool_id}/dividend-review', status_code=202)
     def start_dividend(pool_id: str, body: FinancialInput | None = None):
+        # 使用当前股票池和观察截点创建或恢复分红任务，响应返回公开任务状态。
         from stock_robot.domains.stock.dividend.dividend_collect import VERSION
 
         pool(pool_id)
@@ -574,6 +577,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     @router.post('/{pool_id}/turnover-review', status_code=202)
     def start_turnover(pool_id: str, body: FinancialInput | None = None):
+        # 用请求指定的股票池和交易范围创建或恢复成交额采集任务。
         from stock_robot.domains.stock.research.turnover_source import VERSION
 
         pool(pool_id)
@@ -597,6 +601,7 @@ def create_stock_router(*, state_dir: Path | None = None, pool_dir: Path | None 
 
     @router.post('/reference-review', status_code=202)
     def start_reference(body: ReferenceInput):
+        # 校验全部所选股票池的范围后创建或恢复资料任务，再唤醒后台执行器。
         from stock_robot.domains.radar.stocks.reference_task import (
             REFERENCE_VERSION,
             prepare_reference_snapshot,

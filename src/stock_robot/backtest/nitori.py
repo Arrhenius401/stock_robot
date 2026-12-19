@@ -13,6 +13,7 @@ from stock_robot.backtest.daily_dataset import (
 
 
 def replay(database: Path, code: str, start: str, end: str) -> dict:
+    # 按日期回放策略信号与可用行情，并将可确认的派息和其他分派对齐到交易过程。
     if start < "2025-01-01" or start > end:
         raise ValueError("锁定版回测起点须在 2025 年及以后，且不得晚于终点")
     history = close_history(database, code, end)

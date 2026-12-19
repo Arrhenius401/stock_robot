@@ -79,6 +79,7 @@ class TradingCalendar:
         market: str = "XSHG",
         refresh_enabled: bool = True,
     ) -> None:
+        # 为指定市场绑定交易日历来源、时区和收盘时点，非默认市场需要明确提供来源。
         if market != "XSHG" and fetcher is None:
             raise ValueError("非境内上市市场必须提供对应交易日历数据源")
         self.db_path = Path(db_path)
@@ -119,6 +120,7 @@ class TradingCalendar:
         return data
 
     def _read(self) -> CalendarData | None:
+        # 从本地数据库读取日历快照，缺表或无法解码时返回可识别的缺口。
         if not self.db_path.exists():
             return None
         try:
@@ -155,6 +157,7 @@ class TradingCalendar:
         return self._refresh()
 
     def _refresh(self) -> CalendarData:
+        # 刷新交易日历并事务化写回。失败后设置重试间隔，避免页面频繁触发同一请求。
         if not self.refresh_enabled:
             raise CalendarUnavailable("交易日历覆盖不足，请等待采集服务刷新日历")
         now = datetime.now().astimezone()
@@ -195,6 +198,7 @@ class TradingCalendar:
         return data
 
     def _covered(self, start: date, end: date) -> CalendarData:
+        # 验证日历是否覆盖目标交易区间，再按缓存时效和刷新开关决定是否更新。
         data = self._read()
         valid = (
             data is not None

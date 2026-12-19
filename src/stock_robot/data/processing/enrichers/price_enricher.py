@@ -10,6 +10,7 @@ from stock_robot.data.schemas import (
 
 class PriceEnricher(DataEnricher):
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
+        # 根据行情数量写入价格维度的充分性，供后续指标计算与报告显示使用。
         prices = ctx.price_data or []
         count = len(prices)
 

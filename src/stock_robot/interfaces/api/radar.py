@@ -428,6 +428,7 @@ def create_radar_router(*, research_model_factory: Callable[[], Any] | None = No
 
     @router.post("/collector/runs/{run_id}/retry", status_code=202)
     def retry_collector_run(run_id: str):
+        # 按新旧任务存储查找要重试的采集任务，并保留原目标日期与队列状态。
         status_store = CollectorStore(runtime_path(Config().config_dir, "radar_collector.db"))
         try:
             update = UpdateStore(status_store.db_path).get(run_id)

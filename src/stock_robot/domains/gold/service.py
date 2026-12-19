@@ -103,6 +103,7 @@ class GoldService:
 
     def run(self, *, refresh_cache: bool = False, no_llm: bool = False,
             now: datetime | None = None, save: bool = True, objective: bool = False) -> dict[str, Any]:
+        # 先采集并分析客观事实，再按模式决定是否调用解读，最后整理可归档的结果。
         if self.collector is None:
             from stock_robot.domains.gold.data import GoldCollector
             self.collector = GoldCollector(config_dir=self.config.config_dir, rules=self.rules)

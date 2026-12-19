@@ -64,6 +64,7 @@ class IndexPolicy(_Policy):
 
     def classify(self, symbol: str, rows: list[Any], diagnostic: DataCollectionRecord | None,
                  previous_rows: list[Any] | None, now: datetime) -> ResultState:
+        # 按数据类型检查关键字段与来源诊断，再决定结果是完整、部分可用还是不可用。
         if not rows:
             return "not_applicable" if diagnostic and diagnostic.result_state == "not_applicable" else "failed"
         if self.kind == "index_macro" and getattr(rows[0], "local_evidence", None):
@@ -142,6 +143,7 @@ class FinancialPolicy(_Policy):
         previous_rows: list[Any] | None,
         now: datetime,
     ) -> ResultState:
+        # 先校验财务记录，再用最新财期的选择状态区分完整、部分可用与不适用。
         if self._not_applicable(diagnostic) and not rows:
             return "not_applicable"
         if not self.validate(symbol, rows, now):
@@ -204,6 +206,7 @@ class PricePolicy(_Policy):
         previous_rows: list[Any] | None,
         now: datetime,
     ) -> ResultState:
+        # 用行情行数和最新交易日检查覆盖范围，区分局部缺口与满足请求的结果。
         if self._not_applicable(diagnostic) and not rows:
             return "not_applicable"
         if not self.validate(symbol, rows, now):
@@ -250,6 +253,7 @@ class NewsPolicy(_Policy):
         previous_rows: list[Any] | None,
         now: datetime,
     ) -> ResultState:
+        # 根据舆情原始记录和采集诊断区分无事件、采集失败以及有可用材料三种情况。
         if self._not_applicable(diagnostic) and not rows:
             return "not_applicable"
         if not self.validate(symbol, rows, now):

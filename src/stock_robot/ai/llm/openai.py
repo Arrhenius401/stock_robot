@@ -48,6 +48,7 @@ class OpenAIAdapter(LLMBackend):
                                     temperature=self._temperature, max_tokens=self._max_tokens)
 
     def generate(self, prompt: str, system: str | None = None, **kwargs) -> str:
+        # 组装 OpenAI 兼容请求，并让单次调用及内部重试共用一个截止时间。
         messages = []
         if system:
             messages.append({"role": "system", "content": system})

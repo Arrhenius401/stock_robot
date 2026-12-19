@@ -62,6 +62,7 @@ def _code(symbol: str) -> str:
 
 
 def _profiles(expression: str) -> list[dict[str, Any]]:
+    # 分页读取美股公司档案，直到当前查询的全部结果收齐。
     rows: list[dict[str, Any]] = []
     page = 1
     while True:
@@ -190,6 +191,7 @@ def _f10_metrics(codes: list[str]) -> tuple[dict[str, dict[str, Any]], list[dict
 
 
 def _quotes(secids: list[str]) -> tuple[dict[str, dict[str, Any]], list[dict[str, str]]]:
+    # 分批取得同业行情，单独追查仍缺失的标的，并记录每一轮来源尝试。
     quotes: dict[str, dict[str, Any]] = {}
     attempts: list[dict[str, str]] = []
     for offset in range(0, len(secids), 50):

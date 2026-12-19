@@ -81,6 +81,7 @@ class InternalMCPServer:
         return JSONRPCResponse.success(req.id, mcp_result.to_dict())
 
     def serve_stdio(self):
+        # 将标准输入中的 MCP 请求交给协议处理器，并通过标准输出返回响应。
         logger.info("MCP Server %s v%s 启动 (stdio)", self._name, self._version)
         try:
             for line in sys.stdin:

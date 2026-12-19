@@ -35,6 +35,7 @@ class IndustryClassifier:
         self._load()
 
     def _load(self):
+        # 读取本地行业分类表建立映射。缺少分类文件时保留可降级状态。
         if not self._csv_path.exists():
             raise FileNotFoundError(f"行业映射表不存在: {self._csv_path}")
         with open(self._csv_path, "r", encoding="utf-8") as f:

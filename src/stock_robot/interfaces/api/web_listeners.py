@@ -111,6 +111,7 @@ def _tcp_socket(host: str, port: int) -> socket.socket:
 
 @contextmanager
 def _unix_socket(path: Path) -> Iterator[socket.socket]:
+    # 先核对套接字目录和平台支持，再在持锁状态下准备 Unix 监听入口。
     parent = path.parent
     if parent.resolve(strict=True) != parent or parent.stat().st_mode & stat.S_IWOTH:
         raise ValueError("Unix 套接字须位于非符号链接、非全员可写的专用目录")

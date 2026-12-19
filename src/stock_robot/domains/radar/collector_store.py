@@ -21,6 +21,7 @@ class CollectorStore:
     """保存各标的池最近一次自动采集的结果，供 Web 总览审计。"""
 
     def __init__(self, db_path: Path):
+        # 创建采集任务、配置和状态所需的存储结构，再把旧配置交给统一迁移入口。
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn, conn:

@@ -10,6 +10,7 @@ URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 
 
 def balance_history(start: date, end: date) -> list[tuple[date, float]]:
+    # 按目标区间解析融资余额响应，保留实际披露日期以便后续对齐两市记录。
     response = get(URL, params={
         "reportName": "RPTA_RZRQ_LSDB", "columns": "DIM_DATE,H_RZYE,S_RZYE,RZYE",
         "pageNumber": 1, "pageSize": 12, "sortColumns": "DIM_DATE", "sortTypes": -1,

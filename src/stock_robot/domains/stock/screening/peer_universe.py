@@ -189,6 +189,7 @@ def save_peer_universe(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _validate_payload(payload: Any) -> dict[str, Any]:
+    # 校验同业成员清单的日期、范围摘要和公司列表，防止后续用错同业样本。
     if not isinstance(payload, dict) or payload.get('version') != VERSION or payload.get('universe') != UNIVERSE:
         raise ValueError('同业范围版本无效')
     as_of = _day(payload.get('as_of'))

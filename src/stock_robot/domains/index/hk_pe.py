@@ -34,6 +34,7 @@ HSI_MIRROR = "https://legulegu.com/stockdata/market/hsi"
 
 
 def _workbook_values(content: bytes, sheet_name: str, index_name: str) -> dict[str, dict[str, float]]:
+    # 先确认内容是可识别的工作簿，再以指定工作表的字段解析历史估值。
     if not content.startswith(b"PK"):
         raise ValueError("恒生估值响应不是 XLSX")
     try:
@@ -92,6 +93,7 @@ def parse_hsi_pe(content: bytes, sheet_name: str, index_name: str) -> tuple[date
 
 
 def _hsi_mirror(symbol: str, today: date) -> IndexValuationData:
+    # 读取恒生镜像工作表前核对页面标题和表头，避免把错误页或其他指数数据当成估值。
     response = collection_get(HSI_MIRROR, headers={"User-Agent": "Mozilla/5.0"}, timeout=(4, 7))
     response.raise_for_status()
     page = BeautifulSoup(response.content, "html.parser")
@@ -126,6 +128,7 @@ def _hsi_mirror(symbol: str, today: date) -> IndexValuationData:
 
 
 def fetch_hsi_pe(symbol: str, code: str, cache: CacheManager, *, refresh: bool = False) -> ValueResult[IndexValuationData]:
+    # 读取恒生指数官方估值工作簿，并用同一解析口径校验缓存和新下载内容。
     if isinstance(cache, CacheManager):
         prune_failures(cache.folder)
     source = SOURCES.get(code)

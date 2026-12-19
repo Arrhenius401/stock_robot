@@ -126,6 +126,7 @@ class RAGEngine:
         tags: list[str] | None = None,
         ingested_at: str = "",
     ) -> dict:
+        # 按资料来源取得对应集合，再将正文与采集时间等元数据交给统一入库流程。
         from datetime import datetime
         collection = self.get_collection(source_type)
         return self._ingestion.ingest_text(
@@ -159,6 +160,7 @@ class RAGEngine:
         )
 
     def list_sources(self) -> list[dict]:
+        # 逐个读取已配置的知识库集合，汇总其中可追溯的资料来源。
         sources = []
         for name in COLLECTION_NAMES:
             collection = self.get_collection(name)

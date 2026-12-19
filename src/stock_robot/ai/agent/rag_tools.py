@@ -34,6 +34,7 @@ class RAGSearchTool:
         self._engine = engine
 
     async def execute(self, **kwargs) -> ToolResult:
+        # 按来源和标的过滤检索范围，再把知识库命中的内容与来源交给调用方。
         query = str(kwargs.get("query", "")).strip()
         if not query:
             return ToolResult(status="error", error="查询参数 query 不能为空",
@@ -101,6 +102,7 @@ class RAGListSourcesTool:
         self._engine = engine
 
     async def execute(self, **kwargs) -> ToolResult:
+        # 遍历知识库来源并整理摘要，读取失败时通过统一工具结果传递异常状态。
         try:
             if self._engine is None:
                 from stock_robot.ai.rag.engine import RAGEngine

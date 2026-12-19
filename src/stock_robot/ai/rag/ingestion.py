@@ -27,6 +27,7 @@ class IngestionPipeline:
         symbols: list[str] | None = None,
         tags: list[str] | None = None,
     ) -> dict:
+        # 读取文件后按文本内容去重，同一文本即使来自不同路径也复用已有索引。
         symbols = symbols or []
         tags = tags or []
         ingested_at = datetime.now().astimezone().isoformat()
@@ -75,6 +76,7 @@ class IngestionPipeline:
         ingested_at: str,
         date: str | None = None,
     ) -> dict:
+        # 按来源类型选择切块规则，再一批写入向量、片段和来源元数据，使检索结果可以回溯原文。
         chunker = self._chunker_registry.get(source_type)
         chunks = chunker.chunk(text)
 
@@ -121,6 +123,7 @@ class IngestionPipeline:
         symbols: list[str] | None = None,
         tags: list[str] | None = None,
     ) -> list[dict]:
+        # 以稳定顺序遍历目录中的待处理文件。每份文件沿用单文件导入的解析和去重规则。
         symbols = symbols or []
         tags = tags or []
         results = []

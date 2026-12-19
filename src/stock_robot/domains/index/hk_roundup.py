@@ -58,6 +58,7 @@ def _load_month(cache: CacheManager, previous_day: str | None) -> dict:
 
 
 def _parse_month(content: bytes, url: str, catalog: dict) -> dict:
+    # 从公告正文识别月度估值的观察日期，再按指数名称提取表内字段。
     pages = [p.extract_text() or "" for p in PdfReader(BytesIO(content)).pages]
     dated = re.search(r"All information as at (\d{1,2} [A-Za-z]{3} \d{4})", " ".join(pages))
     if not dated:
@@ -106,6 +107,7 @@ def _collect_month(url: str, catalog: dict, cache: CacheManager, *,
 
 def add_monthly_valuation(symbol: str, code: str, cache: CacheManager,
                           previous: ValueResult[IndexValuationData], *, refresh: bool = False) -> ValueResult[IndexValuationData]:
+    # 先用已验证的月度估值缓存，必要时刷新发布资料，再将目标指数的估值加入上下文。
     entry = cache.get_entry(*_LATEST)
     now = datetime.now().astimezone()
     saved = None

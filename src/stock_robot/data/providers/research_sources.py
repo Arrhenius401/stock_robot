@@ -153,6 +153,7 @@ def _sheet(raw: bytes):
 
 
 def constituents(raw: bytes, day: str) -> dict:
+    # 校验官方成分表的表头和股票数量，再建立代码到公司名称的映射。
     sheet = _sheet(raw)
     headers = sheet.row_values(0)
     if not all(
@@ -183,6 +184,7 @@ def constituents(raw: bytes, day: str) -> dict:
 
 
 def industries(history: bytes, taxonomy: bytes, day: str, members: dict) -> dict:
+    # 将行业代码表与历史归属表关联，并用工作簿自身的日期格式解析行业变更时间。
     import xlrd
 
     table, codes = _sheet(history), _sheet(taxonomy)
@@ -247,6 +249,7 @@ def reports(code: str, day: str, payload: dict) -> list[str]:
 
 
 def payouts(code: str, day: str, payload: dict) -> dict:
+    # 将派息记录筛到指定观察日，按期间累计可用金额并去除重复条目。
     if payload.get("code") == 9201 and payload.get("message") == "返回数据为空":
         return {}
     result = payload["result"]
@@ -294,6 +297,7 @@ class Sources:
         self.limited = {key: Event() for key in ("中证", "申万", "东方财富")}
 
     def fetch(self, provider: str, url: str, params: dict | None = None) -> bytes:
+        # 带来源标识执行请求，暂时性错误后使用有限次数重试，最终错误交给上层记录。
         for attempt in range(2):
             if self.limited[provider].is_set():
                 raise ValueError(f"{provider} 本批已限流")
@@ -325,6 +329,7 @@ class Sources:
         raise RuntimeError("来源请求未执行")
 
     def download(self, kind: str, code: str, day: str) -> tuple[Any, dict]:
+        # 根据资料类型请求对应来源，再将解析结果与本次源文件凭据一起返回。
         if kind == "members":
             raw = self.fetch("中证", CSI)
             try:

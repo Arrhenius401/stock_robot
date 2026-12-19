@@ -190,6 +190,7 @@ def bar_from_quote(quote: dict | None, day: str, member: bool, signal: Signal | 
 
 class ResearchRun:
     def __init__(self, root: Path, output: Path, *, holdout_start: str, resume: bool = False):
+        # 先验证研究数据库与清单的对应关系，再初始化结果库。恢复运行时兼容旧结果库结构。
         self.root, self.output = root, output
         self.database = root / "hs300-daily-interface-candidates.sqlite"
         self.manifest = read_json(root / "manifest.json")
@@ -241,6 +242,7 @@ class ResearchRun:
 
     def replay(self, phase: str, name: str, start: str, end: str,
                schedule: Callable[[str], Parameters], *, strict: bool = False) -> dict:
+        # 按指定阶段和策略重算逐股交易及净值，清理该组合的旧结果后再保存本次统计。
         for table in ("equity", "trades", "events"):
             self.db.execute(f"DELETE FROM {table} WHERE phase=? AND model=?", (phase, name))
         self.db.commit()
@@ -353,6 +355,7 @@ class ResearchRun:
 def run_research(
     root: Path, output: Path, *, holdout_start: str, baseline_only: bool = False, resume: bool = False,
 ) -> None:
+    # 以留出期起始日期划分开发范围和验证范围，恢复运行时按已有锁定记录继续。
     boundary = date.fromisoformat(holdout_start)
     holdout_end = read_json(root / "manifest.json")["settings"]["end"]
     if boundary.isoformat() != holdout_start or not "2018-01-01" < holdout_start <= holdout_end:

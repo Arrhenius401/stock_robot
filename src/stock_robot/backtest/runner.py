@@ -58,6 +58,7 @@ class BacktestRunner:
         self._config_loader = config_loader if config_loader is not None else ConfigLoader()
 
     def run(self, request: BacktestRequest) -> BacktestResult:
+        # 先补齐策略预热所需行情，再生成目标仓位和模拟成交。最终绩效从请求区间计算，并与对齐的基准比较。
         if request.start_date > request.end_date:
             raise BacktestDataError(
                 f"日期区间无效: start={request.start_date} 晚于 end={request.end_date}"

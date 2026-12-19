@@ -64,6 +64,7 @@ class SourceStaging:
         expected_sha: str | None = None,
         references: Callable[[Path], tuple[str, ...]] | None = None,
     ) -> T:
+        # 在写锁内完成采集产物与索引的登记，避免并发导入交叉覆盖同一批次。
         with self.lock:
             self._check_root()
             prune_failures(self.folder)

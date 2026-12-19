@@ -96,6 +96,7 @@ class ProxyAccess:
         return _HTTP_COOKIE if self.direct_http else _COOKIE
 
     def source(self, request: Request) -> str | None:
+        # 根据监听入口和配置的代理方式识别请求来源，认可来源后才交给远程处理。
         server = request.scope.get("server")
         port = server[1] if server is not None else None
         if self.direct_http:
@@ -136,6 +137,7 @@ class WebAccess:
         self._password_slots = asyncio.Semaphore(1)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        # 按 ASGI 请求类型与监听入口选择处理路径，分别处理本机和远程访问。
         if scope["type"] == "lifespan":
             await self.app(scope, receive, send)
             return
@@ -252,6 +254,7 @@ class WebAccess:
         return self._session_response(result, {"username": USERNAME}, secure=request.scope["scheme"] == "https")
 
     async def _manage_session(self, request: Request, session: WebSession, source: str) -> Response:
+        # 从已校验的会话处理状态查询、退出和改密，并及时更新会话状态。
         path = request.url.path.removeprefix(_AUTH_PREFIX)
         if path == "session" and request.method == "GET":
             return JSONResponse({"username": USERNAME}, headers=_NO_STORE)

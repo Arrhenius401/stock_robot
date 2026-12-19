@@ -105,6 +105,7 @@ def action(decision: CloseDecision, held: bool, recent_sale: bool, outside_defen
 
 
 def report_signal(database: str, code: str, day: str) -> tuple[dict | None, str]:
+    # 读取指定日期之前的回测信号，分别给出空仓、持仓和近期退出状态下的动作。
     if not database or not day:
         return None, f"{TITLE} 缺少逐日库路径或收盘日期"
     try:

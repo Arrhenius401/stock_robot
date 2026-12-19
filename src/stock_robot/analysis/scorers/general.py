@@ -53,6 +53,7 @@ class GeneralScorer(BaseScorer):
 
     # —— 财务维度 ——
     def score_financial(self, ctx: AnalysisContext) -> tuple[float | None, str, list[str]]:
+        # 用可信财报逐项计分，同时记录可用满分与适用满分，让缺数据和不适用在评分依据里可区分。
         cfg = self.config.get("financial", {})
         self.financial_score_basis = {"available_max": 0.0, "eligible_max": 0.0, "reasons": []}
         if not cfg.get("enabled", True):

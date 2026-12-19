@@ -57,6 +57,7 @@ def _number(value: Any) -> float | None:
 
 
 def parse_history(frame: Any, today: date | None = None) -> list[ValuationHistoryRow]:
+    # 验证估值历史表的必需列，并按观察截止日处理日期重复与冲突记录。
     if frame is None or getattr(frame, "empty", True):
         raise ValueError("东财估值历史为空")
     missing = _REQUIRED - set(frame.columns)
@@ -91,6 +92,7 @@ def parse_history(frame: Any, today: date | None = None) -> list[ValuationHistor
 
 
 def load_history(symbol: str, *, refresh: bool = False) -> ValueResult[list[ValuationHistoryRow]]:
+    # 先尝试恢复已保存的估值历史，刷新失败时用可用旧记录并注明当前状态。
     if len(symbol) != 6 or not symbol.isdigit():
         return ValueResult(None, make_record(
             SOURCE, "failed", error_kind="invalid_symbol",

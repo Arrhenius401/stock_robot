@@ -114,6 +114,7 @@ const RESEARCH_SUGGESTIONS = [
 ];
 
 function renderEmptyChat() {
+  // 为未开始的会话显示可直接发起的研究示例，按钮复用聊天发送入口。
   const empty = el("section", "chat-empty");
   empty.appendChild(el("div", "chat-empty-eyebrow", "投研工作台"));
   empty.appendChild(el("div", "chat-empty-title", "开始一项新的研究"));
@@ -239,6 +240,7 @@ export function cancelSessionRuns(sessionId) {
 }
 
 function buildRunBubble(run) {
+  // 为流式轮次构造包含思考、正文和状态的气泡，通过轮次标识接收后续更新。
   const wrap = el("div", "msg agent");
   wrap.dataset.runId = run.id;
   const content = el("div", "assistant-message");
@@ -394,6 +396,7 @@ export async function sendMessage(text) {
       store.sessionRuns[sessionId] = runs;
     };
     const adoptSession = (sessionId) => {
+      // 将服务端会话与本地草稿关联前核对轮次和删除状态，避免迟到事件恢复已删除的会话。
       if (!sessionId || (streamSid && streamSid !== sessionId
           && !isDraftSessionId(streamSid))) return false;
       if (store.sessionTombstones[sessionId] || run.cancelled) return false;
@@ -447,6 +450,7 @@ export async function sendMessage(text) {
         renderRun(run);
       },
       session_title: (e) => {
+        // 接收生成的标题前确认轮次归属，保留用户手工修改的标题。
         const sessionId = e.session_id || streamSid;
         if (!adoptSession(sessionId) || sessionId !== streamSid) return;
         const existing = store.sessionDetails[sessionId] || {};

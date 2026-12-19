@@ -99,6 +99,7 @@ def _number(value: str) -> float:
 
 
 def _table_header(lines: list[str], period: date) -> tuple[str, int] | None:
+    # 用表头中的年份和期间措辞验证现金流表确实覆盖目标报告期。
     header = "\n".join(lines[:15])
     year = period.year
     compact = re.sub(r"\s+", "", header)
@@ -127,6 +128,7 @@ _CASH_TABLE = r"consolidated\s+statement\s+of\s+cash\s+flows|綜合現金流量�
 
 def _cash_rows(reader: PdfReader, period: date, front_matter: str, *,
                use_contents: bool = True) -> dict[str, tuple[float, float, int, str, int]]:
+    # 优先在已定位的现金流量表页提取字段，定位不足时扩大搜索范围并保留原始页码。
     found: dict[str, tuple[float, float, int, str, int]] = {}
     page_numbers = statement_pages(front_matter, _CASH_TABLE, len(reader.pages)) if use_contents else ()
     for page_no in page_numbers or range(1, len(reader.pages) + 1):
@@ -181,6 +183,7 @@ def _cash_rows(reader: PdfReader, period: date, front_matter: str, *,
 
 
 def parse_cash_flows(raw: bytes, symbol: str, period: date) -> list[CashFlow]:
+    # 从已校验的财报 PDF 提取现金流量，区分合并表与分段内容，并核对金额单位。
     start = _period_start(period)
     reader, front_matter = validated_pdf(raw, symbol)
     found = _cash_rows(reader, period, front_matter)
@@ -213,6 +216,7 @@ def parse_cash_flows(raw: bytes, symbol: str, period: date) -> list[CashFlow]:
 
 def _publish(cache: CacheManager, symbol: str, period: date, url: str,
              published: datetime, raw: bytes) -> CashFlowSnapshot:
+    # 在统一原件采集流程中解析并发布现金流快照，使解析结果和来源凭据能一起追溯。
     captured = datetime.now(HK_TZ)
 
     def parse(content: bytes, receipt: SourceFileReceipt) -> CashFlowSnapshot:
@@ -237,6 +241,7 @@ def _publish(cache: CacheManager, symbol: str, period: date, url: str,
 
 
 def _cached_snapshot(cache: CacheManager, symbol: str, period: date) -> tuple[CashFlowSnapshot | None, bool]:
+    # 反序列化并校验指定财期的现金流快照，为下载路径提供可用的缓存参考。
     entry = cache.get_entry(CACHE_KIND, symbol, period.isoformat())
     if entry is None:
         return None, False
@@ -263,6 +268,7 @@ def _cached_snapshot(cache: CacheManager, symbol: str, period: date) -> tuple[Ca
 
 def _collect(cache: CacheManager, symbol: str, periods: list[date],
              as_of: datetime) -> ValueResult[dict[date, tuple[CashFlow, CashFlowSnapshot]]]:
+    # 按财报期采集现金流证据，下载计数在并发任务间共享，单期错误与已取得结果分别保留。
     results: dict[date, tuple[CashFlow, CashFlowSnapshot]] = {}
     errors: list[str] = []
     states: set[str] = set()
@@ -270,6 +276,7 @@ def _collect(cache: CacheManager, symbol: str, periods: list[date],
     download_lock = Lock()
 
     def collect_period(period: date) -> tuple[CashFlowSnapshot | None, str, str]:
+        # 优先复用仍有效的同财期快照，再按财期安排候选语言的报告下载。下载受整轮预算约束。
         nonlocal downloads
         try:
             _period_start(period)
@@ -349,6 +356,7 @@ def collect_cash_flows(cache: CacheManager, symbol: str, periods: list[date]) ->
 
 
 def merge_cash_flows(rows: list[FinancialData], result: ValueResult[dict[date, tuple[CashFlow, CashFlowSnapshot]]]) -> bool:
+    # 只将能对应当前财期与口径的现金流证据合并到财务记录，并报告是否补齐。
     changed = False
     for row in rows:
         entry = (result.value or {}).get(row.fiscal_quarter)
@@ -374,6 +382,7 @@ def merge_cash_flows(rows: list[FinancialData], result: ValueResult[dict[date, t
 def supplement_cash_flows(cache: CacheManager, symbol: str, rows: list[FinancialData]) -> ValueResult[
     dict[date, tuple[CashFlow, CashFlowSnapshot]]
 ] | None:
+    # 先确定哪些财期需要补现金流，再仅请求这些缺失记录对应的报告。
     latest = max(rows, key=lambda row: row.fiscal_quarter)
     if (latest.gross_margin_basis == "银行/保险不适用"
             or (latest.fiscal_quarter.month, latest.fiscal_quarter.day) not in {(6, 30), (12, 31)}):

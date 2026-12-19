@@ -84,6 +84,7 @@ def validate_reference_snapshot(snapshot: Any, pools: list[str], target: str) ->
 
 
 def prepare_reference_snapshot(db: Path, state: Path, pools: list[str], as_of: date, *, force_refresh: bool = False) -> dict[str, Any]:
+    # 读取本轮选中股票池的范围资料，再生成用于任务确认的冻结快照。
     from stock_robot.domains.radar.stocks.web_queries import (
         has_table,
         read_connection,

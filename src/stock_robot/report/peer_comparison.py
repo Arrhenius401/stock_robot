@@ -84,6 +84,7 @@ def _company_row(row: dict[str, Any], label: str, fallback_price: Any = None) ->
 
 def _company_table(content: ReportContent, valuation: dict[str, Any], *,
                    symbol: str, name: str, current_price: dict[str, Any]) -> bool:
+    # 根据估值和同行列表组织公司表，保留目标公司与同行的不同角色。
     target = valuation.get("target") or {}
     symbol = symbol or target.get("symbol") or ""
     peers = {row["symbol"]: row for row in valuation.get("peers") or []
@@ -144,6 +145,7 @@ def _operating_period_label(block: dict[str, Any], default: str) -> str:
 
 def _comparison_table(content: ReportContent, title: str, blocks: list[tuple[str, dict[str, Any]]], *,
                       operating: bool = False, remarks: tuple[str, ...] = ()) -> None:
+    # 将各报告期的同行指标汇成同一张表，并用脚注保留分组与口径差异。
     content.section(title, level=4)
     notes: list[str] = []
     period_rows = []

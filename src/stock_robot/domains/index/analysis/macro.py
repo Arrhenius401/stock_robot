@@ -16,6 +16,7 @@ class MacroAnalyzer(AnalysisModule):
 
     def analyze(self, context: IndexAnalysisContext,
                 config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 按市场和指数风格选取宏观解释口径，缺失指标与整份资料不可用分别呈现。
         if context.target.symbol in GLOBAL_STUDY_SYMBOLS and context.macro and context.macro.local_evidence:
             observations = context.macro.local_evidence
             collection = context.collection_records.get("index_macro")
@@ -86,6 +87,7 @@ class MacroAnalyzer(AnalysisModule):
 
 
     def _analyze_us(self, context: IndexAnalysisContext) -> AnalysisResult:
+        # 按指标分别检查美股宏观数据的发布日期和时效，缺失或过期的观察保留在说明里。
         macro = context.macro
         if macro is None:
             record = context.collection_records.get("index_macro")

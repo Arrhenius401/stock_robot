@@ -73,6 +73,7 @@ export function createStockTaskUI(request,onChange=()=>{}){
   }catch(error){if(token===resultGeneration)body.replaceChildren(node('p','radar-note','范围读取失败：'+error.message),button('重试',()=>confirmFinancial(next)))}
  }
  async function openResults(next,type,page=1){
+  // 按指定池和任务类型打开结果窗口，以请求序号过滤已切换窗口的数据。
   if(!next)return;const task=tasks.get(key(next.id,type)),token=++resultGeneration;context={poolId:next.id,type};title.textContent=next.name+' · '+kinds[type]+'结果';body.replaceChildren(node('p','radar-meta','正在读取结果…'));footer.replaceChildren(button('关闭窗口',()=>dialog.close()));if(!dialog.open)dialog.showModal();place(dialog,'dialog');
   if(!task?.run_id){body.replaceChildren(node('p','radar-note',task?.error||'尚未启动此任务。'));return}
   if(type!=='financial_review'){body.replaceChildren(node('p','radar-note',statuses[task.status]||task.status));for(const item of task.results||[])body.append(node('p','stock-check',(item.scope||'资料')+' · '+(statuses[item.status]||'待复核')+' · '+item.summary));return}

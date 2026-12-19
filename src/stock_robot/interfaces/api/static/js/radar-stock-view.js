@@ -175,6 +175,7 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
       append(section, fold('成长路径研究参考', study));
     }
     (value?.checks || []).forEach(check => {
+      // 根据核验渠道补充源码和指标含义，使各项证据能追溯到所用资料。
       let extra = '';
       if (check.channel === 'structured_financial') extra = (check.reference_check ? '；本次结构化来源：' : '；结构化来源：') + label(check.structured_check?.outcome) + '，人工事实：' + label(check.manual_check?.outcome);
       if (check.channel === 'official_listing') {
@@ -263,6 +264,7 @@ export function renderRadarStockPool(root, header, pool, payload, options = {}) 
       reason.addEventListener('input', () => { draft.reason = reason.value; draft.request_id = null; editorStatus.textContent = draft.reason ? '未保存意见，已在本会话保留' : ''; sync(); });
       reviewer.addEventListener('input', () => { draft.reviewer = reviewer.value; draft.request_id = null; sync(); });
       async function save(decision) {
+        // 保存审核前校验理由、审核人和可确认状态，并携带读到的版本。
         if (saving || conflicted || !current()) return;
         if (!draft.reason.trim() || !draft.reviewer.trim() || (decision && !selected())) return;
         if (decision === 'confirmed' && (!selected().confirmable || ['research_hint', 'unresolved'].includes(selected().kind))) return;

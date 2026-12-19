@@ -111,6 +111,7 @@ class GoldCollector:
         return path if kind == "latest" else path.with_name(f"{path.stem}-{kind}.json")
 
     def _read_cache(self, key: SourceKey, now: datetime, kind: str = "latest") -> tuple[GoldSeries, datetime] | None:
+        # 读取指定黄金来源的缓存快照，并按用途和本轮时点校验是否仍可用。
         from stock_robot.domains.gold.policy import classify_gold
 
         path = self._snapshot_path(key, kind)
@@ -171,6 +172,7 @@ class GoldCollector:
 
     def _write_cache(self, key: SourceKey, series: GoldSeries, now: datetime, kind: str = "latest",
                      *, expires_at: datetime | None = None) -> None:
+        # 写入指定黄金来源的快照，按有效期和既有记录处理是否应替换。
         path = self._snapshot_path(key, kind)
         prior = None
         try:
@@ -290,6 +292,7 @@ class GoldCollector:
             return self._reference(key, now, record, None, None)
 
     def _collect_source(self, key: SourceKey, now: datetime, deadline: float, refresh: bool) -> GoldSeries:
+        # 在本轮总时限内获取单个黄金数据源，并在源不可用时评估缓存是否还能作为参考。
         from stock_robot.domains.gold.policy import classify_gold
 
         requested_at = now
@@ -379,6 +382,7 @@ class GoldCollector:
             return self._collect_without_cache(key, clock_now(), deadline)
 
     def collect(self, *, now: datetime | None = None, refresh: bool = False) -> GoldCollection:
+        # 为全部黄金来源共享本次采集时限，并在汇总时保留每份数据的可用状态。
         now = now or local_now()
         if now.utcoffset() is None:
             raise ValueError("黄金采集时间必须含时区")

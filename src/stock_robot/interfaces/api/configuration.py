@@ -227,6 +227,7 @@ def _validate_update(
     fields: dict[str, Any],
     path: tuple[str, ...] = (),
 ) -> dict[str, Any]:
+    # 按可编辑字段清单递归校验请求，只允许更新支持的配置项。
     if not isinstance(values, dict):
         _validation_error(path or ("config",), "必须是对象")
     result: dict[str, Any] = {}
@@ -366,6 +367,7 @@ def _validate_document(data: dict[str, Any]) -> dict[str, Any]:
     _deep_merge(merged, data)
 
     def known_types(value: Any, template: Any, path: tuple[str, ...]) -> None:
+        # 递归核对配置文档与默认模板的字段类型，个别字段按业务需要允许空值。
         if path == ("llm", "max_tokens"):
             _validate_leaf(value, path)
             return

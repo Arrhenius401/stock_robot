@@ -160,6 +160,7 @@ class AuthStore:
             connection.execute("DELETE FROM web_session WHERE digest = ?", (_session_digest(token),))
 
     def change_password(self, token: str, current: str, new: str) -> tuple[str, float] | None:
+        # 校验当前密码后在事务内确认会话并写入新凭据，避免并发改密产生不一致状态。
         if not valid_password_length(new) or current == new:
             raise ValueError("新密码须为 16～128 个字符，并与当前密码不同")
         digest = self._credential_matches(current)

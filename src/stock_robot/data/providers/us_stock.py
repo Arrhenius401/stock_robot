@@ -263,6 +263,7 @@ def us_name_result(ticker: str) -> ValueResult[str]:
 
 def _parse_price_frame(frame: Any, ticker: str, start: date, end: date,
                        source: str) -> list[PriceData]:
+    # 按日期整理美股原始行情。出现记录冲突的日期单独剔出，避免计算出失真的收益。
     rows: dict[date, PriceData] = {}
     conflicts: set[date] = set()
     for _, row in frame.iterrows():
@@ -312,6 +313,7 @@ def _sina_history(ticker: str, start: date, end: date) -> list[PriceData]:
 def _eastmoney_history(
     ticker: str, start: date, end: date, *, minimum: int, minimum_end: date | None,
 ) -> list[PriceData]:
+    # 从东财支持的美股市场入口取得候选历史，再按覆盖要求选择可用的序列。
     import akshare as ak
 
     def fetch(market: str) -> list[PriceData]:
@@ -373,6 +375,7 @@ def us_history(
 
 
 def _balance_statement(ticker: str) -> dict[str, dict[str, Any]]:
+    # 按财期整理美股资产负债记录，遇到同一财期的冲突数据时保留冲突状态。
     code = _code(ticker)
     response = collection_get("https://datacenter.eastmoney.com/securities/api/data/v1/get", params={
         "reportName": "RPT_USF10_FN_BALANCE", "columns": "ALL", "source": "SECURITIES", "client": "PC",
@@ -458,6 +461,7 @@ def _statement(ticker: str, statement: str, *, refresh_cache: bool = False) -> d
 
 
 def _load_statement(ticker: str, statement: str) -> dict[str, dict[str, Any]]:
+    # 将不同报表来源归一化为按财期索引的记录，并补充报告期元数据。
     if statement == "资产负债表":
         return _balance_statement(ticker)
     import akshare as ak
@@ -787,6 +791,7 @@ def us_financials(ticker: str, max_periods: int = 8, *, refresh_cache: bool = Fa
 
 
 def _baidu_metric(ticker: str, metric: str, chart_select: str = "近一年") -> dict[date, float]:
+    # 从百度行情响应中读取指定指标，校验返回记录能对应当前标的和所需字段。
     response = collection_get(BAIDU_URL, params={
         "openapi": "1", "dspName": "iphone", "tn": "tangram", "client": "app",
         "query": metric, "code": ticker, "word": "", "resource_id": "51171",

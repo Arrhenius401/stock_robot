@@ -20,6 +20,7 @@ from stock_robot.domains.index.hk_ranges import (
 
 
 def verified(path: Path, raw: bytes, folder: Path, *, migrate: bool) -> bool:
+    # 按本地清单和内容摘要验证候选诊断文件，确认其对应的记录可在持久存储中找回。
     digest = hashlib.sha256(raw).hexdigest()
     if path.suffix == ".json":
         data = json.loads(raw)
@@ -56,6 +57,7 @@ def owned(root: Path, path: Path) -> bool:
 
 
 def run(root: Path, folder: Path, *, apply: bool = False) -> dict:
+    # 先生成待清理清单。执行阶段按清单查验目标，并累计实际移除的文件与字节数。
     manifest = root / "hk-audit-cleanup.json"
     if not apply:
         entries = []

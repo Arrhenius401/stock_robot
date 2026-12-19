@@ -82,6 +82,7 @@ class IndexMapping:
                 self._try_load_snapshot(Path(snapshot_path))
 
     def _load_default(self) -> None:
+        # 按基础目录与多个市场快照的当前状态构建默认映射，并在来源变更时刷新。
         global _default_catalog
         base = Path.cwd() / ".stock_robot"
         snapshots = tuple(runtime_path(base, f"index-catalog-{source}.json") for source in _SOURCES)
@@ -128,6 +129,7 @@ class IndexMapping:
         return True
 
     def _load_snapshot(self, path: Path) -> None:
+        # 将已验证的目录快照叠加到现有映射，并同步安装该批次的别名与市场标识。
         from stock_robot.data.providers.index_catalog_sources import (
             load_catalog_aliases,
             load_catalog_snapshot,
@@ -177,6 +179,7 @@ class IndexMapping:
                                        hsi_updated_at=path.stat().st_mtime)
 
     def _load(self):
+        # 解析基础指数目录并建立代码映射，供快照补充和名称解析使用。
         with self._csv_path.open(encoding="utf-8-sig", newline="") as file:
             for row in csv.DictReader(file):
                 symbol = row["symbol"].upper()
@@ -225,6 +228,7 @@ class IndexMapping:
                 for part in ([segment] if index_match_key(segment) in exact else segment.split())]
 
     def resolve_candidates(self, query: str) -> tuple[IndexMappingEntry, ...]:
+        # 将名称和代码规范化后匹配目录，使用市场和指数家族区分可能重名的候选。
         import re
 
         from stock_robot.core.symbols import index_match_key, normalize_index_query

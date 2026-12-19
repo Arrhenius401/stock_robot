@@ -452,6 +452,7 @@ class AkShareAdapter(DataSource):
         return CollectionResult(rows=rows, record=record)
 
     def _fetch_impl(self, symbol: str, **kwargs) -> tuple[list, DataCollectionRecord | None]:
+        # 按市场和数据类型把请求分派到具体适配器，并清理上一请求的采集诊断。
         data_type = kwargs.get("data_type", "price")
         self._collection_diagnostics.record = None
         labels = {
@@ -556,6 +557,7 @@ class AkShareAdapter(DataSource):
 
 
     def _fetch_price(self, symbol: str, **kwargs) -> list[PriceData]:
+        # 限定请求区间与最低覆盖要求，再按候选数据源选择可用的历史行情。
         if kwargs.get("market") == "hk":
             return self._fetch_hk_price(symbol, **kwargs)
         if kwargs.get("market") == "us":
@@ -592,6 +594,7 @@ class AkShareAdapter(DataSource):
         minimum_points = max(60, int(kwargs.get("minimum_points", 60)))
 
         def _parse(df, source_label: str) -> list[PriceData]:
+            # 按交易日归一化行情表。日期冲突和不一致数据要单独处理，避免污染后续收益计算。
             rows: dict[date, PriceData] = {}
             conflicts: set[date] = set()
             for _, row in df.iterrows():
@@ -654,6 +657,7 @@ class AkShareAdapter(DataSource):
             if minimum_end is not None else None)
 
     def _fetch_financial(self, symbol: str, **kwargs) -> list[FinancialData]:
+        # 按市场分派财报采集，A 股在候选财报包之间按完整性选择，并保留已观测到的期间。
         if kwargs.get("market") == "hk":
             return self._fetch_hk_financial(symbol)
         if kwargs.get("market") == "us":
@@ -1161,6 +1165,7 @@ class AkShareAdapter(DataSource):
 
     @staticmethod
     def _a_dividend_close(symbol: str, cutoff: date, expected: date | None) -> tuple[date, float | None, str]:
+        # 寻找派息计算截点之前可用的收盘价，保留最终采用的行情来源。
         start = (cutoff - timedelta(days=10)).strftime("%Y%m%d")
         end = cutoff.strftime("%Y%m%d")
         best: tuple[date, float | None, str] = (cutoff, None, "")
@@ -1195,6 +1200,7 @@ class AkShareAdapter(DataSource):
         return best
 
     def _fetch_hk_price(self, symbol: str, **kwargs) -> list[PriceData]:
+        # 用统一日期范围和覆盖条件比较港股历史行情来源，限制结果为请求标的和已到达的日期。
         code = symbol.removesuffix(".HK")
         today = datetime.now().astimezone().date()
         start = _parse_date(kwargs.get("start_date") or (today - timedelta(days=365)))
@@ -1207,6 +1213,7 @@ class AkShareAdapter(DataSource):
             raise ValueError("港股代码必须为五位数字")
 
         def parse(lines, source: str, eastmoney: bool = False) -> list[PriceData]:
+            # 将港股行情原始行转换为按交易日排序的记录，同日数据冲突时排除该日。
             rows: dict[date, PriceData] = {}
             conflicts: set[date] = set()
             for line in lines:
@@ -1252,6 +1259,7 @@ class AkShareAdapter(DataSource):
             if minimum_end is not None else None)
 
     def _fetch_hk_financial(self, symbol: str) -> list[FinancialData]:
+        # 按港股财报包的选择规则取得结果并标注来源，供缓存及下游评分识别所用口径。
         from stock_robot.data.collection_runtime import current_cache
         from stock_robot.data.processing.financial_selection import (
             FinancialPackage,
@@ -1293,6 +1301,7 @@ class AkShareAdapter(DataSource):
         return rows
 
     def _fetch_hk_eastmoney_financial(self, symbol: str) -> list[FinancialData]:
+        # 以利润表财期为主线合并资产负债表和现金流量表，再为同一期补齐披露日期与字段口径。
         code = symbol.removesuffix(".HK")
         income = financial_statement(code, "利润表")
         def aggregate(records: list[dict[str, Any]]) -> dict[date, dict[str, float]]:
@@ -1534,6 +1543,7 @@ class AkShareAdapter(DataSource):
         return result
 
     def _fetch_hk_valuation(self, symbol: str) -> list[ValuationData]:
+        # 先取估值快照，再用对比数据补缺。分别保留 PE、PB 与行情的来源日期，防止把不同观测时点当成同一批。
         code = symbol.removesuffix(".HK")
         if len(code) != 5 or not code.isdigit():
             raise ValueError("港股代码必须为五位数字")
@@ -1853,6 +1863,7 @@ class AkShareAdapter(DataSource):
             return ""
 
         def add_item(row: Any, source: str) -> None:
+            # 从新闻或公告记录提取标题、日期和链接，按时间窗口及重复规则决定是否纳入。
             title = text_value(row, "公告标题", "标题", "title", "新闻标题")
             raw_date = (text_value(row, "公告日期", "日期") if source == "announcement"
                         else text_value(row, "发布时间", "时间"))
@@ -1932,6 +1943,7 @@ class AkShareAdapter(DataSource):
     # ============================================================
 
     def _fetch_global_index_price(self, symbol: str, market: str) -> list[IndexPriceData | IndexClosePriceData]:
+        # 先核对指数目录中的市场和标的，再从对应数据源取行情，按当地最近可能收盘日判断时效。
         from stock_robot.data.processing.global_index import (
             GLOBAL_EM_IDENTITIES,
             GLOBAL_INDEX_MARKETS,
@@ -2013,6 +2025,7 @@ class AkShareAdapter(DataSource):
 
     @retry_on_network_error()
     def _fetch_index_price(self, symbol: str, index_style: str) -> list[IndexPriceData]:
+        # 根据指数风格选择行情路径，保留实际取得的来源供诊断和报告使用。
         if index_style == "strategy":
             from stock_robot.data.storage.index_mapping import IndexMapping
             from stock_robot.domains.index.strategy_data import StrategyDataProvider
@@ -2076,6 +2089,7 @@ class AkShareAdapter(DataSource):
     def _parse_index_prices(
         symbol: str, df: Any, source: str, *, eastmoney_global: bool = False,
     ) -> list[IndexPriceData]:
+        # 把不同模式的指数行情表统一成逐日记录，再按相邻收盘价补充涨跌数据。
         from stock_robot.data.schemas import IndexPriceData
 
         if df is None or df.empty:
@@ -2137,6 +2151,7 @@ class AkShareAdapter(DataSource):
     @retry_on_network_error()
     def _fetch_index_valuation(self, symbol: str, *, refresh: bool = False,
                                current_only: bool = False) -> list[IndexValuationData]:
+        # 按指数风格与数据源分派估值采集，并区分只查当前值和需要历史序列的调用。
         from stock_robot.data.storage.index_mapping import IndexMapping
         from stock_robot.domains.index.valuation_data import (
             CSI_MONTHLY_PE_SOURCE,
@@ -2193,6 +2208,7 @@ class AkShareAdapter(DataSource):
 
     @retry_on_network_error()
     def _fetch_capital_flow(self, symbol: str, index_style: str, as_of: date | None = None) -> list[CapitalFlowData]:
+        # 分别读取沪深融资余额，只有共同交易日才可合计，避免不同日期的余额被拼成同一项。
         if index_style not in {"broad", "sector"}:
             return []
         from stock_robot.data.providers.cn_margin import SOURCE as EASTMONEY_MARGIN
@@ -2255,6 +2271,7 @@ class AkShareAdapter(DataSource):
 
     @retry_on_network_error()
     def _fetch_index_macro(self, symbol: str, index_style: str, market: str = "a-shares") -> list[MacroContext]:
+        # 按市场和指数风格选择宏观指标。A 股宽基逐项采集并记录实际来源，便于区分部分可用与全部缺失。
         if market == "us":
             return self._fetch_us_index_macro(symbol)
         if market != "a-shares":
@@ -2374,6 +2391,7 @@ class AkShareAdapter(DataSource):
         return [result] if selected or result.usd_cny else []
 
     def _fetch_us_index_macro(self, symbol: str) -> list[MacroContext]:
+        # 在共享时限内并行收集美股宏观指标，保留各自的观察日期、发布日期和失败信息。
         import requests
 
         from stock_robot.data.providers.us_cpi import (
@@ -2462,6 +2480,7 @@ class AkShareAdapter(DataSource):
 
     @retry_on_network_error()
     def _fetch_index_sentiment(self, symbol: str, market: str = "a-shares", name: str = "") -> list[NewsData]:
+        # 按市场判断是否有适用的指数舆情来源，再采集国内市场要闻并标记来源。
         from stock_robot.data.processing.global_index import GLOBAL_INDEX_MARKETS
 
         if market in {"hk", "us"} or market in GLOBAL_INDEX_MARKETS:

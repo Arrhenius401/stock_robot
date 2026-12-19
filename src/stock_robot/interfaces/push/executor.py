@@ -114,6 +114,7 @@ class PushExecutor:
             self._push_index(normalized, entry, item.index_style, channel, backend)
 
     def _push_stock(self, symbol: str, channel: str, backend, display_name: str = "") -> None:
+        # 按标的市场生成个股报告，再按推送渠道准备内容并发送。
         name = display_name or resolve_name(symbol) or symbol
         if symbol.endswith(".HK"):
             results, commentary, ctx = self._core.pipeline.run(symbol, name, market="hk")
@@ -130,6 +131,7 @@ class PushExecutor:
 
     def _push_index(self, symbol: str, entry, explicit_style: str | None,
                     channel: str, backend) -> None:
+        # 先解析指数条目及风格，再生成报告并交给推送渠道。已知但不支持的条目在分析前拒绝。
         if entry is None and ":" in symbol:
             raise ValueError(f"指数 {symbol} 不在已验证目录中，请先刷新目录")
         if entry is not None and not entry.supported:

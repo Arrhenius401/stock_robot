@@ -71,6 +71,7 @@ def attach_positions(row: FinancialData) -> None:
 
 
 def fetch_ths_native(symbol: str) -> list[FinancialData]:
+    # 以财务摘要的报告期为主键合并负债表和现金流量表，三类数据缺失时保留不可用状态。
     summary = _load(symbol, "stock_financial_abstract_new_ths")
     if not summary:
         return []

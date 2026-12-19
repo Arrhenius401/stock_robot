@@ -5,6 +5,7 @@ from contextlib import redirect_stdout
 
 
 def fetch(code: str, start: str, end: str) -> list[list[str]]:
+    # 调用 BaoStock 读取 A 股行情，将 SDK 输出导向错误流，避免干扰调用方的标准输出。
     import baostock
 
     # SDK 直接向标准输出打印状态，留出标准输出传递结果。

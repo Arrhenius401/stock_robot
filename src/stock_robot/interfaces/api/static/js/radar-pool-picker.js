@@ -25,6 +25,7 @@ export function createRadarPoolPicker(pools, currentId, onSelect) {
   dialog.append(head, search, options, count);
   let buttons = [];
   function render() {
+    // 按名称与代码筛选标的池，再按资产类型重建选项和键盘导航状态。
     options.replaceChildren(); buttons = [];
     const query = search.value.trim().toLowerCase();
     const filtered = pools.filter(pool => (pool.name + ' ' + (pool.description || '') + ' ' + label(pool.asset_type)).toLowerCase().includes(query));

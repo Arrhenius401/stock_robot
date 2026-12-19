@@ -106,6 +106,7 @@ def _fetch_day(day: date) -> bytes:
 
 
 def supplement_ranges(code: str, rows: list[IndexClosePriceData]) -> list[IndexClosePriceData]:
+    # 用恒生官方历史补齐目标观察日所需的行情区间，保留已有行情记录的日期边界。
     if not rows:
         return rows
     folder = Config().config_dir

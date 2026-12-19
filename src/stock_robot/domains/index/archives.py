@@ -78,6 +78,7 @@ def update_index_report(report: IndexReport, path: Path, expected_token: str) ->
 
 
 def save_index_report(report: IndexReport, output_dir: Path | None = None) -> Path:
+    # 先把指数报告渲染成 Markdown，再将对应结构化内容一起交给归档流程。
     from stock_robot.domains.index.build_single import render_index_report_markdown
     from stock_robot.domains.index.commentary import commentary_store
     from stock_robot.report.formatter import _atomic_write
@@ -105,6 +106,7 @@ def save_index_report(report: IndexReport, output_dir: Path | None = None) -> Pa
 
 
 def load_index_snapshot(path: Path, markdown: str, symbol: str) -> dict | None:
+    # 读取指数结构化存档前校验正文与标的一致性，历史文件不可用时交由原文展示路径处理。
     try:
         snapshot = path.with_suffix(".report.json")
         if snapshot.is_symlink():

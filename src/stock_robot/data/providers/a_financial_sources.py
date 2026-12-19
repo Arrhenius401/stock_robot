@@ -89,6 +89,7 @@ def _json(url: str, params: dict[str, str]) -> dict[str, Any]:
 
 
 def _sina_table(symbol: str, table: str) -> dict[date, dict[str, Any]]:
+    # 按财报期间整理新浪返回的原始报表，筛掉无法归到有效日期的记录。
     payload = _json(_SINA_URL, {
         "paperCode": _market(symbol) + symbol, "source": table,
         "type": "0", "page": "1", "num": "12",
@@ -130,6 +131,7 @@ def _sina_table(symbol: str, table: str) -> dict[date, dict[str, Any]]:
 
 
 def _em_rows(payload: dict[str, Any], symbol: str, *, main: bool = False) -> dict[date, dict[str, Any]]:
+    # 检查东方财富响应并按报告期间整理报表字段，供多个财务来源统一比较。
     if payload.get("success") is False:
         raise ValueError("东财财报接口状态异常")
     reports = payload["result"]["data"] if main else payload["data"]
@@ -162,6 +164,7 @@ def _model(
     eps: float | None, roe: float | None, gross: float | None,
     capex: float | None = None, fcf: float | None = None,
 ) -> FinancialData:
+    # 将一个财期的源字段转换成财务模型，同时保留来源与精度标记。
     start = date(period.year, 1, 1)
     row = FinancialData(
         symbol=symbol, fiscal_quarter=period, revenue=revenue, net_profit=net_profit,

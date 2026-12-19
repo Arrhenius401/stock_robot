@@ -199,6 +199,7 @@ def parse_h10(content: bytes) -> list[GoldObservation]:
 
 
 def parse_safe(content: bytes, year: int) -> list[GoldObservation]:
+    # 按表头识别储备数据的月份，只有能唯一对应目标数据行时才构造观察序列。
     rows = _table_rows(content)
     months: list[int] = []
     for row in rows:
@@ -244,6 +245,7 @@ def parse_safe(content: bytes, year: int) -> list[GoldObservation]:
 
 
 def _xlsx_rows(content: bytes) -> list[list[list[Any]]]:
+    # 读取估值或宏观来源的工作簿行，解析失败时保留能定位文件问题的错误。
     try:
         with zipfile.ZipFile(BytesIO(content)) as archive:
             shared = []
@@ -318,6 +320,7 @@ def _openpyxl_rows(content: bytes) -> list[list[list[Any]]]:
 
 
 def _holdings_points(sheets: list[list[list[Any]]]) -> list[GoldObservation]:
+    # 从工作簿中识别唯一的持仓数据表，再按日期和数量字段提取观察值。
     candidates = []
     for rows in sheets:
         for index, row in enumerate(rows[:30]):
@@ -342,6 +345,7 @@ def _holdings_points(sheets: list[list[list[Any]]]) -> list[GoldObservation]:
 
 
 def parse_spdr(content: bytes, *, reader: str = 'auto') -> tuple[list[GoldObservation], str, list[str]]:
+    # 根据下载文件格式选择 SPDR 工作簿解析路径，再用统一规则提取持仓序列。
     notes: list[str] = []
     if reader == 'openpyxl':
         try:
@@ -385,6 +389,7 @@ def _published(content: bytes) -> datetime | None:
 
 def _price_bars(key: SourceKey, now: datetime, cutoff: date, url: str,
                 rules: GoldRules) -> tuple[list[GoldBar], str]:
+    # 优先读取对应市场的行情主源，并按收盘时点判断完整日线，再决定是否使用备源。
     from stock_robot.domains.gold.policy import classify_gold
 
     primary: list[GoldBar] = []

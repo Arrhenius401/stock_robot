@@ -166,6 +166,7 @@ class IndexDataCollector:
         steps: list[_Step] = []
 
         def record(ctx: IndexAnalysisContext, kind: str, result: CollectionResult) -> list:
+            # 按指数采集策略分类结果，在上下文记录实际来源、可用状态与诊断信息。
             policy = index_policy_for(kind)
             assert policy is not None
             state = policy.classify(target.symbol, result.rows, result.record, None, datetime.now().astimezone())
@@ -189,6 +190,7 @@ class IndexDataCollector:
             return result.rows
 
         def _fetch_price(ctx: IndexAnalysisContext) -> None:
+            # 把目录的官方代码与市场规则映射到行情来源，再将选中的结果与来源记录写入上下文。
             known = _HK_PRICE_CODES.get(target.symbol)
             official_code = target.official_index_code or known
             result = CollectionResult([])
@@ -246,6 +248,7 @@ class IndexDataCollector:
                         })
 
         def _fetch_valuation(ctx: IndexAnalysisContext) -> None:
+            # 按市场与指数风格选取估值来源，保留已有的可用估值作为采集缺口的参考。
             if target.market == "hk":
                 code = target.official_index_code or _HK_PRICE_CODES.get(target.symbol, "")
                 result = self._fetch_hk_pe(target.symbol, code, refresh=True) if refresh_cache else self._fetch_hk_pe(target.symbol, code)
@@ -377,6 +380,7 @@ class IndexDataCollector:
 
     def _collect_steps(self, ctx: IndexAnalysisContext, steps: list[_Step], margin_depends_on_price: bool,
                        on_progress: ProgressCallback) -> None:
+        # 组织指数采集阶段与预算。在有时限的路径上记录各阶段完成情况，供超时后的部分结果展示。
         def run(step: _Step, stage_ctx: IndexAnalysisContext) -> None:
             kind, label, fetch = step
             try:

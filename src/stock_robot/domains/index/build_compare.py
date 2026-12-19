@@ -37,6 +37,7 @@ class CompareTable:
 class IndexCompareReportBuilder:
     def build(self, contexts: list[IndexAnalysisContext],
               reports: list[IndexReport]) -> CompareTable:
+        # 跨市场目标优先走专用对比口径，其余目标按共同基准组织结果并保留观测日期。
         global_table = build_global_comparison(contexts)
         if global_table is not None:
             return global_table

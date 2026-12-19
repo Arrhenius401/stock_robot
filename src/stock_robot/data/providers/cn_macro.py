@@ -28,6 +28,7 @@ def pmi_period(value: str, today: date) -> str:
 
 
 def pmi(today: date) -> tuple[str, float]:
+    # 从官方 PMI 目录识别有效发布期，再读取最近一期制造业数据。
     response = get(PMI_INDEX, timeout=(3, 4))
     response.raise_for_status()
     page = BeautifulSoup(response.content, "html.parser", from_encoding="utf-8")
@@ -60,6 +61,7 @@ def pmi(today: date) -> tuple[str, float]:
 
 
 def shibor_3m(today: date) -> tuple[str, float]:
+    # 逐条校验三个月期 Shibor 日期与数值，再选择可用的观察记录。
     response = get(SHIBOR_URL, params={"lang": "CN", "pageNo": 1, "pageSize": 20}, timeout=(3, 5))
     response.raise_for_status()
     payload = response.json()

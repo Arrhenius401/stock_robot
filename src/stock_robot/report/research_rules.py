@@ -23,6 +23,7 @@ def _peer_metrics(comparison: dict, section: str) -> dict[str, dict]:
 
 
 def _financial(m: dict) -> tuple[str, str]:
+    # 依据利润、经营趋势和现金流证据生成财务判断，各指标缺失时保留适用范围。
     profit = m.get("net_profit")
     if is_finite_number(profit) and cast(float, profit) < 0:
         return "当前报告期存在亏损，盈利恢复仍需后续经营证据支持。", "financial.loss"
@@ -66,6 +67,7 @@ def _technical(m: dict) -> tuple[str, str]:
 
 
 def _valuation(m: dict, comparison: dict) -> tuple[str, str]:
+    # 分别组织历史估值位置与同行比较证据，避免在缺少参考样本时给出判断。
     parts = []
     for key, pct_key, label in (("pe_ttm", "pe_percentile", "PE"), ("pb", "pb_percentile", "PB")):
         allowed = m.get("valuation_applicability", {}).get(key, {}).get("applicable", True)
@@ -116,6 +118,7 @@ def _sentiment(m: dict) -> tuple[str, str]:
 
 def dimension_text(key: str, label: str, metrics: dict, comparison: dict, state: DimensionState,
                    profile: MarketProfile, *, has_result: bool) -> tuple[str, str]:
+    # 按市场政策与采集状态生成维度说明，分别交代未采集、不适用和数据缺失的原因。
     if state.reason == "not_collected":
         return "本期未采集可评估舆情样本，不能视为零风险。", "sentiment.not_collected"
     if state.reason == "market_policy" and profile.key != "a-shares":

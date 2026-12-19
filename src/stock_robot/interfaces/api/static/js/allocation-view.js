@@ -222,6 +222,7 @@ function allocationRenderPerformance(section, payload, item) {
 }
 
 function allocationLoadPerformance(section, item, requestedPeriod) {
+  // 按标的、快照日期和区间复用历史表现请求，避免切换窗口后展示其他标的的数据。
   var period = requestedPeriod || allocationState.performancePeriod;
   var snapshot = allocationState.snapshot;
   var requestedStart = allocationBacktestPeriodStart(period);
@@ -268,6 +269,7 @@ function allocationBacktestSectionIsCurrent(section, item) {
 }
 
 function allocationRenderBacktest(section, payload, item) {
+  // 确认区块仍对应本次请求后再渲染回测，按展示位置区分池级和单标的内容。
   if (!allocationBacktestSectionIsCurrent(section, item)) return;
   section.replaceChildren(allocationElement("summary", "", "同池策略参考"));
   var metrics = payload.summary || payload.metrics || {};
@@ -323,6 +325,7 @@ function allocationPollBacktest(taskId, section, item, period) {
 }
 
 function allocationLoadBacktest(section, item, retried, requestedPeriod) {
+  // 按所选区间请求池级回测，再由渲染入口确认区块是否仍适用。
   var period = requestedPeriod || allocationState.backtestPeriod;
   var requestedStart = allocationBacktestPeriodStart(period);
   var url = "/api/v1/radar/backtests?universe_id=" + encodeURIComponent(allocationState.universeId) + "&end_date=" + encodeURIComponent(allocationState.snapshot.as_of_date);
@@ -355,6 +358,7 @@ function allocationItemStatusDetail(item) {
 }
 
 function allocationDataAvailability(snapshot) {
+  // 汇总快照的新鲜、过期和失败状态，交代哪些标的有可用于评分的行情。
   var summary = snapshot.status_summary || {};
   var fresh = Number(summary.fresh || 0);
   var stale = Number(summary.stale || 0);
@@ -394,6 +398,7 @@ function allocationActivate() {
 }
 
 function allocationHeader() {
+  // 按当前股票池类型组装页头与操作，选择器沿用当前池的状态。
   var header = allocationElement("div", "radar-head");
   var pool = allocationState.universes.filter(function (entry) { return entry.id === allocationState.universeId; })[0];
   var stock = pool && pool.asset_type === "stock";
@@ -459,6 +464,7 @@ function allocationShowList() {
     groups[category].push(item);
   });
   Object.keys(groups).forEach(function (category) {
+    // 渲染一个类别的标的排名，保留各条记录的来源状态和详情入口。
     var section = allocationElement("section", "radar-section");
     section.appendChild(allocationElement("h3", "", category));
     var table = document.createElement("table");
@@ -595,6 +601,7 @@ function allocationLoad(focusPicker) {
   allocationState.detail = null;
   root.replaceChildren(allocationElement("p", "radar-meta", "正在读取配置雷达…"));
   allocationRequest("/api/v1/radar/pools").then(function (pools) {
+    // 仅当列表请求仍有效时，才按地址恢复股票池和视图。
     if (generation !== allocationLoadGeneration) return null;
     allocationState.universes = pools;
     var parts = window.location.hash.split("/");
@@ -641,6 +648,7 @@ function allocationLoad(focusPicker) {
 }
 
 export function initRadar() {
+  // 绑定雷达导航与更新入口，供首屏和浏览器历史恢复使用。
   allocationUpdates = createRadarUpdateUI(allocationRequest, function (task, finished) {
     if (task.universe_id !== allocationState.universeId || window.location.hash.indexOf("#radar") !== 0) return;
     if (finished && !allocationState.snapshotHistorical) {

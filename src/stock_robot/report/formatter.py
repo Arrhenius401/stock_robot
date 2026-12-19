@@ -400,6 +400,7 @@ def _format_comparison_facts(comparison: dict[str, Any]) -> dict[str, Any]:
     from stock_robot.report.peer_comparison import comparison_value
 
     def block_facts(block: dict[str, Any]) -> dict[str, Any]:
+        # 为同行比较结构补齐各指标的展示单位，保留原有来源数据供其他消费者复用。
         formatted = dict(block)
         units = {"pe_ttm": "multiple", "pb": "multiple", "revenue_growth_yoy": "percent",
                  "net_margin": "percent", "roe": "percent"}
@@ -607,6 +608,7 @@ class ReportFormatter:
     def save(report: str, symbol: str, output_dir: Path | None = None,
              category: Literal["stock", "index", "gold"] = "stock",
              stock_payload: dict[str, Any] | None = None) -> Path:
+        # 按报告类型、标的和生成时间确定归档位置，配套结构化快照与正文绑定保存，供报告库校验。
         from stock_robot.report.content import ReportText
 
         if stock_payload is not None and isinstance(report, ReportText):

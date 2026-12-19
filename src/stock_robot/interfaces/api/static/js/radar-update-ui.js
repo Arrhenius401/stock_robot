@@ -62,6 +62,7 @@ export function createRadarUpdateUI(request, onChange) {
   }
   function percent(value) {return value==null||!Number.isFinite(Number(value))?'—':(Number(value)*100).toFixed(2)+'%';}
   function renderResult() {
+    // 按当前池及任务状态重建结果窗口，分别展示 ETF 和海外市场的结果。
     const task=tasks.get(context.universeId);body.replaceChildren(element('p','radar-meta',context.item?context.item.name+' · '+context.item.symbol:context.universeId));
     const etf=element('section','panel radar-detail-section');etf.append(element('h3','','ETF 更新结果'),element('p','radar-meta',context.snapshot?'ETF 行情截至 '+context.snapshot.as_of_date+' · 场内行情用于评分':'尚无完成的 ETF 快照，仍可手动更新。'));
     if(task){

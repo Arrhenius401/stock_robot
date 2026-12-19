@@ -337,6 +337,7 @@ def refresh_local_mapping_result(
 
 
 def main() -> int:
+    # 选择港股通采集来源和快照位置，并用本次采集时间记录产物。
     parser = argparse.ArgumentParser(description="手动更新港股通成员资格快照，不涉及申万分类")
     parser.add_argument("--collect", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--source", choices=("sse", "eastmoney"), default="sse",

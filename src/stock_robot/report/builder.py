@@ -195,6 +195,7 @@ def _number_commentary_headings(text: str) -> str:
 
 class ReportBuilder:
     def __init__(self):
+        # 配置报告模板和展示过滤器，使表格与章节共用同一套渲染格式。
         template_dir = Path(__file__).parent / "templates"
         self._env = Environment(
             loader=FileSystemLoader(str(template_dir)),
@@ -238,6 +239,7 @@ class ReportBuilder:
               scoring_method: str | None = None, extra_analysis_enabled: bool = True,
               latest_close: float | None = None, current_price: dict | None = None,
               profile: MarketProfile | None = None, currency_conversion: dict | None = None) -> str:
+        # 把分析维度、评分和数据覆盖说明转换成模板需要的展示结构，再统一生成 Markdown。
         profile = profile or profile_for_label(market)
         results_map = {r.dimension: r for r in results}
         if data_quality:

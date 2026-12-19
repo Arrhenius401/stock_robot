@@ -79,6 +79,7 @@ def _parse_source(raw: bytes, code: str, as_of: date) -> dict[str, Any]:
 
 
 def _cache(root: Path, manifest: Path, url: str, cutoff: date, now: datetime) -> tuple[bytes, dict[str, Any]] | None:
+    # 恢复指数成分发现缓存时核对范围和批次，避免跨日期复用。
     try:
         if manifest.is_symlink() or not manifest.is_file():
             return None

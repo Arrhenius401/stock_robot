@@ -27,6 +27,7 @@ class Change:
 
 
 def compare(now: Decimal | None, base: Decimal | None) -> Change:
+    # 根据比较基数区分常规同比、零基数和负基数，避免把不可比变化展示成普通增长率。
     if now is None or base is None:
         return Change(base, None, "缺少可比值")
     if base == 0:

@@ -30,6 +30,7 @@ class IndexPerformanceAnalyzer(AnalysisModule):
         return "index_performance"
 
     def analyze(self, context: IndexAnalysisContext, config: dict[str, Any] | None = None) -> AnalysisResult:
+        # 以最后有效交易日为终点计算多个收益窗口，再从日收益序列计算风险指标。
         prices = _prices([p for p in context.price_data if p.symbol == context.target.symbol])
         if len(prices) < 2:
             return AnalysisResult(dimension=self.dimension, status="unavailable", summary="至少需要两个有效交易日的真实行情", metrics={})

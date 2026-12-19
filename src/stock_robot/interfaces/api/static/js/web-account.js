@@ -71,6 +71,7 @@ export function createAccountSection() {
     open.focus();
   });
   form.addEventListener("submit", async (event) => {
+    // 校验两次密码一致性后提交改密，等待响应时锁定相关控件。
     event.preventDefault();
     if (save.disabled) return;
     if (next.value !== repeated.value) {

@@ -6,6 +6,7 @@ from stock_robot.data.processing.peer_comparison_rules import valuation_date
 
 
 def market_cap_rank(snapshot: dict[str, Any], symbols: list[str], target: str) -> dict[str, Any]:
+    # 先核对目标标的及预期样本范围，再计算可验证的同行市值名次。
     snapshot = snapshot.get("market_cap_snapshot", snapshot)
     expected = set(symbols) | {target}
     base = {"rank": None, "total": 0, "pool_total": len(expected),

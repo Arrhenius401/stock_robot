@@ -28,6 +28,7 @@ def financial_progress(task: dict[str, Any]) -> dict[str, int]:
 
 
 def verify_financial_payload(payload: Any, task: dict[str, Any], symbol: str) -> dict[str, Any]:
+    # 复核财务任务返回的采集资料和派生筛选结论，无法重算时保留失败原因。
     if (not isinstance(payload, dict) or payload.get('symbol') != symbol
             or payload.get('as_of') != task['target_date']):
         raise StockResearchError('财务产物公司或研究日期不匹配')

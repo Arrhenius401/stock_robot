@@ -38,6 +38,7 @@ def resolve_cik(ticker: str) -> int:
 
 
 def parse_submissions(payload: dict[str, Any], limit: int = 5) -> list[dict[str, Any]]:
+    # 将 SEC 的近期公告各列对齐为逐份公告记录，再按公告时间组织结果。
     recent = payload.get("filings", {}).get("recent", {})
     cik = int(payload["cik"])
     rows = []
@@ -61,6 +62,7 @@ def parse_submissions(payload: dict[str, Any], limit: int = 5) -> list[dict[str,
 
 
 def fetch_filings(ticker: str) -> list[dict[str, Any]]:
+    # 解析证券对应的 CIK 并读取 SEC 公告列表，再为可用记录补全公告资料。
     cik = resolve_cik(ticker)
     response = collection_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",
                             headers={"User-Agent": USER_AGENT}, timeout=10)
