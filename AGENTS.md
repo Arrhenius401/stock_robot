@@ -18,7 +18,7 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 
 - 新功能、业务变化、跨模块重构和明显 UI 改动先确认方案。UI 改动还需确认预览，详见[实施与审查约定](docs/references/workflow.md)。
 - 使用已有项目文档记录实施中的修复、阶段和验收。独立小修复可以在改动说明中记录。
-- 设计、个人草稿、实施记录和预览分别放在 `docs/development/` 下的 `specs/`、`drafts/`、`plans/` 和 `previews/`，由 Git 忽略。阶段记录归入同一项目，完整研究及临时产物放 `tmp/`。
+- 设计、个人草稿、实施记录和预览分别放在 `docs/development/` 下的 `specs/`、`drafts/`、`plans/` 和 `previews/`，由 Git 忽略。阶段记录归入同一项目。投资研究结论保存在 `docs/research/`，关键复核脚本放在 `scripts/research/`，逐笔数据和临时实验留在 `tmp/`。
 - 检查范围随改动和风险确定，优先复用已有测试。先读取下表中适用的项目细则。
 - 推送、合并、发布及改写已有提交前，确认具备相应权限。
 - 在改动说明中记录关键决定和验证结果。
@@ -29,6 +29,7 @@ Python 3.11+，Pydantic v2、AkShare、pandas、SQLite、Jinja2、OpenAI/Anthrop
 
 | 任务 | 必须读取 |
 |---|---|
+| 投资研究、量化验证、选股策略、估值模型或深度分析 | 先读[投资研究总览](docs/research/README.md)和相关专题。开始前说明已有结论、失败尝试及本轮增量。结束时按[维护约定](docs/research/README.md#维护约定)更新受影响的专题和总览。 |
 | 新增或更换数据源（含备源） | [数据源接入规范](docs/开发与维护.md#接入新的数据源)。涉及下载文件时，同时读取 [采集原件规则](docs/references/python.md#采集原件) |
 | 修改 Python 源码或测试 | [Python 编码约定](docs/references/python.md) |
 | 运行检查/测试、修改测试资源、依赖/配置变化或提交 | [验证与提交检查](docs/references/verification.md) |

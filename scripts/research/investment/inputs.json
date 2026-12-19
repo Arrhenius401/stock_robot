@@ -1,0 +1,14 @@
+{
+  "tmp/a1/b2continuous/b3_plans.csv": "ac422c352485a92c499351e5d7a3ad7aced085d64732911edee53f23ea05d412",
+  "tmp/a1/thesis/combined/accounts.csv": "d3c4984784d9726985da0915d89e0417da19176b6ffb4e573d22174fb320a5ac",
+  "tmp/a1/thesis/five/exit_pairs.csv": "f0c8400b30e953600db407ce87999c739892dfa01b9962678e4a573c9941e3b4",
+  "tmp/a1/thesis/five/signals.csv": "273535922974a45188cd9ea2fd4aca4064ac5c20730ff2c0e04e4cfbcf43ceb5",
+  "tmp/a1/thesis/five/outcomes.csv": "833a9f59cdacc5a6952dd9c043b9c6fd4a4f14410960faa7f3ad358da21cc8bd",
+  "tmp/a1/thesis/five/paired.csv": "d9dd95f65c6976ac67e9a86988b2c58b15f9ffa649b701ea1cdb0325baccb6f3",
+  "tmp/a1/thesis/industry/source.csv": "dc4b80645e7ac8327942671a7e51971c0cb9cb1d5a9ca0533ad6e8ba2cfb6853",
+  "tmp/a1/thesis/advantage/replay.csv": "009099ffc122d24aa07f8b5d6cf9443d48e0f184549a91832ccffb76dc7eb365",
+  "tmp/historical-financial-research/accepted-full/manifest.json": "70ab50c4d82e6b412607054b7873d1820f7fa292ada343fe16f345336f083d42",
+  "tmp/historical-financial-research/accepted-full/orders.csv": "cf5d0687c010e8cd53e8508c1cc9fc2d48a6f0a754802d768050959f4ee08167",
+  "tmp/historical-financial-research/accepted-full/signals.csv": "c95993bbdb402a80bd3fd036b3912efe979c744b972657b022786ed4de160f40",
+  "tmp/historical-financial-research/accepted.sqlite": "7a1473eaaf4564816d10d88a73782f57ff66576ca949544f305bc78a37258518"
+}
