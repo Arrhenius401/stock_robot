@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from filelock import FileLock, Timeout
 
 from stock_robot.data.base import CollectionResult
+from stock_robot.data.collection_health import observe
 from stock_robot.data.collection_state import make_record, record_consistent
 from stock_robot.data.schemas import DataCollectionRecord
 from stock_robot.data.storage.source_files import json_digest, publish_source_json
@@ -68,6 +69,23 @@ def source_calendar(key: SourceKey, now: datetime) -> SourceCalendar | None:
     return None
 
 
+def _price_boundary(key: SourceKey, fetched: datetime) -> datetime | None:
+    """与日线截点保持一致。跨过可见窗口时，旧成功和旧失败都不能阻挡新行情。"""
+    if key == "international":
+        # 纽约日期减二的可见上限在当地午夜变化，需遵守夏令时。
+        local = fetched.astimezone(ZoneInfo("America/New_York"))
+        return datetime.combine(local.date() + timedelta(days=1), day_time.min, tzinfo=local.tzinfo)
+    if key == "domestic":
+        local = fetched.astimezone(ZoneInfo("Asia/Shanghai"))
+        close = local.replace(hour=15, minute=30, second=0, microsecond=0)
+        if close <= local:
+            close += timedelta(days=1)
+        if close.weekday() >= 5:
+            close += timedelta(days=7 - close.weekday())
+        return close
+    return None
+
+
 class GoldCollector:
     def __init__(
         self, config_dir: Path, rules: GoldRules | None = None, *,
@@ -104,7 +122,9 @@ class GoldCollector:
                 if next_update.tzinfo is None:
                     raise ValueError('来源下一更新时点必须含时区')
                 seconds = min(seconds, max(0, (next_update - now).total_seconds()))
-        return now + timedelta(seconds=seconds)
+        expiry = now + timedelta(seconds=seconds)
+        boundary = _price_boundary(key, now)
+        return min(expiry, boundary) if boundary else expiry
 
     def _snapshot_path(self, key: SourceKey, kind: str) -> Path:
         path = self._cache_path(key)
@@ -143,6 +163,9 @@ class GoldCollector:
             series.collection_record = record
             if record.result_state == "partial":
                 expiry = min(expiry, stored_at + timedelta(seconds=_RETRY_SECONDS))
+            # 也限制升级前缓存；采集可能在截点前启动、截点后才提交。
+            if boundary := _price_boundary(key, series.fetched_at):
+                expiry = min(expiry, boundary)
             return series, expiry
         except FileNotFoundError:
             return None
@@ -158,6 +181,9 @@ class GoldCollector:
             if (attempted.utcoffset() is None or not 0 <= (now - attempted).total_seconds() < _RETRY_SECONDS
                     or not record_consistent(record) or record.result_state != "failed"
                     or record.collected_at is not None):
+                return None
+            boundary = _price_boundary(key, attempted)
+            if boundary and now >= boundary:
                 return None
             return record.model_copy(update={"cache_status": "cache"}), attempted
         except FileNotFoundError:
@@ -185,6 +211,8 @@ class GoldCollector:
         if prior and prior.key == key and prior.unit == series.unit and prior.fetched_at > series.fetched_at:
             raise ValueError("已有较新的采集快照，拒绝迟到写入")
         expiry = expires_at or self.cache_expiry(key, now)
+        if boundary := _price_boundary(key, series.fetched_at):
+            expiry = min(expiry, boundary)
         if series.collection_record and series.collection_record.result_state == "partial":
             expiry = min(expiry, now + timedelta(seconds=_RETRY_SECONDS))
         payload = series.model_dump(mode="json")
@@ -193,7 +221,12 @@ class GoldCollector:
             "series": payload, "series_sha256": json_digest(payload),
         })
 
-    def _write_attempt(self, key: SourceKey, record: DataCollectionRecord, now: datetime) -> None:
+    def _write_attempt(self, key: SourceKey, record: DataCollectionRecord, now: datetime, *,
+                       started_at: datetime | None = None) -> None:
+        boundary = _price_boundary(key, started_at or now)
+        if boundary and now >= boundary:
+            # 请求期间已切换行情日，失败等待仅对旧一轮有效。
+            return
         stored_at = self._stored_at(key)
         if stored_at is not None and stored_at > now:
             logger.warning("黄金已有较新的成功记录，跳过迟到失败记录 %s", key)
@@ -223,7 +256,10 @@ class GoldCollector:
     def _reference(self, key: SourceKey, now: datetime, record: DataCollectionRecord,
                    latest: tuple[GoldSeries, datetime] | None,
                    complete: tuple[GoldSeries, datetime] | None) -> GoldSeries:
+        # 同一观察日优先完整历史；只有更晚的局部快照才优先展示，均仅供参考。
         snapshot = latest or complete
+        if latest and complete and latest[0].as_of and complete[0].as_of and complete[0].as_of >= latest[0].as_of:
+            snapshot = complete
         if snapshot is None:
             result = empty_series(key, now, record.error_message or "本次未取得有效数据")
         else:
@@ -234,7 +270,8 @@ class GoldCollector:
         result.collection_record = record
         return result
 
-    def _request(self, key: SourceKey, now: datetime, deadline: float) -> CollectionResult:
+    def _request(self, key: SourceKey, now: datetime, deadline: float,
+                 previous: GoldSeries | None = None) -> CollectionResult:
         from stock_robot.domains.gold.adapter import GoldSourceAdapter
 
         remaining = deadline - time.monotonic()
@@ -248,6 +285,7 @@ class GoldCollector:
                                         self.rules.historical_cache_seconds)
             return adapter.fetch_result("GOLD", key=key, now=now,
                                         timeout=min(self.rules.source_timeout_seconds, 30, remaining),
+                                        previous_price=previous.model_dump(mode="json") if key == "domestic" and previous else None,
                                         price_rules=self.rules.model_dump() if key in ("domestic", "international") else None)
         finally:
             _REQUEST_SLOTS.release()
@@ -310,8 +348,9 @@ class GoldCollector:
                 latest = self._read_cache(key, now)
                 complete = self._read_cache(key, now, "last_complete")
                 complete_from_latest = False
-                if complete is None and latest:
-                    latest_at_fetch = classify_gold(latest[0], None, latest[0].fetched_at, self.rules)
+                # 最近完整快照写失败时，latest 仍可能保存着更新、更完整的历史。
+                if latest and (complete is None or latest[0].fetched_at > complete[0].fetched_at):
+                    latest_at_fetch = classify_gold(latest[0], complete[0] if complete else None, latest[0].fetched_at, self.rules)
                     if latest_at_fetch == "complete":
                         preserved = latest[0].model_copy(deep=True)
                         preserved.collection_record = make_record(preserved.source, "complete", collected_at=preserved.fetched_at)
@@ -330,20 +369,21 @@ class GoldCollector:
                         value.collection_record = value.collection_record.model_copy(update={"cache_status": "cache"})
                         return value
                 try:
-                    value, record = self._validate_result(self._request(key, now, deadline), key)
+                    previous = complete[0] if complete else None
+                    value, record = self._validate_result(self._request(key, now, deadline, previous), key)
                     finished = clock_now()
                     if value is None:
                         if record.error_kind != "contract_error":
                             try:
-                                self._write_attempt(key, record, finished)
+                                self._write_attempt(key, record, finished, started_at=now)
                             except (OSError, ValueError, TypeError) as exc:
                                 logger.warning("黄金失败状态保存失败 %s: %s", key, exc)
                         return self._reference(key, now, record, latest, complete)
-                    previous = complete[0] if complete else None
                     state = classify_gold(value, previous, finished, self.rules)
                     if state not in ("complete", "partial"):
                         raise ValueError("黄金数据未通过有效性校验")
-                    if latest and latest[0].as_of and value.as_of and value.as_of < latest[0].as_of:
+                    if any(saved and saved[0].as_of and value.as_of and value.as_of < saved[0].as_of
+                           for saved in (latest, complete)):
                         raise ValueError("来源观察日期早于已保存的最新日期")
                     value.collection_record = make_record(value.source, state, diagnostic=record,
                                                           collected_at=value.fetched_at, cache_status="live")
@@ -368,7 +408,7 @@ class GoldCollector:
                     record = make_record(SOURCE_INFO[key][1], "failed", error_kind=kind, error_message=f"黄金来源采集失败（{type(exc).__name__}）")
                     if kind != "contract_error":
                         try:
-                            self._write_attempt(key, record, clock_now())
+                            self._write_attempt(key, record, clock_now(), started_at=now)
                         except (OSError, ValueError, TypeError) as cache_exc:
                             logger.warning("黄金失败状态保存失败 %s: %s", key, cache_exc)
                     return self._reference(key, now, record, latest, complete)
@@ -388,25 +428,22 @@ class GoldCollector:
             raise ValueError("黄金采集时间必须含时区")
         deadline = time.monotonic() + min(self.rules.total_timeout_seconds, 60)
         result = GoldCollection(generated_at=now)
-        pending = []
-        for key in self.sources:
-            if key == "global_reserves":
-                series = empty_series(key, now, "IMF 全球数量序列尚未通过接入验收；不使用美元估值替代数量")
-                series.collection_record = make_record(series.source, "failed", error_kind="unavailable", error_message=series.error or "不可用")
-                result.series[key] = series
-            else:
-                pending.append(key)
+        pending = list(self.sources)
         with ThreadPoolExecutor(max_workers=self.rules.max_workers, thread_name_prefix="gold-source") as pool:
             running: dict[Future[GoldSeries], SourceKey] = {}
+            started: dict[SourceKey, float] = {}
+            durations: dict[str, float] = {}
             while pending or running:
                 while pending and len(running) < self.rules.max_workers and time.monotonic() < deadline:
                     key = pending.pop(0)
+                    started[key] = time.monotonic()
                     running[pool.submit(self._collect_source, key, now, deadline, refresh)] = key
                 if not running:
                     break
                 completed, _ = wait(running, return_when=FIRST_COMPLETED)
                 for future in completed:
                     key = running.pop(future)
+                    durations[key] = time.monotonic() - started[key]
                     try:
                         result.series[key] = future.result()
                     except Exception as exc:  # noqa: BLE001 — 单来源隔离，不阻断整份黄金报告
@@ -422,4 +459,7 @@ class GoldCollector:
         if any(series.status != "ok" or (series.collection_record and series.collection_record.result_state != "complete") for series in result.series.values()):
             result.notes.append("部分来源缺失、数据不完整或更新失败；旧值保留原观察和采集日期")
         result.generated_at = now + timedelta(seconds=max(0, time.monotonic() - (deadline - min(self.rules.total_timeout_seconds, 60))))
+        for key, series in result.series.items():
+            if series.collection_record:
+                observe(self.directory.parent, "gold", key, series.collection_record, durations.get(key, 0))
         return result

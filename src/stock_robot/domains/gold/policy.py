@@ -38,16 +38,27 @@ def _finite(value: object, *, positive: bool = False) -> bool:
     )
 
 
+def _matches_source(series: GoldSeries, primary: str) -> bool:
+    if series.source == primary:
+        return True
+    if series.key not in {"domestic", "international"}:
+        return False
+    from stock_robot.domains.gold import domestic_backup, international_backup
+
+    provider = domestic_backup if series.key == "domestic" else international_backup
+    parser = "eastmoney-au9999-csv" if series.key == "domestic" else "wscn-xauusd"
+    return (series.source, series.source_url, series.parser) == (provider.SOURCE, provider.URL, parser)
+
+
 def _valid(series: GoldSeries, now: datetime) -> bool:
     # 统一检查来源、时间和数据类型约束，确保行情与储备序列各自符合所需的质量规则。
     info = SOURCE_INFO.get(series.key)
     if (
         info is None
-        or series.key == "global_reserves"
         or series.status != "ok"
         or series.unit != info[3]
-        or series.source != info[1]
-        or series.frequency != ("monthly" if series.key == "china_reserves" else "daily")
+        or not _matches_source(series, info[1])
+        or series.frequency != ("monthly" if series.key in ("global_reserves", "china_reserves") else "daily")
         or series.fetched_at.utcoffset() is None
         or series.fetched_at > now
     ):
@@ -83,7 +94,13 @@ def _valid(series: GoldSeries, now: datetime) -> bool:
     days = _dates(series)
     if len(set(days)) != len(days) or any(day > now.date() for day in days):
         return False
-    if series.key == "china_reserves":
+    if series.key == "global_reserves":
+        # 历史候选、单一国家或以美元计价的快照都不满足官方世界数量口径。
+        from stock_robot.domains.gold.imf_reserves import verified_identity
+
+        if not verified_identity(series):
+            return False
+    if series.key in ("global_reserves", "china_reserves"):
         # 官方储备是月末数量；同月多条或非月末不可用于重建月度序列。
         months = [(day.year, day.month) for day in days]
         if len(set(months)) != len(months) or any((day + timedelta(days=1)).month == day.month for day in days):
@@ -92,8 +109,8 @@ def _valid(series: GoldSeries, now: datetime) -> bool:
 
 
 def _covers_request(series: GoldSeries, days: list[date], now: datetime, rules: GoldRules) -> bool:
-    if series.key == "china_reserves":
-        if len(days) <= rules.reserve_main_months or days[0].year > now.year - 1 or days[0].month != 1:
+    if series.key in ("global_reserves", "china_reserves"):
+        if len(days) <= rules.reserve_main_months or days[0] > _request_cutoff(series, now).replace(day=31):
             return False
         return all(b.year * 12 + b.month - (a.year * 12 + a.month) == 1 for a, b in pairwise(days))
 
@@ -110,6 +127,8 @@ def _covers_request(series: GoldSeries, days: list[date], now: datetime, rules: 
 
 
 def _request_cutoff(series: GoldSeries, now: datetime) -> date:
+    if series.key == "global_reserves":
+        return date(now.year - 2, 1, 1)
     if series.key == "china_reserves":
         return date(now.year - 1, 1, 1)
     # 来源当前请求五年加30天；变化分位来源再向前取220天用于预热。
@@ -126,7 +145,7 @@ def classify_gold(
     days = _dates(series)
     max_age = (
         rules.reserves_max_age_days
-        if series.key == "china_reserves"
+        if series.key in ("global_reserves", "china_reserves")
         else rules.fx_max_age_days
         if series.key in ("dollar", "fx")
         else rules.daily_max_age_days
@@ -137,6 +156,8 @@ def classify_gold(
         previous_days = _dates(previous)
         cutoff = _request_cutoff(series, now)
         required = {day for day in previous_days if day >= cutoff}
-        if days[-1] < previous_days[-1] or not required.issubset(days):
+        # 不同国际报价商的节假日可能不同。各自校验完整窗口，不用另一家的日历补行。
+        same_calendar = series.key != "international" or previous.source == series.source
+        if days[-1] < previous_days[-1] or (same_calendar and not required.issubset(days)):
             return "partial"
     return "complete"

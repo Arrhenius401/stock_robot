@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 import requests
 
 from stock_robot.data.storage.source_files import SourceFileReceipt
+from stock_robot.domains.gold import imf_reserves
 from stock_robot.domains.gold.models import (
     GoldBar,
     GoldObservation,
@@ -54,7 +55,7 @@ SOURCE_INFO: dict[str, tuple[str, str, str, str]] = {
     'fx': ('美元兑人民币参考汇率', '美联储 H.10', 'https://www.federalreserve.gov/releases/h10/Hist/dat00_ch.htm', '人民币/美元'),
     'china_reserves': ('中国官方黄金储备数量', '国家外汇管理局', 'https://www.safe.gov.cn/safe/gfcbzc/', '万盎司'),
     'holdings': ('北美ETF资金样本（SPDR）', 'SPDR GLD Historical Archive', 'https://www.spdrgoldshares.com/usa/gld/', '吨'),
-    'global_reserves': ('全球已披露官方黄金持有量', 'IMF IRFCL 候选', 'https://data.imf.org/en/Resource-Pages/IMF-API', '数量口径未验收'),
+    'global_reserves': ('全球已披露官方黄金持有量', imf_reserves.SOURCE, imf_reserves.URL, '万盎司'),
 }
 
 
@@ -369,10 +370,10 @@ def parse_spdr(content: bytes, *, reader: str = 'auto') -> tuple[list[GoldObserv
     return _holdings_points(sheets), parser, notes
 
 
-def _fetch(url: str, *, data: dict[str, str] | None = None) -> bytes:
+def _fetch(url: str, *, data: dict[str, str] | None = None, timeout: float = 15) -> bytes:
     headers = {'User-Agent': 'Mozilla/5.0', 'Referer': 'https://www.sge.com.cn/sjzx/mrhq',
                'X-Requested-With': 'XMLHttpRequest'}
-    response = requests.post(url, data=data, headers=headers, timeout=15) if data is not None else requests.get(url, headers=headers, timeout=15)
+    response = requests.post(url, data=data, headers=headers, timeout=timeout) if data is not None else requests.get(url, headers=headers, timeout=timeout)
     response.raise_for_status()
     return response.content
 
@@ -387,60 +388,8 @@ def _published(content: bytes) -> datetime | None:
     return None
 
 
-def _price_bars(key: SourceKey, now: datetime, cutoff: date, url: str,
-                rules: GoldRules) -> tuple[list[GoldBar], str]:
-    # 优先读取对应市场的行情主源，并按收盘时点判断完整日线，再决定是否使用备源。
-    from stock_robot.domains.gold.policy import classify_gold
-
-    primary: list[GoldBar] = []
-    parser = 'sge-json' if key == 'domestic' else 'sina-jsonp'
-    primary_error: Exception | None = None
-    try:
-        primary = (parse_sge(_fetch(url, data={'instid': 'Au99.99'}), start=cutoff)
-                   if key == 'domestic' else parse_sina(_fetch(url), start=cutoff))
-    except (requests.RequestException, ValueError) as error:
-        primary_error = error
-        logger.warning("黄金行情主路径失败 %s: %s", key, type(error).__name__)
-
-    local = now.astimezone(ZoneInfo('Asia/Shanghai'))
-    completed = local.date() if (local.hour, local.minute) >= (15, 30) else local.date() - timedelta(days=1)
-    if key == 'international':
-        completed = now.astimezone(ZoneInfo('America/New_York')).date() - timedelta(days=2)
-
-    def state(bars: list[GoldBar]) -> str:
-        series = empty_series(key, now, '')
-        series.status = 'ok'
-        series.bars = [bar for bar in bars if bar.trade_date <= completed or bar.trade_date > now.date()]
-        return classify_gold(series, None, now, rules)
-
-    if state(primary) == 'complete':
-        return primary, parser
-    try:
-        import akshare as ak
-
-        frame: Any = (ak.spot_hist_sge(symbol='Au99.99') if key == 'domestic'
-                      else ak.futures_foreign_hist(symbol='XAU'))
-        backup = _deduplicate([
-            GoldBar(trade_date=_day(row['date']), open=_number(row['open']),
-                    high=_number(row['high']), low=_number(row['low']), close=_number(row['close']))
-            for row in frame.to_dict('records') if cutoff <= _day(row['date'])
-        ], 'trade_date')
-        closes = {bar.trade_date: bar.close for bar in primary}
-        if any(abs(bar.close - closes[bar.trade_date]) > 0.005
-               for bar in backup if bar.trade_date <= completed and bar.trade_date in closes):
-            raise SourceParseError('黄金备用行情与现有收盘不一致')
-        if state(backup) == 'complete' and max((bar.trade_date for bar in backup if bar.trade_date <= completed), default=date.min) >= max(
-                (bar.trade_date for bar in primary if bar.trade_date <= completed), default=date.min):
-            return backup, f'akshare-{parser}'
-    except Exception as error:  # noqa: BLE001 — 隔离 AkShare 备用接口
-        logger.warning("黄金行情备用路径失败 %s: %s", key, type(error).__name__)
-    if primary_error is not None:
-        raise primary_error
-    return primary, parser
-
-
 def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *, historical_cache_seconds: int = 2592000,
-                 price_rules: dict[str, Any] | None = None) -> dict[str, Any]:
+                 price_rules: dict[str, Any] | None = None, previous_price: dict[str, Any] | None = None) -> dict[str, Any]:
     """在可终止进程中运行；整个来源的多请求也受父进程单源预算约束。"""
     now = datetime.fromisoformat(now_iso)
     cutoff = date(now.year - 5, now.month, min(now.day, calendar.monthrange(now.year - 5, now.month)[1])) - timedelta(days=30)
@@ -448,14 +397,13 @@ def fetch_source(key: SourceKey, now_iso: str, history_dir: str | None = None, *
     result.status, result.error = 'ok', None
     url = result.source_url
     if key == 'global_reserves':
-        return empty_series(key, now, 'IMF 全球数量序列尚未通过接入验收；未自动扫描国家或以美元估值替代数量').model_dump(mode='json')
-    if key == 'domestic':
-        result.bars, result.parser = _price_bars(key, now, cutoff, url, GoldRules.model_validate(price_rules or {}))
-    elif key == 'international':
-        endpoint = 'https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_XAU=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=XAU'
-        result.bars, result.parser = _price_bars(key, now, cutoff, endpoint, GoldRules.model_validate(price_rules or {}))
-        result.notes.append('新浪页面标注CFD参考行情，非官方基准价')
-        result.metadata['request_url'] = endpoint
+        return imf_reserves.fetch_reserves(now, history_dir).model_dump(mode="json")
+    if key in ('domestic', 'international'):
+        from stock_robot.domains.gold.price_history import collect_prices
+
+        collect_prices(result, cutoff, GoldRules.model_validate(price_rules or {}), previous_price, history_dir)
+        if result.status == 'unavailable':
+            return result.model_dump(mode='json')
     elif key == 'real_yield':
         points = []
         for year in range(now.year, now.year - 7, -1):

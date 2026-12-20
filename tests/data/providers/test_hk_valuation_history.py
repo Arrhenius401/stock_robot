@@ -21,7 +21,7 @@ def history_context(count=130):
     prices = [PriceData(symbol="00700.HK", trade_date=day, open=10, high=10, low=10,
                         close=10, volume=10) for day in trading]
     return AnalysisContext(symbol="00700.HK", name="腾讯", market="hk",
-                           collected_at=datetime(2026, 5, 10, tzinfo=UTC),
+                           collected_at=datetime.combine(trading[-1], datetime.max.time(), tzinfo=UTC),
                            valuation_data=valuation, price_data=prices)
 
 

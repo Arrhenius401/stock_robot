@@ -52,6 +52,7 @@ def _test_defaults(mocker, tmp_path_factory):
     mocker.patch("stock_robot.data.providers.a_valuation_history._query_baostock", side_effect=ConnectionError("mock: BaoStock unavailable"))
     mocker.patch("stock_robot.data.providers.us_sec._source_cache", side_effect=source_cache)
     mocker.patch("stock_robot.data.providers.us_sec.get", side_effect=ConnectionError("mock: SEC unavailable"))
+    mocker.patch("stock_robot.data.providers.hk_ths_financial.get", side_effect=ConnectionError("mock: 同花顺港股财报不可用"))
     mocker.patch("stock_robot.data.providers.fx_rates._source_cache", side_effect=source_cache)
     mocker.patch("stock_robot.data.providers.fx_rates._request", side_effect=ConnectionError("mock: FX unavailable"))
     mocker.patch("stock_robot.data.providers.fx_rates._request_ecb", side_effect=ConnectionError("mock: ECB unavailable"))

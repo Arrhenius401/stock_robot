@@ -205,7 +205,7 @@ class IndexReportBuilder:
             commentary_status=("not_requested" if not ctx.extra_analysis_enabled else
                                "disabled" if sample_count >= 60 else "insufficient"),
             disclaimer=[p.replace("指标、评分及观察结论", "指标及观察结论") for p in build_disclaimer()],
-            tag_technical=tags.get("index_technical", "shake") if ctx.extra_analysis_enabled else None,
+            tag_technical=tags.get("index_technical", "shake") if ctx.extra_analysis_enabled and sample_count else None,
             tag_valuation=tags.get("index_valuation", "invalid") if ctx.extra_analysis_enabled else None,
             tag_capital=tags.get("index_capital_flow", "neutral") if ctx.extra_analysis_enabled else None,
             tag_macro=tags.get("index_macro", "na") if ctx.extra_analysis_enabled else None,

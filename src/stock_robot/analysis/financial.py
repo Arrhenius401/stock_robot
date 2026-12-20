@@ -74,6 +74,9 @@ class FinancialAnalyzer(AnalysisModule):
                 f"{latest.net_margin_basis}；期间 {latest.period_start or '未记录'} 至 {latest.fiscal_quarter}；"
                 f"来源 {latest.field_sources.get('net_profit') or latest.financial_source or latest.reporting_basis or '未记录'}"
             )
+        delay = context.hk_disclosures.get("delay")
+        if delay:
+            metrics["disclosure_delay"] = f"港交所披露易 {delay['date']} 公告确认{delay['period']}业绩延期刊发。"
         dividend = context.valuation_data
         if dividend is not None and dividend.dividend_yield is not None:
             metrics["dividend_yield_basis"] = (

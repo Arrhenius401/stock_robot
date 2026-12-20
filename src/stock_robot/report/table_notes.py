@@ -212,6 +212,8 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
         label = metric_display_name(key)
         shown[label] = format_metric_value(key, value)
     if dimension == "financial":
+        if metrics.get("disclosure_delay"):
+            notes.append(str(metrics["disclosure_delay"]))
         if metrics.get("revenue_period"):
             notes.append(f"营业收入、净利润为单季数据（截至{metrics['revenue_period']}）。")
         if metrics.get("common_equity") is not None:
@@ -302,7 +304,7 @@ def prepare_table(dimension: str, metrics: dict[str, Any], *,
             elif "不足" in limitation or "冲突" in limitation:
                 notes.append("部分同期样本不足或冲突，不作趋势判断。")
     elif dimension == "technical" and "volume_ratio" in metrics:
-        notes.append("前复权；量比比较近 5 日与此前 20 日均量。")
+        notes.append("量比比较近 5 日与此前 20 日均量。")
     elif dimension == "valuation":
         notes = compact_valuation_notes([
             *(details or []), *metrics.get("valuation_details", []),
@@ -346,6 +348,7 @@ def _note_fields(text: str, dimension: str) -> list[str]:
             return ["market_cap"]
         return ["pe_ttm", "pb", "ps_ttm"]
     groups = [
+        (("业绩延期刊发",), ["report_period", "latest_quarter"]),
         (("年度现金流期间",), ["capital_expenditure_latest", "free_cash_flow_latest"]),
         (("普通权益",), ["common_equity"]),
         (("ROE",), ["roe"]),

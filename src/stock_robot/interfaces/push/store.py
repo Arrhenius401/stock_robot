@@ -98,7 +98,7 @@ class PushStore:
                               "queued_at": "TEXT NOT NULL DEFAULT ''", "started_at": "TEXT", "finished_at": "TEXT",
                               "processed": "INTEGER NOT NULL DEFAULT 0", "current_symbol": "TEXT",
                               "subscription_snapshot": "TEXT NOT NULL DEFAULT '{}'", "ran_at": "REAL",
-                              "owner_pid": "INTEGER"},
+                              "owner_pid": "INTEGER", "restricted": "TEXT NOT NULL DEFAULT '[]'"},
             }
             for table, fields in additions.items():
                 columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
@@ -181,17 +181,23 @@ class PushStore:
         with self._get_conn() as conn:
             conn.execute("UPDATE push_runs SET current_symbol=? WHERE id=?", (symbol, run_id))
 
-    def advance_run(self, run_id: int, *, success: bool, failure: str | None = None) -> None:
+    def advance_run(self, run_id: int, *, success: bool, failure: str | None = None,
+                    restricted: str | None = None) -> None:
         with self._get_conn() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT failures FROM push_runs WHERE id=?", (run_id,)).fetchone()
+            row = conn.execute("SELECT failures,restricted FROM push_runs WHERE id=?", (run_id,)).fetchone()
             if row is None:
                 raise ValueError("运行记录不存在")
             failures = json.loads(row[0])
             if failure:
                 failures.append(failure)
-            conn.execute("UPDATE push_runs SET processed=processed+1,ok=ok+?,failures=?,current_symbol=NULL WHERE id=?",
-                         (int(success), json.dumps(failures, ensure_ascii=False), run_id))
+            # 已送达的受限报告单列，旧库中的发送成功数和失败统计保持原义。
+            limited = json.loads(row[1])
+            if restricted:
+                limited.append(restricted)
+            conn.execute("UPDATE push_runs SET processed=processed+1,ok=ok+?,failures=?,restricted=?,current_symbol=NULL WHERE id=?",
+                         (int(success), json.dumps(failures, ensure_ascii=False),
+                          json.dumps(limited, ensure_ascii=False), run_id))
 
     def finish_run(self, run_id: int, *, error: str | None = None) -> dict[str, Any]:
         with self._get_conn() as conn:
@@ -265,6 +271,7 @@ class PushStore:
                 "finished_at": row["finished_at"], "total": row["total"],
                 "processed": row["processed"], "ok": row["ok"],
                 "current_symbol": row["current_symbol"], "failures": json.loads(row["failures"]),
+                "restricted": json.loads(row["restricted"]),
                 "subscription_snapshot": json.loads(row["subscription_snapshot"])}
 
 

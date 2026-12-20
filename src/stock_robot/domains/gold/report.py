@@ -181,9 +181,19 @@ def _macro_summary(by_key: dict[str, dict[str, Any]]) -> str:
     if longer is not None and shorter is not None and longer * shorter < 0:
         long_label, short_label = ("增加", "减少") if longer > 0 else ("减少", "增加")
         overview.append(f"SPDR 黄金 ETF 持仓在较长窗口{long_label}、较短窗口{short_label}。")
-    reserves = by_key.get("china_reserves", {})
-    if all((change := _current_change(reserves, window)) is not None and change > 0 for window in ("main", "marginal")):
-        overview.append("中国官方黄金储备在两个窗口均增加。")
+    # 全球汇总已经包含中国，摘要只使用一组观察。失效时退回标明范围的中国数据。
+    for key, name in (("global_reserves", "全球已披露官方黄金持有量"), ("china_reserves", "中国官方黄金储备")):
+        reserves = by_key.get(key, {})
+        longer, shorter = (_current_change(reserves, window) for window in ("main", "marginal"))
+        if longer is None or shorter is None:
+            continue
+        if longer > 0 and shorter > 0:
+            overview.append(f"{name}在两个窗口均增加。")
+        elif longer < 0 and shorter < 0:
+            overview.append(f"{name}在两个窗口均减少。")
+        elif longer * shorter < 0:
+            overview.append(f"{name}在长短两个窗口变化方向不同。")
+        break
 
     return " ".join(overview)
 
@@ -195,6 +205,7 @@ def macro_table(observations: list[dict[str, Any]]) -> tuple[list[str], list[lis
         ("较长窗口变化", "较短窗口变化"): ["表中的「日」指各指标自己的观察日。"]
     }
     sample_notes = {
+        "global_reserves": "IMF 世界汇总按月末金衡盎司统计，含中国。存量变化不等同于净购金，历史值可能修订。",
         "china_reserves": "中国官方黄金储备是单一国家的月度数据。",
         "holdings": "SPDR为单只黄金ETF样本，不代表全球资金总体或持有人所在地。",
     }
@@ -247,6 +258,12 @@ def _next_lines(domestic: dict[str, Any], international: dict[str, Any], holding
     return [*(lines or ["等待新行情和宏观数据更新，再比较各指标的变化。"]), ""]
 
 
+def international_label(market: dict[str, Any]) -> str:
+    from stock_robot.domains.gold.international_backup import SOURCE
+
+    return "国际 XAU/USD" if market.get("source") == SOURCE else "国际 XAU（CFD）"
+
+
 def render_gold_markdown(payload: dict[str, Any]) -> str:
     """共用客观内容；黄金简报另外保留既有规则摘要与后续观察。"""
     from stock_robot.domains.gold.objective import gold_content
@@ -260,7 +277,7 @@ def render_gold_markdown(payload: dict[str, Any]) -> str:
     sections = content.document["sections"]
     markets = _mapping(payload.get("markets"))
     domestic, international = _mapping(markets.get("domestic")), _mapping(markets.get("international"))
-    pairs = [("国内 Au99.99", domestic), ("国际 XAU（CFD）", international)]
+    pairs = [("国内 Au99.99", domestic), (international_label(international), international)]
     rules = _mapping(payload.get("rules_snapshot"))
     fast, slow, slope = (str(rules.get(key, default)) for key, default in (("ma_fast", 20), ("ma_slow", 60), ("ma_slope_window", 20)))
     sections[1]["title"] = "一、行情与本期摘要"

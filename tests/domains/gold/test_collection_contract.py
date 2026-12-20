@@ -7,6 +7,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 
+import pytest
+
 from stock_robot.data.base import CollectionResult
 from stock_robot.data.collection_state import make_record
 from stock_robot.data.schemas import DataCollectionRecord
@@ -15,6 +17,13 @@ from stock_robot.domains.gold.models import GoldObservation, GoldRules, GoldSeri
 from stock_robot.domains.gold.sources import empty_series
 
 NOW = datetime(2026, 10, 26, 10, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def isolate_primary_price_paths(monkeypatch):
+    # 本文件只模拟上金所和新浪的原始请求，禁止意外联网取得另一份历史。
+    for path in ("domestic_backup.fetch_domestic", "international_backup.fetch_international"):
+        monkeypatch.setattr("stock_robot.domains.gold." + path, lambda *a, **kw: [])
 
 
 def record(series: GoldSeries) -> DataCollectionRecord:
@@ -27,6 +36,145 @@ def sample(key):
     series.status, series.error = "ok", None
     series.observations = [GoldObservation(observation_date=date(2026, 10, 23), value=100)]
     return series.model_dump(mode="json")
+
+
+def _sge_rows(start, end, *, skip=None, contract="Au99.99", revised=False):
+    # 上金所 2026-12-18 日表实测列序。加权均价故意取不同值，防止把均价当收盘。
+    rows = [["日期", "合约", "开盘价", "最高价", "最低价", "收盘价", "涨跌（元）", "涨跌幅", "加权平均价"]]
+    for offset in range((end - start).days + 1):
+        day = end - timedelta(days=offset)
+        if day != skip:
+            rows.append([day.isoformat(), contract, "100.5" if revised else "100", "101", "99", "100", "0", "0%", "99.8"])
+    return "".join(f"<tr><td>{'</td><td>'.join(row)}</td></tr>" for row in rows).encode()
+
+
+def _direct_source(module, function, kwargs, *, timeout):
+    from stock_robot.domains.gold.sources import fetch_source
+
+    return fetch_source(**kwargs)
+
+
+def test_domestic_increment_verifies_overlap_and_keeps_full_calibration(tmp_path, monkeypatch):
+    from stock_robot.domains.gold import sources
+
+    day = NOW.date()
+    previous = day - timedelta(days=1)
+    full = [[(day - timedelta(days=i)).isoformat(), 100, 100, 99, 101] for i in range(1850, 0, -1)]
+    calls = []
+
+    def fetch(url, **kwargs):
+        calls.append(url)
+        if "Dailyhq" in url:
+            return json.dumps({"time": full}).encode()
+        return _sge_rows(day - timedelta(days=18), day)
+
+    monkeypatch.setattr(sources, "_fetch", fetch)
+    collector = GoldCollector(tmp_path, sources=["domestic"], request_executor=_direct_source)
+    first = collector.collect(now=NOW - timedelta(days=1)).series["domestic"]
+    assert record(first).result_state == "complete" and first.as_of == previous
+    updated = collector.collect(now=NOW, refresh=True).series["domestic"]
+    assert len(calls) == 2 and "quotation_daily_new" in calls[-1]
+    assert record(updated).result_state == "complete" and updated.as_of == day
+    assert updated.bars[-1].close == 100 and len(updated.bars) == len(full) + 1
+    assert updated.metadata["full_checked_at"] == first.fetched_at.isoformat()
+
+    # 价格修订或重叠缺口出现后，必须回到全量接口。不能就地拼接或覆盖完整快照。
+    def conflict(url, **kwargs):
+        calls.append(url)
+        if "Dailyhq" in url:
+            raise TimeoutError("敏感参数")
+        return _sge_rows(day - timedelta(days=18), day, revised=True)
+
+    monkeypatch.setattr(sources, "_fetch", conflict)
+    fallback = collector.collect(now=NOW + timedelta(minutes=1), refresh=True).series["domestic"]
+    assert "Dailyhq" in calls[-1]
+    assert fallback.status == "stale" and fallback.fetched_at == updated.fetched_at
+    assert fallback.bars == updated.bars and record(fallback).result_state == "failed"
+    assert record(fallback).sources[0]["error_kind"] == "mismatch"
+    assert "敏感参数" not in str(record(fallback))
+
+
+@pytest.mark.parametrize("recheck", ["timeout", "older", "truncated"])
+def test_verified_increment_survives_unsuccessful_recheck(tmp_path, monkeypatch, recheck):
+    from stock_robot.domains.gold import sources
+
+    # 12/18 收盘后仅日表先更新至 12/17，其余渠道超时或仍停留在 12/16。
+    now = datetime(2026, 12, 18, 10, tzinfo=UTC)
+    last = now.date() - timedelta(days=1)
+    history = [[(last - timedelta(days=i)).isoformat(), 100, 100, 99, 101] for i in range(1849, 0, -1)]
+    initial = True
+
+    def fetch(url, **kwargs):
+        if "Dailyhq" in url:
+            if initial or recheck == "older":
+                return json.dumps({"time": history}).encode()
+            if recheck == "truncated":
+                return json.dumps({"time": history[-1:]}).encode()
+        if "quotation_daily_new" in url:
+            return _sge_rows(now.date() - timedelta(days=18), last)
+        raise TimeoutError
+
+    monkeypatch.setattr(sources, "_fetch", fetch)
+    collector = GoldCollector(tmp_path, sources=["domestic"], request_executor=_direct_source)
+    first = collector.collect(now=now - timedelta(days=2)).series["domestic"]
+    initial = False
+    selected = collector.collect(now=now, refresh=True).series["domestic"]
+    assert selected.as_of == last and len(selected.bars) == len(history) + 1
+    assert selected.metadata["full_checked_at"] == first.fetched_at.isoformat()
+    assert selected.parser == "sge-daily"
+
+
+def test_domestic_missing_overlap_forces_full_recheck_and_preclose_cache_expires(tmp_path, monkeypatch):
+    from stock_robot.domains.gold import sources
+
+    day = NOW.date()
+    start = day - timedelta(days=1850)
+    history = [[(start + timedelta(days=i)).isoformat(), 100, 100, 99, 101] for i in range(1851)]
+
+    def fetch(url, **kwargs):
+        if "Dailyhq" in url:
+            return json.dumps({"time": history}).encode()
+        return _sge_rows(day - timedelta(days=18), day, skip=day - timedelta(days=2))
+
+    monkeypatch.setattr(sources, "_fetch", fetch)
+    collector = GoldCollector(tmp_path, sources=["domestic"], request_executor=_direct_source)
+    # 北京时间 15:00 的普通缓存必须在收盘后失效，缺行不能直接续接。
+    before = collector.collect(now=NOW - timedelta(hours=3)).series["domestic"]
+    assert before.as_of == day - timedelta(days=1)
+    verified = collector.collect(now=NOW).series["domestic"]
+    assert verified.as_of == day and record(verified).result_state == "complete"
+    assert record(verified).sources[0]["error_kind"] == "mismatch"
+    assert verified.parser == "sge-json" and len(verified.bars) == len(history)
+
+
+def test_domestic_cold_start_can_use_daily_table_but_not_another_contract(tmp_path, monkeypatch):
+    import requests
+
+    from stock_robot.domains.gold import sources
+    from stock_robot.domains.gold.service import GoldService
+
+    day = NOW.date()
+    contract = "Au99.99"
+
+    def fetch(url, **kwargs):
+        if "Dailyhq" in url:
+            raise requests.Timeout("上游敏感参数")
+        return _sge_rows(day - timedelta(days=18), day, contract=contract)
+
+    monkeypatch.setattr(sources, "_fetch", fetch)
+    collector = GoldCollector(tmp_path, sources=["domestic"], request_executor=_direct_source)
+    service = GoldService(config={}, collector=collector)
+    payload = service.run(now=NOW, save=False, objective=True)
+    assert payload["status"] == "partial"
+    assert payload["markets"]["domestic"]["latest_close"] == 100
+    assert payload["markets"]["domestic"]["indicators"]["ma20"] is None
+    assert payload["sources"][0]["collection_record"]["result_state"] == "partial"
+    assert "核心行情" in payload["markdown"].split("##", 1)[0]
+    assert "超时" in payload["markdown"] and "敏感参数" not in str(payload)
+    contract = "iAu99.99"
+    rejected = collector.collect(now=NOW + timedelta(minutes=1), refresh=True).series["domestic"]
+    assert rejected.status == "stale" and record(rejected).result_state == "failed"
+    assert "校验失败" in record(rejected).error_message
 
 
 def test_failure_wait_and_force_refresh(tmp_path):

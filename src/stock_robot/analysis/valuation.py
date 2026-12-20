@@ -12,6 +12,7 @@ from stock_robot.analysis.valuation_rules import (
     valuation_snapshot_dates,
 )
 from stock_robot.core.numbers import is_finite_number, is_positive_finite
+from stock_robot.data.processing.valuation_history import uses_measured_history
 from stock_robot.data.schemas import AnalysisContext, AnalysisResult, SufficiencyLevel
 
 _SCORING_APPLICABILITY_KEYS = ("pe_ttm", "pb")
@@ -91,12 +92,14 @@ class ValuationAnalyzer(AnalysisModule):
         if context.market == "hk":
             metrics["market_cap"] = latest.market_cap if latest else None
             metrics["display_currency"] = "CNY"
-        if context.market in {"hk", "us"} or (latest is not None and latest.history_source.startswith(("百度", "东财"))):
+        if uses_measured_history(context):
             snapshot_dates = valuation_snapshot_dates(context)
             metrics.update(pe_as_of=snapshot_dates["pe_ttm"], pb_as_of=snapshot_dates["pb"],
                            ps_as_of=snapshot_dates["ps_ttm"])
             metrics["historical_valuation_applicability"] = {
-                key: {"applicable": metrics[key] is not None}
+                key: {"applicable": metrics[key] is not None,
+                      **({"reason": "仅作历史参考"} if "price" in context.reference_data
+                         and not context.price_data else {})}
                 for key in ("pe_percentile", "pb_percentile")
             }
             notes = metrics["valuation_notes"]

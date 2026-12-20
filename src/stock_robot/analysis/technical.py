@@ -19,6 +19,11 @@ class TechnicalAnalyzer(AnalysisModule):
         context = cny_context(context)
         prices = context.price_data or []
         if not prices:
+            reference = context.reference_data.get("price")
+            if reference and reference.price_data:
+                end = max(row.trade_date for row in reference.price_data)
+                return AnalysisResult(dimension=self.dimension, status="unavailable",
+                                      summary=f"{end} 之后无有效日线，当前技术指标不可用。", metrics={})
             return AnalysisResult(dimension=self.dimension, status="unavailable",
                                   summary="行情数据不可用", metrics={})
 

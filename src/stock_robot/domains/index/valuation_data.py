@@ -1,11 +1,13 @@
 """策略指数公开官方估值：实际交易日 PE 与独立月度快照。"""
 import logging
+import ssl
+import tempfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from stock_robot.data.collection_runtime import get as collection_get
-from stock_robot.data.schemas import IndexValuationData
+from stock_robot.data.schemas import IndexClosePriceData, IndexValuationData
 from stock_robot.domains.index.strategy_data import StrategyDataProvider, finite_number
 
 logger = logging.getLogger(__name__)
@@ -17,6 +19,45 @@ CURRENT_NAMES = {
 }
 CURRENT_PE_BASIS = "官方当前PE（来源字段pe，口径未声明）"
 CSI_MONTHLY_PE_SOURCE = "中证指数日频滚动PE（计算用股本，取每月末交易日）"
+SW_DAILY_URL = "https://www.swsresearch.com/institute-sw/api/index_analysis/index_analysis_report/"
+
+
+def sw_daily_closes(symbol: str, end: date) -> list[IndexClosePriceData]:
+    """申万一级行业日报与历史趋势为同机构不同接口。日报仅披露收盘，不能推算高低价。"""
+    start = end - timedelta(days=1835)
+    params = {"page": 1, "page_size": 1500, "index_type": "一级行业", "type": "DAY",
+              "start_date": start.isoformat(), "end_date": end.isoformat(), "swindexcode": symbol}
+    # 申万服务端可能缺中间证书。复用系统信任链，保持主机名与证书校验。
+    with tempfile.TemporaryDirectory(prefix="sw-trust-") as folder:
+        bundle = Path(folder) / "ca.pem"
+        authorities = ssl.create_default_context().get_ca_certs(binary_form=True)
+        bundle.write_text("".join(ssl.DER_cert_to_PEM_cert(cert) for cert in authorities), encoding="ascii")
+        response = collection_get(SW_DAILY_URL, params=params, headers={"User-Agent": "Mozilla/5.0"},
+                                  verify=str(bundle), timeout=(3, 6))
+    response.raise_for_status()
+    payload = response.json()
+    data = payload["data"]
+    rows = data["results"]
+    if str(payload.get("code")) != "200" or not isinstance(rows, list) or data.get("count") != len(rows) or data.get("next"):
+        raise ValueError("申万日报响应无效或分页不完整")
+    values: dict[date, float] = {}
+    for row in rows:
+        day = _date(str(row["bargaindate"])[:10])
+        close = _positive(row["closeindex"])
+        if str(row["swindexcode"]) != symbol or not day or not start <= day <= end or day.weekday() >= 5 or not close:
+            raise ValueError("申万日报代码、日期或收盘点位无效")
+        if day in values and values[day] != close:
+            raise ValueError("申万日报同日收盘冲突")
+        values[day] = close
+    result = []
+    previous = None
+    for day, close in sorted(values.items()):
+        item = IndexClosePriceData(symbol=symbol, trade_date=day, close=close,
+                                   change_pct=(close / previous - 1) * 100 if previous else None)
+        item._data_source = "申万指数日报（同机构收盘备源）"
+        result.append(item)
+        previous = close
+    return result
 
 
 def _date(value: Any) -> date | None:

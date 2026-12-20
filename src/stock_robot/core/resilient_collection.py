@@ -20,6 +20,7 @@ from stock_robot.data.collection_state import (
     record_consistent,
     with_result_state,
 )
+from stock_robot.data.freshness import crossed_close, price_issue
 from stock_robot.data.providers.hk_news import HK_TZ
 from stock_robot.data.schemas import (
     DataCollectionRecord,
@@ -96,7 +97,12 @@ class ResilientCollector:
                 return None
             model = {"financial": FinancialData, "price": PriceData, "news": NewsData}[kind]
             rows = [model.model_validate(item) for item in data]
-            if kind == "news" and rows and data[0].get("_raw_sentiment") is not None:
+            if kind == "price" and rows:
+                # 兼容旧缓存中的停牌占位，避免虚假日期阻止切源或恢复。
+                rows = [row for row in rows if isinstance(row, PriceData) and row.volume > 0]
+                if not rows:
+                    return None
+            if kind == "news" and rows and isinstance(rows[0], NewsData) and data[0].get("_raw_sentiment") is not None:
                 rows[0]._raw_sentiment = RawSentimentData.model_validate(data[0]["_raw_sentiment"])
             record = (
                 DataCollectionRecord.model_validate_json(entry.metadata)
@@ -265,7 +271,11 @@ class ResilientCollector:
         attempt = self._read(kind, symbol, "last_attempt", market)
         if complete is None and latest and latest.record.result_state in ("complete", "empty"):
             complete = latest
-        if attempt and not refresh and self._fresh(attempt):
+        now = datetime.now(HK_TZ)
+        # 失败记录没有成功采集时间，冷却应从本次尝试写入时起算。
+        if (attempt and not refresh and self._fresh(attempt)
+                and not (kind == "price" and crossed_close(
+                    datetime.fromtimestamp(attempt.entry.created_at, HK_TZ), market, now))):
             record = attempt.record.model_copy(update={"cache_status": "cache"})
             reference = self._reference(
                 kind, market, latest, "本次刷新失败；以下仅为历史参考，不计分"
@@ -276,7 +286,13 @@ class ResilientCollector:
                     kind, market, complete, "本次刷新失败；以下仅为历史参考，不计分"
                 ),
             )
-        if latest and attempt is None and not refresh and self._fresh(latest):
+        # 缓存有效期只说明何时请求过，不能证明返回的是近期成交。
+        old_close = (kind == "price" and latest and (
+            crossed_close(latest.record.collected_at, market, now)
+            or (latest.record.result_state == "complete"
+                and price_issue(max((row.trade_date for row in latest.rows), default=None), market, now))
+        ))
+        if latest and attempt is None and not refresh and not old_close and self._fresh(latest):
             cache_hit()
             record = latest.record.model_copy(update={"cache_status": "cache"})
             if latest.rows:
@@ -308,6 +324,10 @@ class ResilientCollector:
                         kwargs: dict[str, Any] = {"data_type": kind, "market": market}
                         if kind == "price":
                             kwargs.update(self._price_constraints(policy, complete, latest))
+                            # 港股不复权日线允许同源补尾。复权序列会因分红整段变化，不能共用此逻辑。
+                            if (market == "hk" and complete and complete.record.result_state == "complete"
+                                    and complete.record.source and complete.rows):
+                                kwargs["history_base"] = (complete.record.source, complete.rows)
                         with source_request("adapter:" + source.__class__.__name__):
                             result = source.fetch_result(symbol, **kwargs)
                         if not isinstance(result, CollectionResult):
@@ -317,6 +337,8 @@ class ResilientCollector:
                             )
                             continue
                         rows = result.rows or []
+                        if kind == "price":
+                            rows = [row for row in rows if row.volume != 0]
                         diagnostic = result.record
                         state = policy.classify(
                             symbol, rows, diagnostic,
@@ -342,6 +364,12 @@ class ResilientCollector:
                         record = self._live_record(
                             self._source_label(rows, source, diagnostic), state, diagnostic
                         )
+                        issue = price_issue(max(row.trade_date for row in rows), market, datetime.now(HK_TZ)) if kind == "price" and rows else ""
+                        if issue:
+                            record = record.model_copy(update={
+                                "error_kind": "stale_price",
+                                "error_message": "；".join(filter(None, (issue, record.error_message))),
+                            })
                         if state == "partial" and not record.error_message:
                             record = record.model_copy(update={
                                 "error_kind": "incomplete",

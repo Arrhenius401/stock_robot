@@ -1,5 +1,6 @@
 """普通指数分源请求缓存：成功产物保留，失败状态短缓存。"""
 import json
+import logging
 import math
 import time
 from datetime import datetime, timedelta
@@ -12,9 +13,11 @@ from stock_robot.data.base import CollectionResult
 from stock_robot.data.cache.manager import CacheManager
 from stock_robot.data.collection_policies import index_policy_for
 from stock_robot.data.collection_state import make_record
+from stock_robot.data.freshness import crossed_close, price_issue
 from stock_robot.data.processing.global_index import (
     GLOBAL_INDEX_MARKETS,
     STOXX_PRICE_SOURCE,
+    market_now,
 )
 from stock_robot.data.providers.nasdaq_index import is_nasdaq_trading_day
 from stock_robot.data.schemas import (
@@ -28,7 +31,12 @@ from stock_robot.data.schemas import (
     NewsData,
 )
 
+logger = logging.getLogger(__name__)
 _MODELS = {'index_price': IndexPriceData, 'index_valuation': IndexValuationData, 'index_capital_flow': CapitalFlowData, 'index_macro': MacroContext, 'index_sentiment': NewsData}
+
+
+def _matches(rows: list, symbol: str) -> bool:
+    return all(getattr(row, "symbol", symbol) == symbol for row in rows)
 
 
 def _cached_rows(kind: str, raw: dict, *, nasdaq_price: bool = False) -> list:
@@ -68,8 +76,8 @@ def _extend_global_history(
             "error_kind": "fetch_failed", "error_message": message,
         })
         return CollectionResult(list(previous.values()), reference, [message]), False
-    if preserve_newer and max(fresh) < max(previous):
-        message = "本次 Nasdaq 日线截止早于缓存，保留原日期成功快照"
+    if max(fresh) < max(previous):
+        message = "本次日线截止早于缓存，保留原日期成功快照"
         reference = old_record.model_copy(update={
             "result_state": "partial", "cache_state": "degraded", "cache_status": "stale",
             "error_kind": "source_delayed", "error_message": message,
@@ -100,16 +108,20 @@ class IndexRequestCache:
 
     def fetch_cached(self, adapter: Any, symbol: str, kind: str, *, refresh: bool = False, **kwargs: Any) -> CollectionResult:
         # 按指数风格和请求口径区分缓存。估值快照、历史行情等不同请求分别记录来源与可用状态。
-        now = datetime.now().astimezone()
+        now = market_now().astimezone()
+        # 恒生官方源回退的旧请求没有 market 参数，沿用原缓存键和港股收盘时点。
+        market = kwargs.get("market") or ("hk" if symbol in {"HSI", "HSTECH", "HSCEI"} else "a-shares")
         key = f'{symbol}:{kwargs.get("index_style", "")}'
         if kind == "index_valuation" and kwargs.get("current_only"):
             key = f"{key}:current"
         nasdaq_price = kind == "index_price" and bool(kwargs.get("nasdaq_symbol"))
         global_price = kind == "index_price" and (kwargs.get("market") in GLOBAL_INDEX_MARKETS or nasdaq_price)
         if nasdaq_price:
-            key = f'{key}:nasdaq:{kwargs["nasdaq_symbol"]}'
-        elif global_price:
+            key = f'{key}:nasdaq:{kwargs["nasdaq_symbol"]}:{kwargs.get("nasdaq_dividends", "")}'
+        elif kwargs.get("market"):
             key = f'{key}:{kwargs["market"]}'
+        if kwargs.get("as_of"):
+            key = f'{key}:{kwargs["as_of"]}'
         if kwargs.get("study_evidence"):
             key = f"{key}:study-evidence"
         # 先读新鲜成功或最近失败状态，均不驱逐旧成功产物。
@@ -132,14 +144,28 @@ class IndexRequestCache:
                         source = "财新要闻（缓存原始链接）"
                 if source:
                     record = record.model_copy(update={"source": source})
-            if not nasdaq_price or rows or record is None or record.result_state == "failed":
+            # 刷新失败的限流周期从本次尝试起算，不能用回退快照的早期采集时间无限重试。
+            sampled = datetime.fromtimestamp(status.created_at).astimezone()
+            if record and record.collected_at and record.cache_status != "stale":
+                sampled = record.collected_at
+            expired = kind in {"index_price", "index_valuation"} and crossed_close(sampled, market, now)
+            if not expired and _matches(rows, symbol) and (not nasdaq_price or rows or record is None or record.result_state == "failed"):
                 return CollectionResult(rows, record, raw.get('errors', []))
         if refresh and kind == "index_valuation":
             from stock_robot.data.providers.akshare import AkShareAdapter
 
             if isinstance(adapter, AkShareAdapter):
                 kwargs["refresh"] = True
-        result = adapter.fetch_result(symbol, data_type=kind, **kwargs)
+        try:
+            result = adapter.fetch_result(symbol, data_type=kind, **kwargs)
+        except Exception as exc:  # noqa: BLE001 — 单源异常与空响应走同一历史回退路径
+            logger.warning("指数 %s %s 采集异常：%s", symbol, kind, exc)
+            result = CollectionResult([], make_record(
+                "指数采集", "failed", error_kind="timeout" if isinstance(exc, TimeoutError) else "fetch_failed",
+                error_message=f"采集异常（{type(exc).__name__}）"))
+        if not _matches(result.rows, symbol):
+            result = CollectionResult([], make_record(
+                "指数采集", "failed", error_kind="symbol_mismatch", error_message="返回数据与请求代码不符"))
         source = getattr(result.rows[0], "_data_source", "") if result.rows else ""
         if source and result.record is None:
             result = CollectionResult(result.rows, make_record(source, "complete", diagnostic=result.record), result.errors)
@@ -159,34 +185,56 @@ class IndexRequestCache:
             cache_status="stale" if stale is not None else "live",
         ), result.errors)
         failed_notes = any("请求失败" in note for row in result.rows for note in getattr(row, "valuation_notes", []))
-        successful = state in ("complete", "partial") and not (result.record and result.record.error_kind) and not failed_notes
+        successful = state in ("complete", "partial") and not (diagnostic and diagnostic.error_kind) and not failed_notes and not stale
         has_study_macro = kind == "index_macro" and kwargs.get("study_evidence") and result.rows
-        if (refresh or global_price) and not successful and not has_study_macro:
-            old = self.cache.get_entry(kind, key, 'last-success')
-            if old is None:
-                legacy = self.cache.get_entry(kind, symbol, 'last-success')
-                # 旧快照未保存类别；仅在同类别状态与旧快照完全一致时才可证明身份。
-                if legacy is not None and status is not None and legacy.value == status.value:
-                    old = legacy
-            if old is not None:
-                raw = json.loads(old.value)
-                rows = _cached_rows(kind, raw, nasdaq_price=nasdaq_price)
-                if rows:
-                    previous = DataCollectionRecord.model_validate(raw['record']) if raw.get('record') else None
-                    if previous is not None:
-                        previous = previous.model_copy(update={'result_state': 'partial', 'cache_state': 'degraded', 'cache_status': 'stale',
-                            'error_kind': 'fetch_failed', 'error_message': '刷新失败，保留原日期成功快照'})
-                    if global_price and previous:
-                        raw.update(record=previous.model_dump(mode='json'), errors=['刷新失败，保留原日期成功快照'])
-                        self.cache.put(kind, key, 'status', json.dumps(raw, ensure_ascii=False), 300)
-                    return CollectionResult(rows, previous, ['刷新失败，保留原日期成功快照'])
-        save_history = successful
-        if global_price and successful:
-            old = self.cache.get_entry(kind, key, 'last-success')
-            if old:
-                result, save_history = _extend_global_history(
-                    result, json.loads(old.value), preserve_newer=nasdaq_price,
-                )
+        # 日常请求过期与手动刷新使用相同的成功快照。失败状态只保留五分钟，
+        # 不能覆盖历史成功产物，也不能把原采集时刻改成本次尝试时刻。
+        old = self.cache.get_entry(kind, key, 'last-success')
+        if old is None:
+            legacy = self.cache.get_entry(kind, symbol, 'last-success')
+            if legacy is not None and status is not None and legacy.value == status.value:
+                old = legacy
+        saved = json.loads(old.value) if old else {}
+        prior = _cached_rows(kind, saved, nasdaq_price=nasdaq_price) if saved else []
+        if not _matches(prior, symbol):
+            prior = []
+        previous = DataCollectionRecord.model_validate(saved['record']) if prior and saved.get('record') else None
+        issue = ""
+        if kind == "index_price" and result.rows:
+            latest = max(row.trade_date for row in result.rows)
+            issue = price_issue(latest, market, now)
+            if prior and latest < max(row.trade_date for row in prior):
+                issue = "行情截止早于上次成功快照"
+            valid_days = {row.trade_date for row in result.rows if math.isfinite(row.close) and row.close > 0}
+            if len(valid_days) != len(result.rows):
+                issue = issue or "指数行情存在冲突日期或无效收盘"
+            if not global_price and kwargs.get("index_style") in {"broad", "sector"} and len(valid_days) < 60:
+                issue = issue or "指数行情不足60个交易日"
+            if not global_price and prior and len(valid_days) < min(60, len(prior)):
+                issue = issue or "行情覆盖较上次完整快照缩短"
+            if issue:
+                successful = False
+                result = CollectionResult(result.rows, make_record(
+                    source or "指数日线", "partial", diagnostic=result.record,
+                    collected_at=result.record.collected_at if result.record else now,
+                    cache_status="stale" if stale else "live",
+                    error_kind=diagnostic.error_kind if diagnostic and diagnostic.error_kind else "incomplete",
+                    error_message="；".join(filter(None, (diagnostic.error_message if diagnostic else "", issue)))),
+                    [*result.errors, issue])
+        save_history = bool(successful and not (previous and previous.result_state == "complete" and state == "partial"))
+        if global_price and save_history and prior:
+            result, save_history = _extend_global_history(result, saved, preserve_newer=nasdaq_price)
+        elif previous and not successful and not has_study_macro and state != "not_applicable":
+            failure = result.record
+            message = "；".join(dict.fromkeys(filter(None, [
+                failure.error_message if failure else "", *result.errors, "刷新失败，保留原日期成功快照，仅作历史参考",
+            ])))
+            reference = make_record(
+                previous.source, "partial", diagnostic=previous, cache_status="stale",
+                collected_at=previous.collected_at, error_message=message,
+                error_kind=failure.error_kind if failure and failure.error_kind else "fetch_failed",
+            )
+            result = CollectionResult(prior, reference, [message])
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         ttl = max(1, int((midnight - now).total_seconds())) if successful else 300
         if global_price:

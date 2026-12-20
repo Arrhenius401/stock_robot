@@ -20,6 +20,7 @@ from stock_robot.data.collection_runtime import (
     request_deadline,
 )
 from stock_robot.data.collection_state import make_record
+from stock_robot.data.freshness import price_issue
 from stock_robot.data.processing.global_index import (
     GLOBAL_INDEX_MARKETS,
     GLOBAL_STUDY_SYMBOLS,
@@ -137,11 +138,21 @@ class IndexDataCollector:
             temporary.write_text(ctx.model_dump_json(), encoding="utf-8")
             temporary.replace(self.checkpoint_path)
 
+    def _finish_stage(self, ctx: IndexAnalysisContext, kind: str, elapsed: float) -> None:
+        # 只由收集结果的线程记一次，避免超时后后台请求晚到重复计数。
+        self._checkpoint(ctx)
+        if self.cache_requests and kind in ctx.collection_records:
+            from stock_robot.core.config import Config
+            from stock_robot.data.collection_health import observe
+
+            observe(Config().config_dir, ctx.target.market, kind, ctx.collection_records[kind], elapsed)
+
     def collect(self, target: AnalysisTarget, on_progress: ProgressCallback = None, *, refresh_cache: bool = False) -> IndexAnalysisContext:
         # 可注入测试适配器无需跨进程，真实适配器在可终止进程内运行。
         if self.isolate_requests:
             from stock_robot.domains.index.collection_budget import collect_bounded
-            ctx = collect_bounded(target, on_progress=on_progress, refresh_cache=True) if refresh_cache else collect_bounded(target, on_progress=on_progress)
+            ctx = collect_bounded(target, on_progress=on_progress, refresh_cache=refresh_cache,
+                                  cache_requests=self.cache_requests)
             if on_progress:
                 on_progress("collect", 1, 1, "指数数据采集完成")
             return ctx
@@ -225,14 +236,29 @@ class IndexDataCollector:
                         scope["nasdaq_dividends"] = "price"
                     nasdaq_index = True
                 result = _fetch(target.symbol, data_type="index_price", index_style=target.index_style, **scope)
-            elif not result.rows and known in {"00001.00", "00014.00"} and official_code == known:
+            elif (known in {"00001.00", "00014.00"} and official_code == known
+                  and (not result.rows or (result.record and result.record.cache_status == "stale")
+                       or price_issue(max(row.trade_date for row in result.rows), "hk", market_now()))):
                 fallback = _fetch(target.symbol, data_type="index_price", index_style="overseas")
-                if fallback.rows:
+                if fallback.rows and (not result.rows or (
+                    max(row.trade_date for row in fallback.rows) >= max(row.trade_date for row in result.rows)
+                    and not (fallback.record and fallback.record.cache_status == "stale")
+                )):
                     result = fallback
             price_result = record(ctx, "index_price", result)
             if price_result:
                 ctx.price_data = price_result
                 now = market_now()
+                latest = max(row.trade_date for row in price_result)
+                previous = ctx.collection_records["index_price"]
+                issue = price_issue(latest, target.market, now)
+                if issue:
+                    ctx.collection_records["index_price"] = previous.model_copy(update={
+                        "result_state": "partial", "cache_state": "degraded",
+                        "error_kind": "stale_price",
+                        "error_message": "；".join(dict.fromkeys(filter(None, (previous.error_message, issue)))),
+                    })
+                    return
                 cutoff = None
                 if nasdaq_index:
                     cutoff = latest_nasdaq_close(now)
@@ -269,7 +295,7 @@ class IndexDataCollector:
                 target.symbol, data_type="index_valuation",
                 **({"study_evidence": True} if target.symbol in (GLOBAL_STUDY_SYMBOLS - {"000300"}) | {"NDX", "SOX", "DJI"} else {}),
             )
-            if not result.rows and ctx.valuation_data is not None:
+            if (not result.rows or (result.record and result.record.cache_status == "stale")) and ctx.valuation_data is not None:
                 diagnostic = result.record
                 _record_step_failure(ctx, "index_valuation",
                                      diagnostic.error_kind if diagnostic and diagnostic.error_kind else "empty",
@@ -281,7 +307,7 @@ class IndexDataCollector:
 
         def _fetch_capital_flow(ctx: IndexAnalysisContext) -> None:
             anchor = max((row.trade_date for row in ctx.price_data), default=None)
-            if anchor is None:
+            if anchor is None or price_issue(anchor, target.market, market_now()):
                 record(ctx, "index_capital_flow", CollectionResult([], make_record(
                     "沪深融资余额", "failed", error_kind="empty", error_message="没有可用行情日，未采集融资余额")))
                 return
@@ -358,8 +384,8 @@ class IndexDataCollector:
                 result = _fetch("000300", data_type="index_price", index_style="broad")
                 ctx.benchmark_prices = result.rows
                 source = getattr(result.rows[0], "_data_source", "") if result.rows else ""
-                ctx.collection_records["benchmark"] = make_record(
-                    source or "沪深300", "complete" if result.rows else "failed", diagnostic=result.record)
+                ctx.collection_records["benchmark"] = result.record or make_record(
+                    source or "沪深300", "complete" if result.rows else "failed")
             steps.append(("benchmark", "采集同日比较基准", _fetch_benchmark))
 
         # 舆情（国内市场背景，不冒充海外指数专属新闻）
@@ -373,9 +399,13 @@ class IndexDataCollector:
 
             provider = StrategyDataProvider()
             provider.refresh_cache = refresh_cache
+            started = time.monotonic()
             collect_etf_prices(ctx, provider)
             ctx.risk_flags.extend(provider.refresh_notes)
-            self._checkpoint(ctx)
+            ctx.collection_records["etf"] = provider.price_records.get("etf") or make_record(
+                "ETF前复权行情", "complete" if ctx.etf_prices else "failed",
+                collected_at=datetime.now().astimezone() if ctx.etf_prices else None)
+            self._finish_stage(ctx, "etf", time.monotonic() - started)
         return ctx
 
     def _collect_steps(self, ctx: IndexAnalysisContext, steps: list[_Step], margin_depends_on_price: bool,
@@ -391,18 +421,19 @@ class IndexDataCollector:
 
         completed = 0
 
-        def save(label: str) -> None:
+        def save(kind: str, label: str, elapsed: float) -> None:
             nonlocal completed
             completed += 1
-            self._checkpoint(ctx)
+            self._finish_stage(ctx, kind, elapsed)
             if on_progress:
                 on_progress("collect", completed, len(steps), label)
 
         budget = self.stage_budget
         if budget is None:
             for step in steps:
+                started = time.monotonic()
                 run(step, ctx)
-                save(step[1])
+                save(step[0], step[1], time.monotonic() - started)
             return
 
         pending: dict[Future[float], tuple[str, str, float, IndexAnalysisContext]] = {}
@@ -438,6 +469,7 @@ class IndexDataCollector:
                     continue
                 del pending[future]
                 if not future.done() or future.result() > deadline:
+                    elapsed = budget
                     logger.warning("%s %s 达到单项预算 %.1f 秒", ctx.target.symbol, label, budget)
                     if kind == "index_valuation" and stage_ctx.valuation_data is not None:
                         # 与尚未退出的线程脱离，避免其迟到结果修改已交付快照。
@@ -446,13 +478,14 @@ class IndexDataCollector:
                             ctx.collection_records[kind] = stage_ctx.collection_records[kind].model_copy(deep=True)
                     _record_step_failure(ctx, kind, "timeout", f"{label}达到单项预算")
                 else:
+                    elapsed = future.result() - (deadline - budget)
                     field = _STEP_FIELDS[kind]
                     setattr(ctx, field, getattr(stage_ctx, field))
                     if kind in stage_ctx.collection_records:
                         ctx.collection_records[kind] = stage_ctx.collection_records[kind]
                 if kind == "index_price" and margin_step is not None:
                     start(margin_step, budget)
-                save(label)
+                save(kind, label, elapsed)
 
 
     def _collect_strategy(self, ctx: IndexAnalysisContext, on_progress: ProgressCallback, *, refresh_cache: bool = False) -> IndexAnalysisContext:
@@ -463,35 +496,43 @@ class IndexDataCollector:
         provider.refresh_cache = refresh_cache
         entry = IndexMapping().lookup(ctx.target.symbol)
         price_provider = entry.provider if entry and entry.provider else "csi"
+        started = time.monotonic()
+
         def strategy_record(kind: str, available: bool, errors: list[str] | None = None) -> None:
+            if kind == "etf" and "etf" in provider.price_records:
+                ctx.collection_records[kind] = provider.price_records["etf"]
+                self._finish_stage(ctx, kind, time.monotonic() - started)
+                return
             state = "failed" if not available else "partial" if errors else "complete"
             source = ctx.strategy_data.source if kind == "strategy_data" and ctx.strategy_data else f"{price_provider}官方指数数据"
             price_rows = ctx.price_data if kind == "index_price" else ctx.benchmark_prices if kind == "benchmark" else []
             if price_rows:
                 source = getattr(price_rows[0], "_data_source", "") or "原始行情来源未记录"
+                history = provider.price_records.get(price_rows[0].symbol)
+                if history is not None:
+                    ctx.collection_records[kind] = history
+                    self._finish_stage(ctx, kind, time.monotonic() - started)
+                    return
             if kind == "index_valuation" and ctx.valuation_data:
                 source = "；".join(dict.fromkeys(value for value in (ctx.valuation_data.pe_source_url, ctx.valuation_data.pb_source_url, ctx.valuation_data.pe_snapshot_source_url) if value)) or "估值来源未记录"
             ctx.collection_records[kind] = make_record(
                 source, state, collected_at=datetime.now().astimezone(),
                 error_kind="empty" if not available else "",
                 error_message="；".join(errors or []))
-            self._checkpoint(ctx)
+            self._finish_stage(ctx, kind, time.monotonic() - started)
 
         try:
             ctx.price_data = [*provider.fetch_prices(ctx.target.symbol, provider=price_provider)]
-            if self.checkpoint_path is not None:
-                self._checkpoint(ctx)
-        except Exception:  # 保留提供器异常的原有传播语义
+        except Exception:  # 行情失败仍可独立取得估值及成分专项资料
             logger.warning("策略采集 index_price 失败", exc_info=True)
-            strategy_record("index_price", False)
-            raise
+            ctx.price_data = []
         strategy_record("index_price", bool(ctx.price_data))
         total = 5 if ctx.requested_instrument else 4
         if on_progress:
             on_progress("collect", 1, total, "采集策略指数价格行情")
         if not ctx.price_data:
             ctx.risk_flags.append("官方与独立回退行情源均未取得真实价格")
-            return ctx
+        started = time.monotonic()
         try:
             ctx.valuation_data = provider.fetch(ctx.target.symbol, provider=price_provider)
             valuation = ctx.valuation_data
@@ -508,19 +549,25 @@ class IndexDataCollector:
             strategy_record("index_valuation", False)
         if on_progress:
             on_progress("collect", 2, total, "采集公开官方估值")
+        started = time.monotonic()
         try:
             ctx.strategy_data = provider.collect(ctx.target)
             if self.checkpoint_path is not None:
                 self._checkpoint(ctx)
-        except Exception:  # 保留提供器异常的原有传播语义
+        except Exception:  # 专项失败不抹去独立的估值和行情
             logger.warning("策略采集 strategy_data 失败", exc_info=True)
             strategy_record("strategy_data", False)
-            raise
-        ctx.risk_flags.extend(ctx.strategy_data.errors)
-        strategy_record("strategy_data", bool(ctx.strategy_data.members), ctx.strategy_data.errors)
+        else:
+            ctx.risk_flags.extend(ctx.strategy_data.errors)
+            strategy_record("strategy_data", bool(ctx.strategy_data.members), ctx.strategy_data.errors)
         if on_progress:
             on_progress("collect", 3, total, "采集官方权重及年度专项数据")
+        if not ctx.price_data:
+            # 没有对齐区间时，不再为无法计算的相对表现请求基准和 ETF。
+            ctx.risk_flags.extend(provider.refresh_notes)
+            return ctx
         benchmark = entry.base_index if entry and entry.base_index else "000300"
+        started = time.monotonic()
         try:
             ctx.benchmark_prices = provider.fetch_prices(benchmark, provider="csi")
         except Exception:  # 保留提供器异常的原有传播语义
@@ -533,6 +580,7 @@ class IndexDataCollector:
         if on_progress:
             on_progress("collect", 4, total, "采集对比基准价格行情")
         if ctx.requested_instrument:
+            started = time.monotonic()
             symbol = str(ctx.requested_instrument.get("symbol", ""))
             if symbol:
                 try:

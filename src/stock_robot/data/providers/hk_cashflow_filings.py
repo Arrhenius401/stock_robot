@@ -5,9 +5,11 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
+from dataclasses import dataclass
 from datetime import date, datetime
 from sqlite3 import Error as SQLiteError
 from threading import Lock
+from typing import Any
 
 import requests
 from pydantic import BaseModel, FiniteFloat
@@ -43,7 +45,8 @@ CACHE_KIND = "hkex_cash_flow"
 VERSION = "1"
 TTL = 7 * 86400
 MAX_DOWNLOADS = 3
-BUDGET = 15
+# 三个财期共享此上限，request_deadline 同时服从外层更早的截止时间。
+BUDGET = 30
 CASH_FIELDS = ("capital_expenditure", "free_cash_flow")
 _ACQUISITION = r"(?:purchase of(?: and deposits paid for)?|prepayments? and purchase of)"
 _FIXED = r"(?:property(?:, plant and equipment| and equipment)(?: and landscape facilities)?)"
@@ -83,6 +86,22 @@ class CashFlowSnapshot(BaseModel):
     parser_version: str
     observations: int
     rows: list[CashFlow]
+
+
+@dataclass(frozen=True)
+class _Retry:
+    # 下载中断时复用已校验的目录候选；目录查询失败时才重新检索。
+    language: str
+    candidate: dict[str, Any] | None = None
+    transient: bool = True
+
+
+@dataclass(frozen=True)
+class _PeriodResult:
+    snapshot: CashFlowSnapshot | None
+    status: str
+    error: str = ""
+    retry: _Retry | None = None
 
 
 def _period_start(end: date) -> date:
@@ -275,51 +294,73 @@ def _collect(cache: CacheManager, symbol: str, periods: list[date],
     downloads = 0
     download_lock = Lock()
 
-    def collect_period(period: date) -> tuple[CashFlowSnapshot | None, str, str]:
-        # 优先复用仍有效的同财期快照，再按财期安排候选语言的报告下载。下载受整轮预算约束。
+    def collect_period(period: date, retry: _Retry | None = None) -> _PeriodResult:
+        # 每轮单期最多占用一个下载名额，避免某一语言的坏件耗尽其他期间的额度。
         nonlocal downloads
         try:
             _period_start(period)
             old, fresh = _cached_snapshot(cache, symbol, period)
         except ValueError as error:
-            return None, "unknown", str(error)
+            return _PeriodResult(None, "unknown", str(error))
         if old is not None and fresh and not refresh_requested():
-            return old, "cache", ""
-        languages = ("ZH", "EN") if period.month == 6 else ("EN", "ZH")
+            return _PeriodResult(old, "cache")
+        if downloads >= MAX_DOWNLOADS:
+            return _PeriodResult(old, "stale" if old else "unknown", "达到单次 PDF 下载上限")
+        preferred = ("ZH", "EN") if period.month == 6 else ("EN", "ZH")
+        languages = (retry.language,) if retry else preferred
         reason = "未找到与报告期匹配的完整年报或中报"
+        pending = None
         for language in languages:
+            doc = retry.candidate if retry else None
+            downloading = False
             try:
                 check_deadline()
-                docs = filing_candidates(symbol, period, as_of, language=language)
-                if not docs:
-                    continue
-                if len(docs) != 1:
-                    reason = "同一期存在多个原报版本"
-                    continue
-                doc = docs[0]
+                if doc is None:
+                    docs = filing_candidates(symbol, period, as_of, language=language)
+                    if not docs:
+                        continue
+                    if len(docs) != 1:
+                        reason = "同一期存在多个原报版本"
+                        continue
+                    doc = docs[0]
+                check_deadline()
                 with download_lock:
-                    if downloads == MAX_DOWNLOADS:
+                    if downloads >= MAX_DOWNLOADS:
                         reason = "达到单次 PDF 下载上限"
                         break
                     downloads += 1
+                downloading = True
                 raw = download_pdf(doc["url"])
+                downloading = False
                 snapshot = _publish(cache, symbol, period, doc["url"], doc["published_at"], raw)
-                return snapshot, "live", ""
-            except TimeoutError:
-                reason = "港交所财报补取超时"
+                return _PeriodResult(snapshot, "live")
+            except (TimeoutError, ConnectionError, requests.Timeout, requests.ConnectionError,
+                    requests.exceptions.ChunkedEncodingError) as error:
+                timeout = isinstance(error, (TimeoutError, requests.Timeout))
+                reason = "港交所财报补取超时" if timeout else "港交所财报连接失败"
+                # 流式读取被截断时，原报身份仍可信，重取同一份 PDF，不应切换语言。
+                if downloading and isinstance(error, requests.exceptions.ChunkedEncodingError):
+                    reason = "港交所财报下载中断"
+                # 证书问题、解析及缓存发布失败不重下同一文件。总预算已耗尽时调度端也不会重试。
+                if not retry and (doc is None or downloading) and not isinstance(error, requests.exceptions.SSLError):
+                    pending = _Retry(language, doc)
                 break
             except (requests.RequestException, OSError, SQLiteError, ValueError, TypeError,
                     OverflowError, PdfReadError) as error:
                 reason = str(error) if isinstance(error, ValueError) else type(error).__name__
-        return old, "stale" if old else "unknown", reason
+                if doc is not None:
+                    if not retry and language == preferred[0]:
+                        pending = _Retry(preferred[1], transient=False)
+                    break
+        return _PeriodResult(old, "stale" if old else "unknown", reason, pending)
 
-    def add(period: date, outcome: tuple[CashFlowSnapshot | None, str, str]) -> None:
-        snapshot, status, error = outcome
-        if error:
-            errors.append(f"{period} {error}")
+    def add(period: date, outcome: _PeriodResult) -> None:
+        snapshot = outcome.snapshot
+        if outcome.error:
+            errors.append(f"{period} {outcome.error}")
         if snapshot is None:
             return
-        states.add(status)
+        states.add(outcome.status)
         for row in snapshot.rows:
             if row.end in periods:
                 results.setdefault(row.end, (row, snapshot))
@@ -328,17 +369,48 @@ def _collect(cache: CacheManager, symbol: str, periods: list[date],
     ordered = sorted(set(periods), reverse=True)
     primary = list({period.month: period for period in reversed(ordered)}.values())
     primary.sort(reverse=True)
+    outcomes: dict[date, _PeriodResult] = {}
     if len(primary) > 1:
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(copy_context().run, collect_period, period) for period in primary]
             for period, future in zip(primary, futures, strict=True):
-                add(period, future.result())
+                outcomes[period] = future.result()
     else:
         for period in primary:
-            add(period, collect_period(period))
+            outcomes[period] = collect_period(period)
+
+    def retry_period(period: date) -> None:
+        previous = outcomes[period]
+        if previous.retry is None or downloads >= MAX_DOWNLOADS:
+            return
+        try:
+            check_deadline()
+        except TimeoutError:
+            return
+        updated = collect_period(period, previous.retry)
+        if updated.error:
+            # 刷新失败不能清除已有原件或改变原采集日期。
+            detail = "；".join(dict.fromkeys((previous.error, updated.error)))
+            updated = _PeriodResult(updated.snapshot or previous.snapshot,
+                                    "stale" if updated.snapshot or previous.snapshot else "unknown", detail)
+        outcomes[period] = updated
+
+    # 中报比较栏可能同时填补上年同期，优先重取这一份。其余旧财期独立取件后，
+    # 剩余名额优先留给网络故障，再尝试替换解析失败的语言版本。
+    for period in primary:
+        if period.month == 6 and period.replace(year=period.year - 1) in ordered:
+            retry_period(period)
+    covered = {row.end for outcome in outcomes.values() if outcome.snapshot for row in outcome.snapshot.rows}
     for period in ordered:
-        if period not in primary and period not in results:
-            add(period, collect_period(period))
+        if period not in outcomes and period not in covered:
+            outcomes[period] = collect_period(period)
+    for period, outcome in outcomes.items():
+        if outcome.retry and outcome.retry.transient:
+            retry_period(period)
+    for period in outcomes:
+        retry_period(period)
+    for period, outcome in outcomes.items():
+        add(period, outcome)
     stamp = min((snapshot.fetched_at for _, snapshot in results.values()), default=None)
     cache_status = "stale" if "stale" in states else "live" if "live" in states else "cache" if results else "unknown"
     state = "complete" if len(results) == len(set(periods)) and not errors else "partial" if results else "failed"

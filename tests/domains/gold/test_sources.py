@@ -20,6 +20,13 @@ from stock_robot.domains.gold.sources import (
 RESOURCES = Path(__file__).parents[2] / 'resources' / 'gold'
 
 
+@pytest.fixture(autouse=True)
+def isolate_source_fixtures(monkeypatch):
+    # 主源裁切样本刻意短于完整请求，不能因此触发真实备源。
+    for path in ("domestic_backup.fetch_domestic", "international_backup.fetch_international"):
+        monkeypatch.setattr("stock_robot.domains.gold." + path, lambda *a, **kw: [])
+
+
 def test_real_samples():
     assert parse_sge((RESOURCES/'sge-au9999-history.json').read_bytes())
     assert parse_sina((RESOURCES/'sina-xau-history.js').read_bytes())

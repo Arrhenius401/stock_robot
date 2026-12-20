@@ -152,7 +152,8 @@ def _build_pipeline(llm_enabled=True):
 
     config = Config()
     reg = build_analysis_registry()
-    _register_llm(reg, config)
+    if llm_enabled:
+        _register_llm(reg, config)
 
     pipeline = Pipeline(registry=reg, config=config, llm_enabled=llm_enabled, runtime=CollectionRuntime())
     context = click.get_current_context(silent=True)
@@ -390,6 +391,62 @@ def analyze(symbol, dimension, refresh_cache, no_llm, verbose, with_market, as_o
     saved_path = ReportFormatter.save(report, symbol, category="stock", stock_payload=payload)
     console.print(ReportFormatter.to_rich_markdown(report))
     console.print(f"\n[dim]报告已保存至: {saved_path}[/dim]")
+
+
+@main.command("prefetch")
+@click.argument("kind", type=click.Choice(["gold", "stock", "index"]))
+@click.argument("symbol", required=False)
+def prefetch(kind: str, symbol: str | None) -> None:
+    """提前采集并验证缓存。示例：prefetch gold、prefetch stock 00700.HK、prefetch index 000300。"""
+    from stock_robot.core.symbols import (
+        normalize_symbol,
+        resolve_name,
+        validate_analyze_symbol,
+    )
+    from stock_robot.data.precollect import gold_ready, index_ready, stock_ready
+    from stock_robot.data.storage.index_mapping import IndexMapping
+    from stock_robot.interfaces.push.executor import PushExecutor
+
+    if (kind == "gold") != (symbol is None):
+        raise click.UsageError("黄金无需代码，个股和指数须指定一个代码")
+    config = Config()
+    if not _check_disclaimer(config):
+        raise click.ClickException("尚未确认数据使用声明")
+    try:
+        if symbol is None:
+            ready = gold_ready(config)
+        elif kind == "stock":
+            if not validate_analyze_symbol(symbol):
+                raise click.UsageError("无效股票代码")
+            symbol = normalize_symbol(symbol)
+            ready = stock_ready(_build_pipeline(llm_enabled=False), symbol, resolve_name(symbol) or symbol)
+        else:
+            entry = IndexMapping().resolve(symbol)
+            if entry is None:
+                raise click.UsageError("未找到已核验的指数")
+            ready = index_ready(PushExecutor._index_target(entry.symbol, entry, None))
+    except (OSError, ValueError, RuntimeError) as error:
+        raise click.ClickException(f"预采失败：{error}") from error
+    if not ready:
+        raise click.ClickException("核心数据未齐，可用结果已按来源保留。请查看 collection-health。")
+    click.echo(f"{symbol or 'GOLD'} 核心数据预采完成")
+
+
+@main.command("collection-health")
+@click.option("--day", type=click.DateTime(formats=["%Y-%m-%d"]), help="北京时间，默认今天")
+def collection_health(day: datetime | None) -> None:
+    """按来源查看当日采集成功率、缺失率、平均耗时及连续失败次数。"""
+    from stock_robot.data.collection_health import daily_health
+
+    rows = daily_health(Config().config_dir, day.date().isoformat() if day else None)
+    if not rows:
+        click.echo("当天暂无采集记录")
+        return
+    click.echo("日期\t市场\t项目\t请求\t成功率%\t缺失率%\t平均秒\t连续失败\t缓存命中\t来源")
+    for row in rows:
+        click.echo("\t".join(str(row[k]) if row[k] is not None else "—" for k in (
+            "day", "market", "kind", "attempts", "success_pct", "missing_pct",
+            "avg_seconds", "streak", "hits", "source")))
 
 
 @main.command()

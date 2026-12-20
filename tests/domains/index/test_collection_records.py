@@ -1,5 +1,5 @@
 """指数采集记录契约。"""
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 from stock_robot.data.base import CollectionResult
 from stock_robot.data.schemas import (
@@ -14,6 +14,7 @@ from stock_robot.domains.index.collector import IndexDataCollector
 
 
 def test_index_records_use_result_and_classify_fields(mocker):
+    mocker.patch("stock_robot.domains.index.collector.market_now", return_value=datetime(2026, 1, 2, tzinfo=UTC))
     target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad")
     collector = IndexDataCollector(isolate_requests=False)
     rows = {
@@ -44,6 +45,17 @@ def test_empty_or_exception_records_failed(mocker):
     ctx = collector.collect(target)
     assert len(ctx.collection_records) == 5
     assert all(record.result_state == "failed" for record in ctx.collection_records.values())
+
+
+def test_parallel_collection_reports_each_final_stage_once(mocker):
+    observe = mocker.patch("stock_robot.data.collection_health.observe")
+    target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad")
+    collector = IndexDataCollector(isolate_requests=False, cache_requests=True, stage_budget=2)
+    mocker.patch.object(collector, "_fetch_result", return_value=CollectionResult([]))
+    ctx = collector.collect(target)
+    assert observe.call_count == len(ctx.collection_records) == 5
+    assert {call.args[2]: call.args[3] for call in observe.call_args_list} == ctx.collection_records
+    assert all(0 <= call.args[4] <= 2 for call in observe.call_args_list)
 
 
 def test_adapter_sentiment_failure_is_not_successful_empty(mocker):

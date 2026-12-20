@@ -28,6 +28,7 @@ from stock_robot.data.collection_runtime import (
 )
 from stock_robot.data.collection_runtime import get as collection_get
 from stock_robot.data.collection_state import ValueResult, make_record
+from stock_robot.data.freshness import price_issue
 from stock_robot.data.processing.source_selection import select_history
 from stock_robot.data.providers.hk_news import HK_TZ, search_news
 from stock_robot.data.providers.us_industry import _code, normalize_us_code
@@ -277,7 +278,7 @@ def _parse_price_frame(frame: Any, ticker: str, start: date, end: date,
             if not start <= period <= end:
                 continue
             opening, high, low, close, volume = (float(value) for value in cast(list[float], values))
-            if (min(opening, high, low, close) <= 0 or volume < 0
+            if (min(opening, high, low, close) <= 0 or volume <= 0
                     or not low <= min(opening, close) <= max(opening, close) <= high):
                 continue
             item = PriceData(symbol=ticker, trade_date=period, open=opening, high=high,
@@ -368,7 +369,8 @@ def us_history(
         (sina, lambda: checked(sina, _sina_history(ticker, start_date, end_date))),
         (eastmoney, lambda: checked(eastmoney, _eastmoney_history(
             ticker, start_date, end_date, minimum=minimum, minimum_end=minimum_end_date))),
-    ], on_error, minimum=minimum)
+    ], on_error, minimum=minimum, current=None if end else lambda items: not price_issue(
+        max(row.trade_date for row in items), "us", datetime.now(US_TZ)))
     if not rows:
         raise ValueError("未取得满足截止日期要求的美股行情")
     return rows

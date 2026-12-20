@@ -123,8 +123,22 @@ def test_price_parser_sorts_deduplicates_and_cni_pct():
 def test_strategy_price_sources_are_independent_on_failure(monkeypatch,tmp_path):
     provider=StrategyDataProvider(cache_path=tmp_path/"cache.db")
     monkeypatch.setattr(provider,"_official_prices",lambda *_: (_ for _ in ()).throw(TimeoutError("官方超时")))
-    monkeypatch.setattr(provider,"_fallback_prices",lambda *_: [price(1,100),price(2,110)])
+    monkeypatch.setattr(provider,"_fallback_prices",lambda *_: [price(1,100,"930740"),price(2,110,"930740")])
     assert len(provider.fetch_prices("930740",provider="csi"))==2
+
+
+def test_strategy_failure_across_days_keeps_original_reference(monkeypatch, tmp_path):
+    provider = StrategyDataProvider(cache_path=tmp_path / "cache.db")
+    first = [price(1, 100), price(2, 110)]
+    monkeypatch.setattr(provider, "_official_prices", lambda *_: first)
+    monkeypatch.setattr(provider, "_fallback_prices", lambda *_: [])
+    assert provider.fetch_prices("980092", end=date(2025, 1, 2)) == first
+    monkeypatch.setattr(provider, "_official_prices", lambda *_: [])
+    assert provider.fetch_prices("980092", end=date(2025, 1, 3)) == first
+    assert provider.price_records["980092"].cache_status == "stale"
+    assert provider.price_records["980092"].result_state == "partial"
+    assert not provider.fetch_prices("980092", provider="cni", end=date(2025, 1, 3))
+    assert not provider.fetch_prices("980092", end=date(2025, 1, 1))
 
 
 def test_failure_is_cached_without_repeating_requests(monkeypatch,tmp_path):

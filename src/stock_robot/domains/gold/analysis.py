@@ -228,7 +228,7 @@ def _factor(
                 )
                 part.update(_change_rank(points, window, key, rules))
         result[label] = part
-    if monthly:
+    if key == "china_reserves":
         result["notes"].append("滞后指标，仅反映长期背景；单一国家不能代表全球")
     if valid and any(result[label]["change"] is None for label in ("main", "marginal")):
         result["state"] = "数据不足"

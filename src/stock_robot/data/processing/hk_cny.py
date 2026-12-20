@@ -44,7 +44,9 @@ def _filing_cash_cny(row: FinancialData, clone: FinancialData, evidence: dict[st
 
 def financial_cny(row: FinancialData) -> tuple[FinancialData, dict[str, Any]]:
     """仅副本金额改变，源币种/来源证据不覆盖；金额币种以指标为准并允许官方覆盖。"""
-    override = AMOUNT_CURRENCY_OVERRIDES.get(row.symbol)
+    # 金额覆盖仅对以前核验的东财接口有效，同花顺按其逐期原币和单位折算。
+    override = (AMOUNT_CURRENCY_OVERRIDES.get(row.symbol)
+                if row.financial_source in {"", "东方财富港股财报"} else None)
     source = override or (row.report_currency if row.amount_currency_verified else "")
     # 兼容本轮修复前缓存：旧代码虽标 verified，仍在原因中保留了逐期币种冲突。
     foreign_conflict = source in {"USD", "HKD"} and any(

@@ -66,7 +66,12 @@ class _SchedulerStub:
     def remove_all_jobs(self):
         self.jobs = []
 
+    def add_executor(self, name, alias, max_workers):
+        assert (name, alias, max_workers) == ("threadpool", "prefetch", 1)
+
     def add_job(self, fn, trigger, id=None, replace_existing=False, kwargs=None, **options):
+        if id and id.startswith("prefetch-"):
+            assert options.pop("executor") == "prefetch"
         assert options == {"max_instances": 1, "coalesce": True, "misfire_grace_time": 60}
         self.jobs.append({"id": id, "trigger": trigger, "kwargs": kwargs or {}})
 
@@ -75,6 +80,26 @@ class _SchedulerStub:
 
 
 class TestPushScheduler:
+    def test_prefetch_crosses_midnight_and_only_retries_missing(self, mocker):
+        from datetime import datetime
+
+        sub = Subscription(id=4, name="样本", symbols=[SubscriptionSymbol(symbol=s) for s in
+                           ("600519", "00700.HK")], channel="email", time="00:15")
+        executor = mocker.Mock()
+        executor.prefetch.side_effect = [True, False, True]
+        stub = _SchedulerStub()
+        mocker.patch("stock_robot.interfaces.push.scheduler.BackgroundScheduler", return_value=stub)
+        scheduler = PushScheduler(executor, _Store([sub]), {"push.prefetch_enabled": True})
+        scheduler.start()
+        assert [job["id"] for job in stub.jobs] == ["prefetch-4-30", "prefetch-4-10", "sub-4"]
+        clock = mocker.patch("stock_robot.interfaces.push.scheduler.datetime")
+        clock.now.side_effect = [datetime.fromisoformat(value + "+08:00") for value in
+                                 ("2026-12-19T23:45", "2026-12-20T00:05")]
+        for job in stub.jobs[:2]:
+            scheduler._prefetch(**job["kwargs"])
+        assert [args.args[0].symbol for args in executor.prefetch.call_args_list] == ["600519", "00700.HK", "00700.HK"]
+        executor.run_subscription.assert_not_called()
+
     def test_start_registers_jobs(self, mocker):
         subs = [Subscription(id=1, name="a", symbols=[SubscriptionSymbol(symbol="600519")], channel="email",
                              time="08:30", enabled=True)]

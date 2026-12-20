@@ -3,6 +3,7 @@ import math
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
 
+from stock_robot.data.freshness import price_issue
 from stock_robot.data.processing.validation import financial_has_facts
 from stock_robot.data.providers.hk_news import HK_TZ
 from stock_robot.data.schemas import (
@@ -79,7 +80,12 @@ class IndexPolicy(_Policy):
             valid = [row for row in rows if getattr(row, "symbol", None) == symbol
                      and isinstance(getattr(row, "close", None), (int, float))
                      and math.isfinite(row.close) and row.close > 0]
-            return "failed" if not valid else "partial" if len(valid) < len(rows) or diagnostic and diagnostic.error_kind else "complete"
+            if not valid:
+                return "failed"
+            degraded = diagnostic and (
+                diagnostic.error_kind or diagnostic.cache_status == "stale" or diagnostic.result_state == "partial"
+            )
+            return "partial" if len(valid) < len(rows) or degraded else "complete"
         fields = {
             "index_valuation": ("pe_ttm", "pb", "dividend_yield"),
             "index_capital_flow": ("north_bound", "main_net_inflow", "margin_balance"),
@@ -193,7 +199,7 @@ class PricePolicy(_Policy):
             return 60, None
         today = now.astimezone(HK_TZ).date()
         start = today - timedelta(days=365 if self.market in {"hk", "us"} else 250)
-        periods = [row.trade_date for row in previous_rows if start <= row.trade_date <= today]
+        periods = [row.trade_date for row in previous_rows if start <= row.trade_date <= today and row.volume > 0]
         if not periods:
             return 60, None
         return max(60, len(periods)), max(periods)
@@ -214,9 +220,12 @@ class PricePolicy(_Policy):
         if self._not_applicable(diagnostic):
             return "not_applicable"
         minimum_points, minimum_end = self._requirements(previous_rows, now)
-        if len(rows) < minimum_points:
+        traded = [row.trade_date for row in rows if row.volume > 0]
+        if price_issue(max(traded, default=None), self.market, now):
             return "partial"
-        if minimum_end is not None and max(row.trade_date for row in rows) < minimum_end:
+        if len(traded) < minimum_points:
+            return "partial"
+        if minimum_end is not None and max(traded) < minimum_end:
             return "partial"
         return "complete"
 

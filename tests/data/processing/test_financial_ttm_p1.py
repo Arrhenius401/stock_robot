@@ -68,7 +68,7 @@ def test_nonpositive_valuation_denominator(equity, revenue, field, reason):
 
 
 
-def test_measured_history_does_not_depend_on_price_window():
+def test_unverified_hk_dates_do_not_supply_valuation_percentiles():
     from stock_robot.data.processing.enrichers.valuation_enricher import (
         ValuationEnricher,
     )
@@ -78,8 +78,8 @@ def test_measured_history_does_not_depend_on_price_window():
     ctx.price_data = []
     enriched = ValuationEnricher().enrich(ctx).enriched_valuation
     assert enriched is not None
-    assert enriched.pe_history_summary.sample_count == 130
-    assert all(point.close is None for point in enriched.daily_points)
+    assert enriched.pe_history_summary.sample_count == 0
+    assert enriched.pe_percentile is None and enriched.pb_percentile is None
 
 
 

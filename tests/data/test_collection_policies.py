@@ -83,6 +83,19 @@ def test_financial_policy_complete_partial_failed_and_not_applicable():
     assert policy.classify("000001", [], diagnostic, None, NOW) == "not_applicable"
 
 
+def test_close_lag_uses_last_market_close_and_one_week_grace():
+    from stock_robot.data.freshness import close_day, crossed_close, price_issue
+
+    # 北京时间周一下午港股尚未收盘，最近常规收盘仍为上周五。
+    now = datetime.fromisoformat("2026-12-14T15:30:00+08:00")
+    assert close_day("hk", now).isoformat() == "2026-12-11"
+    assert close_day("a-shares", now).isoformat() == "2026-12-14"
+    assert crossed_close(now, "hk", now + timedelta(minutes=30))
+    assert not crossed_close(now, "a-shares", now + timedelta(minutes=30))
+    assert not price_issue(now.date() - timedelta(days=10), "hk", now)
+    assert price_issue(now.date() - timedelta(days=11), "hk", now)
+
+
 def test_price_policy_coverage_and_invalid_rows():
     policy = policy_for("a-shares", "price")
     assert policy is not None

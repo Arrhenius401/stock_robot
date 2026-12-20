@@ -429,6 +429,8 @@ class AnalysisContext(BaseModel):
     collected_at: datetime = Field(default_factory=lambda: datetime.now().astimezone())
     collection_records: dict[str, DataCollectionRecord] = Field(default_factory=dict)
     reference_data: dict[str, DataReference] = Field(default_factory=dict)
+    # 停牌与业绩延期分别保留公告日、原文链接等证据，不能拿新闻发布时间代替。
+    hk_disclosures: dict[str, dict[str, str]] = Field(default_factory=dict)
 
     # 采集层 — 舆情原始数据
     raw_sentiment: RawSentimentData | None = None

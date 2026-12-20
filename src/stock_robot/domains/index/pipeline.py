@@ -4,9 +4,12 @@ from dataclasses import dataclass, field
 
 from stock_robot.core.pipeline import ProgressCallback
 from stock_robot.core.registry import Registry
+from stock_robot.data.collection_state import make_record
+from stock_robot.data.freshness import price_issue
 from stock_robot.data.processing.global_index import (
     GLOBAL_INDEX_MARKETS,
     GLOBAL_STUDY_SYMBOLS,
+    market_now,
 )
 from stock_robot.data.schemas import (
     AnalysisResult,
@@ -52,6 +55,46 @@ class IndexPipelineResult:
     reports: list[IndexReport] = field(default_factory=list)
     compare: CompareTable | None = None
     errors: list[str] = field(default_factory=list)
+
+
+def _current_context(ctx: IndexAnalysisContext) -> IndexAnalysisContext:
+    """让技术、对比和解读共享同一时效边界。旧值只在覆盖说明中保留。"""
+    now = market_now()
+    current = ctx.model_copy(update={"collection_records": dict(ctx.collection_records),
+                                     "risk_flags": list(ctx.risk_flags)})
+    for kind, attr, label in (("index_price", "price_data", "指数"),
+                               ("benchmark", "benchmark_prices", "基准"),
+                               ("etf", "etf_prices", "ETF")):
+        rows = getattr(ctx, attr)
+        last = max(rows, key=lambda row: row.trade_date, default=None)
+        if last is None:
+            continue
+        previous = ctx.collection_records.get(kind)
+        issue = price_issue(last.trade_date, ctx.target.market, now)
+        if not issue and not (previous and previous.cache_status == "stale"):
+            continue
+        note = f"{label}历史参考：{last.trade_date} 收盘 {last.close:g}，共 {len(rows)} 条，不参与当前分析"
+        reason = "；".join(dict.fromkeys(filter(None, (previous.error_message if previous else "", issue, note))))
+        current.collection_records[kind] = make_record(
+            previous.source if previous else last._data_source or "指数行情", "partial", diagnostic=previous,
+            cache_status=previous.cache_status if previous else "unknown",
+            collected_at=previous.collected_at if previous else None,
+            error_kind=previous.error_kind if previous and previous.error_kind else "source_delayed",
+            error_message=reason)
+        setattr(current, attr, [])
+        if kind != "index_price":
+            current.risk_flags.append(reason)
+    for kind, attr in (("index_valuation", "valuation_data"), ("index_macro", "macro"),
+                        ("index_capital_flow", "capital_flow"), ("index_sentiment", "news_items")):
+        previous = ctx.collection_records.get(kind)
+        if previous and previous.cache_status == "stale":
+            fact = getattr(ctx, attr)
+            day = getattr(fact, "date", None) or getattr(fact, "fetch_date", None) or previous.collected_at
+            if day:
+                current.collection_records[kind] = previous.model_copy(update={
+                    "error_message": f"{previous.error_message}；历史参考日期 {day}，不参与当前分析"})
+            setattr(current, attr, [] if kind == "index_sentiment" else None)
+    return current
 
 
 class IndexPipeline:
@@ -104,18 +147,23 @@ class IndexPipeline:
             try:
                 ctx = self._collector.collect(target, on_progress=on_progress, refresh_cache=True) if refresh_cache else self._collector.collect(target, on_progress=on_progress)
                 ctx.extra_analysis_enabled = self._extra_analysis_enabled
+                # 无行情时先评估独立采集的估值、宏观或专项事实，再决定是否有报告可交付。
+                price_error = ""
                 if target.market == "hk" and not ctx.price_data:
-                    raise ValueError("未取得港股指数行情，请重试或选择其他指数")
-                if target.index_style == "strategy" and len(ctx.price_data) < 2:
-                    raise ValueError("策略指数真实行情不足，官方及独立回退源未取得可分析序列")
-
-                if not ctx.price_data:
+                    price_error = "未取得港股指数行情，请重试或选择其他指数"
+                elif target.index_style == "strategy" and len(ctx.price_data) < 2:
+                    price_error = "策略指数真实行情不足，官方及独立回退源未取得可分析序列"
+                    ctx = ctx.model_copy(update={"price_data": []})
+                elif not ctx.price_data:
                     entry = IndexMapping().lookup(target.symbol) if target.market == "us" else None
                     if target.market in GLOBAL_INDEX_MARKETS or (entry and entry.provider == "nasdaq"):
                         record = ctx.collection_records.get("index_price")
                         detail = f"（{record.error_message}）" if record and record.error_message else ""
-                        raise ValueError(f"未取得{target.name}已收盘日线，请重试{detail}")
+                        price_error = f"未取得{target.name}已收盘日线，请重试{detail}"
 
+                ctx = _current_context(ctx)
+                if not ctx.price_data:
+                    ctx.risk_flags.append("行情受限，缺少有效近期点位，不计算技术指标、区间表现或指数对比")
                 # 按市场和指数类别过滤适用的分析模块
                 applicable_modules = [
                     m for m in self._analysis_modules
@@ -149,6 +197,8 @@ class IndexPipeline:
 
                     results = objective_results(results)
                 report = self._report_builder.build(ctx, results)
+                if price_error and report.data_quality.get("status") == "unavailable":
+                    raise ValueError(price_error)
                 from stock_robot.domains.index.commentary import apply_commentary
                 if self._extra_analysis_enabled:
                     apply_commentary(report, ctx, results, self._llm, self._llm_enabled)
@@ -163,6 +213,8 @@ class IndexPipeline:
         six_market_study = len(targets) == len(GLOBAL_STUDY_SYMBOLS) and {target.symbol for target in targets} == GLOBAL_STUDY_SYMBOLS
         if six_market_study and len(reports) != len(targets):
             errors.append("六市场对比缺少部分指数行情")
+        elif len(reports) >= 2 and any(not ctx.price_data for ctx in contexts):
+            errors.append("有指数缺少有效当前行情，未生成对比")
         elif len(reports) >= 2:
             compare = self._compare_builder.build(contexts, reports)
             if six_market_study and compare is not None and not compare.rows:
@@ -184,7 +236,7 @@ class IndexPipeline:
                 return_type=entry.return_type or "price",
                 official_index_code=entry.price_symbol if entry.market == "hk" and entry.provider == "hsi" else None,
             )
-            ctx = self._collector.collect(target)
+            ctx = _current_context(self._collector.collect(target))
             if ctx.valuation_data is None:
                 return None
             val = ctx.valuation_data

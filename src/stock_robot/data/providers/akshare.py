@@ -21,6 +21,7 @@ from stock_robot.core.numbers import parse_cn_number
 from stock_robot.core.retry import retry_on_network_error, start_network_request
 from stock_robot.data.base import CollectionResult, DataSource
 from stock_robot.data.collection_state import ValueResult, make_record
+from stock_robot.data.freshness import price_issue
 from stock_robot.data.processing.hk_financial_metrics import (
     GROSS_MARGIN_BASIS,
     gross_margins,
@@ -405,12 +406,16 @@ class AkShareAdapter(DataSource):
         return getattr(self._collection_diagnostics, "record", None)
 
     def _record_collection_error(self, source: str, error: Exception):
+        from stock_robot.data.processing.source_selection import HistoricalOnlyError
+
         previous = self.get_collection_error()
         kind = "timeout" if isinstance(error, TimeoutError) or "Timeout" in type(error).__name__ else "fetch_failed"
+        if isinstance(error, HistoricalOnlyError):
+            kind = "source_delayed"
         self._collection_diagnostics.record = DataCollectionRecord(
             sources=previous.sources if previous is not None else [],
             source=source, error_kind=kind,
-            error_message="数据请求超时" if kind == "timeout" else "数据请求失败",
+            error_message={"timeout": "数据请求超时", "source_delayed": "仅返回旧日线"}.get(kind, "数据请求失败"),
         )
 
     def _append_collection_error(self, source: str, error: Exception):
@@ -610,7 +615,7 @@ class AkShareAdapter(DataSource):
                     if any(value is None for value in values) or not start <= period <= end:
                         continue
                     opening, high, low, close_f, volume = cast(list[float], values)
-                    if (min(opening, high, low, close_f) <= 0 or volume < 0
+                    if (min(opening, high, low, close_f) <= 0 or volume <= 0
                             or not low <= min(opening, close_f) <= max(opening, close_f) <= high):
                         continue
                     # 涨跌幅：优先取源数据列（东方财富），缺失/坏值则按前收盘计算（新浪源）。
@@ -653,6 +658,8 @@ class AkShareAdapter(DataSource):
                 symbol=symbol, period="daily", start_date=start_date, end_date=end_date, adjust="qfq"),
                 "东方财富行情（前复权）")),
         ], self._append_collection_error, minimum=minimum_points,
+            current=None if kwargs.get("end_date") else lambda rows: not price_issue(
+                max(row.trade_date for row in rows), "a-shares", datetime.now().astimezone()),
             validate=(lambda rows: max(row.trade_date for row in rows) >= minimum_end)
             if minimum_end is not None else None)
 
@@ -1201,8 +1208,12 @@ class AkShareAdapter(DataSource):
 
     def _fetch_hk_price(self, symbol: str, **kwargs) -> list[PriceData]:
         # 用统一日期范围和覆盖条件比较港股历史行情来源，限制结果为请求标的和已到达的日期。
+        from stock_robot.data.collection_policies import PricePolicy
+        from stock_robot.data.freshness import close_day
+
         code = symbol.removesuffix(".HK")
-        today = datetime.now().astimezone().date()
+        now = datetime.now().astimezone()
+        today = now.date()
         start = _parse_date(kwargs.get("start_date") or (today - timedelta(days=365)))
         end = min(_parse_date(kwargs.get("end_date") or today), today)
         minimum_end = _parse_date(kwargs["minimum_end_date"]) if kwargs.get("minimum_end_date") is not None else None
@@ -1224,7 +1235,7 @@ class AkShareAdapter(DataSource):
                     if len(values) != 5 or any(value is None for value in values) or not start <= period <= end:
                         continue
                     opening, close, high, low, volume = cast(list[float], values)
-                    if (min(opening, close, high, low) <= 0 or volume < 0
+                    if (min(opening, close, high, low) <= 0 or volume <= 0
                             or not low <= min(opening, close) <= max(opening, close) <= high):
                         continue
                     item = PriceData(symbol=symbol, trade_date=period, open=opening, high=high,
@@ -1248,13 +1259,57 @@ class AkShareAdapter(DataSource):
                     current.change_pct = round((current.close / previous.close - 1) * 100, 2)
             return ordered
 
-        start_text, end_text, limit = start.strftime("%Y%m%d"), end.strftime("%Y%m%d"), (end - start).days + 1
+        tencent, eastmoney = "腾讯港股行情（不复权）", "东方财富港股行情（不复权）"
+        sources = [tencent, eastmoney]
+        base_source, history = kwargs.get("history_base") or ("", [])
+        base: list[PriceData] = []
+        # 只复用同股、同源的不复权日线。缓存反序列化后私有来源可能为空，仍须核对快照来源。
+        if (base_source in sources and len(history) >= 60 and PricePolicy("hk").validate(symbol, history, now)
+                and all(row._data_source in ("", base_source) and row.volume > 0 for row in history)):
+            base = sorted((row for row in history if start <= row.trade_date <= end), key=lambda row: row.trade_date)
+            if (len(base) < 10 or (end - base[-1].trade_date).days > 14
+                    or (kwargs.get("start_date") and (base[0].trade_date - start).days > 7)
+                    or any((b.trade_date - a.trade_date).days > 7 for a, b in pairwise(base))):
+                base = []
+            if base:
+                sources.sort(key=lambda source: source != base_source)
+
+        def facts(row: PriceData) -> tuple:
+            return row.trade_date, row.open, row.high, row.low, row.close, row.volume
+
+        def load(source: str) -> list[PriceData]:
+            fetch = daily_history if source == eastmoney else tencent_history
+
+            def request(first: date) -> list[PriceData]:
+                lines = fetch(code, first.strftime("%Y%m%d"), end.strftime("%Y%m%d"), (end - first).days + 1)
+                return parse(lines, source, source == eastmoney)
+
+            if base and source == base_source:
+                # 用十个实际交易日复核重叠。漏日、修订或异常断档均重取整段，网络异常直接换源。
+                overlap = base[-10:]
+                try:
+                    recent = request(overlap[0].trade_date)
+                except ValueError as exc:
+                    logger.warning("%s 增量校验失败，重新获取完整历史：%s", source, exc)
+                    recent = []
+                expected = min(end, close_day("hk", now))
+                expected -= timedelta(days=max(expected.weekday() - 4, 0))
+                if (list(map(facts, recent[:10])) == list(map(facts, overlap))
+                        and recent[-1].trade_date >= max(expected, minimum_end or expected)
+                        and len(base) + len(recent) - 10 >= minimum_points
+                        and all((b.trade_date - a.trade_date).days <= 7 for a, b in pairwise(recent))):
+                    # 后续流程会补写来源，不能把共享缓存对象交给调用者。
+                    rows = [row.model_copy() for row in base]
+                    for row in rows:
+                        row._data_source = source
+                    return rows + recent[10:]
+            return request(start)
+
         return select_history([
-            ("腾讯港股行情（不复权）", lambda: parse(tencent_history(code, start_text, end_text, limit),
-                                                    "腾讯港股行情（不复权）")),
-            ("东方财富港股行情（不复权）", lambda: parse(daily_history(code, start_text, end_text, limit),
-                                                        "东方财富港股行情（不复权）", True)),
+            (source, lambda source=source: load(source)) for source in sources
         ], self._append_collection_error, minimum=minimum_points,
+            current=None if kwargs.get("end_date") else lambda rows: not price_issue(
+                max(row.trade_date for row in rows), "hk", datetime.now().astimezone()),
             validate=(lambda rows: max(row.trade_date for row in rows) >= minimum_end)
             if minimum_end is not None else None)
 
@@ -1271,20 +1326,60 @@ class AkShareAdapter(DataSource):
             annotate_selection,
             package_complete,
         )
+        from stock_robot.data.providers import hk_ths_financial
+
+        primary_source = "东方财富港股财报"
+        directory: dict[date, str] = {}
+
+        def primary() -> FinancialPackage:
+            rows = self._fetch_hk_eastmoney_financial(symbol, directory)
+            if not rows:
+                raise ValueError("东方财富港股财报为空")
+            return FinancialPackage(primary_source, rows, {})
+
+        def complete(package: FinancialPackage) -> bool:
+            # 只要求目录已经披露的近期财报，停牌或延期披露时不能按日历推断新财报。
+            return package_complete(package) and directory.keys() <= {row.fiscal_quarter for row in package.rows}
+
+        def alternate() -> FinancialPackage:
+            rows = hk_ths_financial.fetch_financials(symbol)
+            if any(directory.get(row.fiscal_quarter) and directory[row.fiscal_quarter] != row.report_currency
+                   for row in rows):
+                raise ValueError("同花顺财报原币与同期东财列报币种不符")
+            # 两源不能证明所有科目等效，故不开放字段拼接，只允许选择独立报表包。
+            return FinancialPackage(hk_ths_financial.SOURCE, rows, {})
+
+        def record_error(source: str, error: Exception) -> None:
+            # 双源都失败时，保留最初失败的报表及类型，同时记录备源失败。
+            previous = self.get_collection_error()
+            self._append_collection_error(source, error)
+            current = self.get_collection_error()
+            if source == hk_ths_financial.SOURCE and previous and current:
+                self._collection_diagnostics.record = previous.model_copy(update={
+                    "error_message": current.error_message,
+                })
 
         selection = select_financial(
-            [("东方财富港股财报", lambda: FinancialPackage(
-                "东方财富港股财报", self._fetch_hk_eastmoney_financial(symbol), {},
-            ))],
+            [(primary_source, primary), (hk_ths_financial.SOURCE, alternate)],
             symbol=symbol,
             required=HK_REQUIRED_FIELDS,
-            completeness=package_complete,
+            completeness=complete,
             dependencies=HK_DEPENDENCIES,
-            on_error=self._append_collection_error,
+            on_error=record_error,
         )
         rows = annotate_selection(selection)
+        if rows and rows[0].financial_source == hk_ths_financial.SOURCE:
+            previous = self.get_collection_error()
+            self._collection_diagnostics.record = make_record(
+                hk_ths_financial.SOURCE, "complete" if selection.complete else "partial",
+                collected_at=datetime.now(UTC), diagnostic=previous,
+                error_message=(previous.error_message if previous and previous.error_message
+                               else "东财财务包不完整，采用同花顺港股财报"),
+            )
         cache = current_cache()
-        if cache is not None and rows:
+        # 港交所现金流解析器要求一月起算，不能把非自然财年的同日金额拼在一起。
+        if cache is not None and rows and (rows[0].financial_source != hk_ths_financial.SOURCE
+                                          or all(row.period_start and row.period_start.month == 1 for row in rows)):
             from stock_robot.data.providers.hk_cashflow_filings import (
                 supplement_cash_flows,
             )
@@ -1300,7 +1395,9 @@ class AkShareAdapter(DataSource):
                 })
         return rows
 
-    def _fetch_hk_eastmoney_financial(self, symbol: str) -> list[FinancialData]:
+    def _fetch_hk_eastmoney_financial(
+        self, symbol: str, recent_directory: dict[date, str] | None = None,
+    ) -> list[FinancialData]:
         # 以利润表财期为主线合并资产负债表和现金流量表，再为同一期补齐披露日期与字段口径。
         code = symbol.removesuffix(".HK")
         income = financial_statement(code, "利润表")
@@ -1413,6 +1510,10 @@ class AkShareAdapter(DataSource):
                 grouped.setdefault(end, set()).add((beginning, currency, standard))
             directory_meta = {end: next(iter(values)) if len(values) == 1 else (None, "", "")
                               for end, values in grouped.items()}
+            if recent_directory is not None:
+                today = datetime.now(timezone(timedelta(hours=8))).date()
+                for day in sorted(end for end in directory_meta if end <= today)[-6:]:
+                    recent_directory[day] = directory_meta[day][1]
         except Exception as error:  # 第三方目录隔离；失败不丢弃已获取的三张报表
             logger.warning("港股财报目录获取失败，保留原始报表与未知元信息: %s", error)
             self._append_collection_error("东方财富港股财报（报告目录）", error)
@@ -2024,7 +2125,70 @@ class AkShareAdapter(DataSource):
         return result_with_official_close(rows, GLOBAL_PRICE_SOURCE)
 
     @retry_on_network_error()
-    def _fetch_index_price(self, symbol: str, index_style: str) -> list[IndexPriceData]:
+    def _fetch_broad_prices(self, symbol: str) -> list[IndexPriceData]:
+        """逐源校验宽基日线，避免非空的停更或截断响应阻止换源。"""
+        from stock_robot.data.freshness import price_issue
+
+        code = f"sz{symbol}" if symbol.startswith("399") else f"sh{symbol}"
+        now = datetime.now().astimezone()
+        start = (now.date() - timedelta(days=1835)).strftime("%Y%m%d")
+        sources = (
+            ("东方财富指数日线", lambda: ak.stock_zh_index_daily_em(symbol=code)),
+            ("新浪指数日线（东方财富回退）", lambda: ak.stock_zh_index_daily(symbol=code)),
+            ("腾讯指数日线（东方财富源无数据后回退）", lambda: ak.stock_zh_index_daily_tx(symbol=code, start_date=start)),
+        )
+        best: list[IndexPriceData] = []
+        errors: list[str] = []
+        for label, fetch in sources:
+            try:
+                frame = start_network_request(fetch, name=label).result(timeout=5)
+                rows = self._parse_index_prices(symbol, frame, label)
+            except Exception as exc:
+                logger.warning("%s %s 获取失败：%s", symbol, label, type(exc).__name__)
+                errors.append(f"{label}请求失败（{type(exc).__name__}）")
+                continue
+            if not rows:
+                errors.append(f"{label}无有效日线")
+                continue
+            issue = price_issue(rows[-1].trade_date, "a-shares", now)
+            if not issue and len(rows) >= 60:
+                return rows
+            errors.append(f"{label}：{issue or '日线不足60个交易日'}")
+            # 各源不拼接。全部不完整时保留最近一段，供上层按原日期展示。
+            if not best or (rows[-1].trade_date, len(rows)) > (best[-1].trade_date, len(best)):
+                best = rows
+        self._collection_diagnostics.record = make_record(
+            best[0]._data_source if best else "宽基指数日线", "partial" if best else "failed",
+            error_kind="incomplete" if best else "fetch_failed", error_message="；".join(errors),
+        )
+        return best
+
+    def _fetch_sector_prices(self, symbol: str) -> list[IndexPriceData] | list[IndexClosePriceData]:
+        from stock_robot.data.freshness import price_issue
+        from stock_robot.domains.index.valuation_data import sw_daily_closes
+
+        now = datetime.now().astimezone()
+        rows: list[IndexPriceData] = []
+        try:
+            frame = start_network_request(lambda: ak.index_hist_sw(symbol=symbol), name="sw_history").result(timeout=6)
+            if "代码" in frame and set(frame["代码"].astype(str)) != {symbol}:
+                raise ValueError("申万历史代码不匹配")
+            rows = self._parse_index_prices(symbol, frame, "申万指数历史")
+            if len(rows) >= 60 and not price_issue(rows[-1].trade_date, "a-shares", now):
+                return rows
+        except Exception as exc:
+            logger.warning("申万指数历史 %s 失败：%s", symbol, exc)
+        try:
+            backup = sw_daily_closes(symbol, now.date())
+            if backup and len(backup) >= 60 and not price_issue(backup[-1].trade_date, "a-shares", now):
+                return backup
+            if backup and (not rows or (backup[-1].trade_date, len(backup)) > (rows[-1].trade_date, len(rows))):
+                return backup
+        except Exception as exc:
+            logger.warning("申万指数日报 %s 不可用：%s", symbol, exc)
+        return rows
+
+    def _fetch_index_price(self, symbol: str, index_style: str) -> list[IndexPriceData] | list[IndexClosePriceData]:
         # 根据指数风格选择行情路径，保留实际取得的来源供诊断和报告使用。
         if index_style == "strategy":
             from stock_robot.data.storage.index_mapping import IndexMapping
@@ -2034,56 +2198,45 @@ class AkShareAdapter(DataSource):
             provider = entry.provider if entry and entry.provider else "csi"
             return StrategyDataProvider().fetch_prices(symbol, provider=provider)
 
-        actual_source = "来源未记录"
+        results: list[IndexPriceData] = []
         try:
-            # 宽基指数使用 stock_zh_index_daily_em（主源，东方财富）
             if index_style == "broad":
-                tx_symbol = f"sz{symbol}" if symbol.startswith("399") else f"sh{symbol}"
-                actual_source = "东方财富指数日线"
-                try:
-                    primary = start_network_request(
-                        lambda: ak.stock_zh_index_daily_em(symbol=tx_symbol), name="eastmoney_index_daily")
-                    df: Any = primary.result(timeout=5)
-                except Exception as exc:
-                    logger.debug("东方财富指数日线 %s 不可用：%s", symbol, type(exc).__name__)
-                    df = None
-                if df is None or df.empty:
-                    actual_source = "新浪指数日线（东方财富回退）"
-                    try:
-                        fallback = start_network_request(
-                            lambda: ak.stock_zh_index_daily(symbol=tx_symbol), name="sina_index_daily")
-                        df = fallback.result(timeout=5)
-                    except Exception as exc:
-                        logger.debug("新浪指数日线 %s 不可用：%s", symbol, type(exc).__name__)
-                        df = None
-                if df is None or df.empty:
-                    actual_source = "腾讯指数日线（东方财富源无数据后回退）"
-                    history_start = datetime.now().astimezone().date() - timedelta(days=1835)
-                    df = ak.stock_zh_index_daily_tx(symbol=tx_symbol, start_date=history_start.strftime("%Y%m%d"))
+                return self._fetch_broad_prices(symbol)
             elif index_style == "sector":
-                # 行业板块指数使用申万指数接口
-                actual_source = "申万指数历史"
-                df: Any = ak.index_hist_sw(symbol=symbol)
+                return self._fetch_sector_prices(symbol)
             elif index_style == "overseas":
+                market = "hk" if symbol in {"HSI", "HSTECH", "HSCEI"} else "us"
+                now = datetime.now().astimezone()
                 try:
-                    df = ak.index_global_hist_em(symbol=_OVERSEAS_NAME_MAP.get(symbol, symbol))
+                    df = start_network_request(
+                        lambda: ak.index_global_hist_em(symbol=_OVERSEAS_NAME_MAP.get(symbol, symbol)),
+                        name="em_overseas_daily",
+                    ).result(timeout=5)
                     results = self._parse_index_prices(
                         symbol, df, "东方财富全球指数历史", eastmoney_global=True,
                     )
                 except Exception as exc:
                     logger.debug("东财全球指数接口失败 %s：%s", symbol, exc)
                     results = []
-                if results:
+                # 非空也可能已停更。优先选完整且及时的一整段，不按交易日混用不同来源。
+                if len(results) >= 60 and not price_issue(results[-1].trade_date, market, now):
                     return results
                 actual_source = "新浪全球指数历史（东方财富回退）"
-                df = _fetch_overseas_index_sina(symbol)
+                df = start_network_request(
+                    lambda: _fetch_overseas_index_sina(symbol), name="sina_overseas_daily",
+                ).result(timeout=8)
             else:
                 return []
 
-            return self._parse_index_prices(symbol, df, actual_source)
+            backup = self._parse_index_prices(symbol, df, actual_source)
+            if len(backup) >= 60 and not price_issue(backup[-1].trade_date, market, now):
+                return backup
+            if backup and (not results or (backup[-1].trade_date, len(backup)) > (results[-1].trade_date, len(results))):
+                return backup
+            return results
         except Exception as e:
             logger.warning(f"获取指数 {symbol} 行情失败: {e}")
-            return []
+            return results
 
     @staticmethod
     def _parse_index_prices(
@@ -2100,8 +2253,7 @@ class AkShareAdapter(DataSource):
             # SPX 2026-11-17 与新浪同日核验：今开一致，最新价与历史收盘仅差两位小数舍入。
             open_columns += ("今开",)
             close_columns += ("最新价",)
-        results: list[IndexPriceData] = []
-        prev_close: float | None = None
+        by_day: dict[date, IndexPriceData] = {}
         for _, row in df.iterrows():
             try:
                 date_val = _row_get_any(row, "date", "日期", "trade_date", "交易日期")
@@ -2116,6 +2268,11 @@ class AkShareAdapter(DataSource):
                     raise KeyError("date/close")
 
                 close_f = float(close_val)
+                values = [finite_number(v) for v in (open_val, close_val, low_val, high_val)]
+                if any(v is None or v <= 0 for v in values):
+                    continue
+                if not float(low_val) <= min(float(open_val), close_f) <= max(float(open_val), close_f) <= float(high_val):
+                    continue
                 # 涨跌幅：优先取源数据列（部分源/旧版 akshare 提供），缺失/坏值按前收盘计算。
                 # 注：安装版 akshare 的 stock_zh_index_daily_em 在返回前丢弃承载涨跌幅
                 # 的 "_" 列，腾讯源亦无涨跌幅列，故实际生效的是按前收盘计算；
@@ -2128,9 +2285,7 @@ class AkShareAdapter(DataSource):
                         change_pct = round(float(pct_raw), 2)
                     except (ValueError, TypeError) as e:
                         logger.debug(f"指数涨跌幅解析失败，回退按前收盘计算: {e}")
-                if change_pct is None and prev_close:
-                    change_pct = round((close_f - prev_close) / prev_close * 100, 2)
-                results.append(IndexPriceData(
+                item = IndexPriceData(
                     symbol=symbol,
                     trade_date=_parse_date(date_val),
                     open=float(open_val),
@@ -2140,10 +2295,20 @@ class AkShareAdapter(DataSource):
                     volume=int(float(volume_val or 0)),
                     turnover=float(amount_val) / 1e8 if amount_val else None,
                     change_pct=change_pct,
-                ))
-                prev_close = close_f
+                )
+                # 同日重复不能增加样本数，若两条记录有冲突，整源退回以免误用任意一条。
+                previous = by_day.get(item.trade_date)
+                if previous is not None and item != previous:
+                    logger.warning("%s %s 同日行情冲突：%s", source, symbol, item.trade_date)
+                    return []
+                by_day[item.trade_date] = item
             except (ValueError, KeyError, TypeError) as e:
                 logger.warning(f"跳过异常指数行情数据行: {e}")
+        # 接口可能倒序返回，只有升序去重后才能确定上一交易日。
+        results = sorted(by_day.values(), key=lambda row: row.trade_date)
+        for previous, current in pairwise(results):
+            if current.change_pct is None:
+                current.change_pct = round((current.close - previous.close) / previous.close * 100, 2)
         for item in results:
             item._data_source = source
         return results

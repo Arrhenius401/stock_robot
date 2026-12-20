@@ -466,7 +466,8 @@ def format_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
             if isinstance(rule, dict) and not rule.get("applicable"):
                 formatted[derived] = "不适用" if metrics.get(snapshot) is not None else rule.get("reason", "暂无数据")
             elif metrics.get(derived) is None:
-                formatted[derived] = "历史样本不足"
+                formatted[derived] = (historical_rule.get("reason") if isinstance(historical_rule, dict)
+                                      else None) or "历史样本不足"
         if metrics.get("target_pe_premium") is None:
             formatted["target_pe_premium"] = "不适用" if not applicability.get("pe_ttm", {}).get("applicable") else "暂无可比数据"
     return formatted

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from threading import Event, Thread
 from time import monotonic
 from unittest.mock import MagicMock
@@ -533,7 +533,9 @@ def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mock
     from stock_robot.data.providers.akshare import AkShareAdapter
     from tests.data.providers.test_us_stock import _price_frame
 
-    primary = mocker.patch("akshare.stock_us_daily", return_value=_price_frame(date(2026, 8, 3), 70))
+    # 让三条路径都在新鲜度宽限期内，单独检验日期倒退触发的换源。
+    start = datetime.now().astimezone().date() - timedelta(days=72)
+    primary = mocker.patch("akshare.stock_us_daily", return_value=_price_frame(start + timedelta(days=2), 70))
     backup = mocker.patch("akshare.stock_us_hist")
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
@@ -541,10 +543,10 @@ def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mock
 
     original = pipeline.collect("MSFT", "微软", market="us", data_types=["price"])
     backup.assert_not_called()
-    primary.return_value = _price_frame(date(2026, 8, 1), 70)
+    primary.return_value = _price_frame(start, 70)
     backup.side_effect = [
-        _price_frame(date(2026, 8, 2), 70),
-        _price_frame(date(2026, 8, 4), 70),
+        _price_frame(start + timedelta(days=1), 70),
+        _price_frame(start + timedelta(days=3), 70),
     ]
     refreshed = pipeline.collect("MSFT", "微软", market="us", data_types=["price"], refresh_cache=True)
     assert original.price_data and refreshed.price_data
@@ -555,7 +557,7 @@ def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mock
     assert refreshed.collection_records["price"].sources[0]["status"] == "failed"
 
     backup.side_effect = None
-    backup.return_value = _price_frame(date(2026, 8, 1), 70)
+    backup.return_value = _price_frame(start, 70)
     mocker.patch("stock_robot.core.pipeline.time.sleep")
     degraded = pipeline.collect("MSFT", "微软", market="us", data_types=["price"], refresh_cache=True)
     assert not degraded.price_data

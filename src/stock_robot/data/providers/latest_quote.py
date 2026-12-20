@@ -180,6 +180,9 @@ def load_hk_quote(symbol: str, *, now: datetime | None = None, daily_end: str | 
 def price_presentation(quote: dict, latest_close: float | None, daily_end: str | None) -> dict:
     """所有输出端共享明确的报价或收盘回退标签。"""
     status = str(quote.get("status") or "unavailable")
+    if quote.get("historical_only") and latest_close is None:
+        return {"value": None, "kind": "close_fallback", "as_of": None, "source": "日线收盘价",
+                "note": quote.get("note") or "仅有历史行情，暂无近期成交依据", "change_pct": None}
     if status == "ok" and is_positive_finite(quote.get("price")):
         stamp = str(quote.get("quoted_at", ""))
         try:

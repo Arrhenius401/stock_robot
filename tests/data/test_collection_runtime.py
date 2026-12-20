@@ -84,6 +84,23 @@ def test_post_from_network_thread_respects_shared_scope_and_deadline(server):
         assert runtime.summary()["sources"]["127.0.0.1"]["requests"] == 1
 
 
+def test_daily_health_excludes_cache_hits_and_preserves_failure_streak(tmp_path):
+    from stock_robot.data.collection_health import daily_health, observe
+    from stock_robot.data.collection_state import make_record
+
+    source = "样本?key=test"
+    for record in (make_record(source, "complete"), make_record(source, "failed"),
+                   make_record(source, "partial", cache_status="stale"),
+                   make_record(source, "complete", cache_status="cache")):
+        observe(tmp_path, "hk", "price", record, 1.5)
+    row, = daily_health(tmp_path)
+    assert row["source"] == "样本"
+    assert (row["attempts"], row["hits"], row["avg_seconds"]) == (3, 1, 1.5)
+    assert (row["success_pct"], row["missing_pct"], row["streak"]) == (33.33, 66.67, 2)
+    observe(tmp_path, "hk", "price", make_record("样本", "complete"), 1)
+    assert daily_health(tmp_path)[0]["streak"] == 0
+
+
 def test_source_spacing_and_concurrency():
     gate = SourceRequests(.025, max_active=2)
     starts = []

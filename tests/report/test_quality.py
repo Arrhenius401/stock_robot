@@ -1,5 +1,5 @@
 """报告数据依据与输出门槛回归。"""
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 import pytest
@@ -219,8 +219,10 @@ def test_ps_missing_does_not_block_core_signal_gate():
         "pb_percentile": {"tiers": [{"max": 100, "score": 2}]},
         "industry_premium": {"tiers": [{"max": 100, "score": 4}]},
     }}
-    ctx = AnalysisContext(symbol="600519", name="贵州茅台")
+    ctx = AnalysisContext(symbol="600519", name="贵州茅台", collected_at=datetime(2026, 10, 20, 10, tzinfo=UTC))
     ctx.price_data = _prices(ctx.symbol, 60)
+    for index, price in enumerate(ctx.price_data):
+        price.trade_date = ctx.collected_at.date() - timedelta(days=59-index)
     for key in ("financial", "price", "valuation"):
         setattr(ctx.sufficiency, key, DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT))
     ctx.valuation_data = ValuationData(symbol="600519", date=date(2026, 10, 20),

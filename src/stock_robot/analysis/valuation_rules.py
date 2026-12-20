@@ -9,6 +9,7 @@ from stock_robot.core.numbers import (
 )
 from stock_robot.data.processing.dividend_yield import A_TTM_BASIS
 from stock_robot.data.processing.financial_ttm import financial_ttm
+from stock_robot.data.processing.valuation_history import valuation_reference_only
 from stock_robot.data.schemas import AnalysisContext
 
 
@@ -30,7 +31,8 @@ def valuation_snapshot_dates(ctx: AnalysisContext) -> dict[str, date | None]:
 def a_share_scoring_yield(ctx: AnalysisContext) -> float | None:
     """旧版单次分红股息率只用于展示。"""
     val = ctx.valuation_data
-    if ctx.market != "a-shares" or val is None or val.dividend_yield_basis != A_TTM_BASIS:
+    if (ctx.market != "a-shares" or val is None or val.dividend_yield_basis != A_TTM_BASIS
+            or valuation_reference_only(ctx)):
         return None
     yield_pct = val.dividend_yield
     price_day = max((bar.trade_date for bar in ctx.price_data or []), default=None)
@@ -60,6 +62,9 @@ def valuation_evidence(ctx: AnalysisContext) -> tuple[float | None, float | None
     else:
         pe_pct = ev.pe_percentile if pe_ok and ev and is_valid_percentile(ev.pe_percentile) else None
         pb_pct = ev.pb_percentile if pb_ok and ev and is_valid_percentile(ev.pb_percentile) else None
+    if valuation_reference_only(ctx):
+        # 同期同行比较有单独的目标值和日期，不依赖回退曲线。
+        pe_pct = pb_pct = None
     latest_fin = max(ctx.financial_data or [], key=lambda row: row.fiscal_quarter, default=None)
     equity = (latest_fin.common_equity if latest_fin.common_equity is not None else latest_fin.total_equity) if latest_fin else None
     if equity is not None and equity <= 0:
@@ -85,7 +90,7 @@ def valuation_evidence(ctx: AnalysisContext) -> tuple[float | None, float | None
 def a_share_negative_valuation(ctx: AnalysisContext) -> set[str]:
     """核实当日负倍数的财务依据，历史回放接受带生效日期的原披露证明。"""
     val = ctx.valuation_data
-    if ctx.market != "a-shares" or val is None:
+    if ctx.market != "a-shares" or val is None or valuation_reference_only(ctx):
         return set()
     if not any(v is not None and is_finite_number(v) and v < 0 for v in (val.pe_ttm, val.pb)):
         return set()
@@ -129,7 +134,7 @@ def a_share_short_history_scores(ctx: AnalysisContext) -> dict[str, float]:
     """已核实的一年实测历史不足时，返回各子项满分比例。"""
     val, ev = ctx.valuation_data, ctx.enriched_valuation
     if (ctx.market != "a-shares" or val is None or ev is None or val.cache_degraded
-            or not val.listing_date or not val.observed_valuation_dates
+            or not val.listing_date or not val.observed_valuation_dates or valuation_reference_only(ctx)
             or not is_positive_finite(val.pe_ttm) or not is_positive_finite(val.pb)):
         return {}
     dates = valuation_snapshot_dates(ctx)

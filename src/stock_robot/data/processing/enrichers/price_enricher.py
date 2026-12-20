@@ -26,6 +26,8 @@ class PriceEnricher(DataEnricher):
             level = SufficiencyLevel.INSUFFICIENT
             weight = 0.0
             reason = f"有效行情数据仅 {count} 条（<20），无法计算任何技术指标" if count > 0 else "行情数据完全缺失"
+            if not count and "price" in ctx.reference_data:
+                reason = "仅有历史日线"
 
         ctx.sufficiency = DataSufficiency(
             price=DimensionSufficiency(level=level, reason=reason, sample_count=count, score_weight=weight),

@@ -77,14 +77,16 @@ def stock_date_presentation(ctx: AnalysisContext, metrics: dict[str, Any], summa
                 dates[f"{key}_percentile"] = max(periods) if periods else None
     display = date_presentation(metrics, dates, summary)
     if enriched:
-        windows: dict[tuple[str, str, int], list[str]] = {}
+        windows: dict[tuple[str, str, int, str], list[str]] = {}
         for key, label in (("pe", "PE"), ("pb", "PB")):
             periods = [point.trade_date for point in enriched.daily_points if getattr(point, key) is not None]
             if periods and metrics.get(f"{key}_percentile") is not None:
-                window = (min(periods).isoformat(), max(periods).isoformat(), len(periods))
+                # 各指标可能来自不同日线或补采曲线，同期也应按实际来源分列。
+                source = getattr(enriched, f"{key}_history_summary").source
+                window = (min(periods).isoformat(), max(periods).isoformat(), len(periods), source)
                 windows.setdefault(window, []).append(label)
-        for (start, end, count), labels in windows.items():
-            method = "东财日频估值历史（近一年；长期分位另列）" if ctx.valuation_data and ctx.valuation_data.history_source.startswith("东财") else "百度同源实测估值（近一年）" if ctx.valuation_data and ctx.valuation_data.history_source.startswith("百度") else "以本次财务分母派生估值，仅参考"
+        for (start, end, count, source), labels in windows.items():
+            method = source or "以本次财务分母派生估值，仅参考"
             display["cutoff"] += (f" {'、'.join(labels)}分位区间：{start} 至 {end}，{count}个有效样本；"
                                   f"{method}，不保证覆盖上市以来完整历史。")
     return display

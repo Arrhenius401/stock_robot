@@ -81,7 +81,7 @@ def test_a_share_sina_fallback_counts_only_proven_cash_dividends(mocker, impleme
         assert result.as_of == day and result.value == pytest.approx(0.32 / 7 * 100)
         assert result.basis == A_TTM_BASIS and result.source == "新浪分红明细／东方财富不复权收盘"
         context = AnalysisContext(
-            symbol="601398", name="工商银行",
+            symbol="601398", name="工商银行", collected_at=datetime(2026, 10, 21, 18, tzinfo=ZoneInfo("Asia/Shanghai")),
             valuation_data=ValuationData(symbol="601398", date=day, dividend_yield=result.value,
                                         dividend_yield_as_of=result.as_of, dividend_yield_basis=result.basis),
             price_data=[PriceData(symbol="601398", trade_date=day, open=7, high=7, low=7, close=7, volume=1)],

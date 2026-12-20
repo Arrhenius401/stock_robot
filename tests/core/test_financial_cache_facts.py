@@ -173,7 +173,8 @@ def test_sufficient_backup_history_keeps_primary_failure_in_report_and_cache(tmp
 
     def backup(*args):
         calls.append("backup")
-        return [f"{date(2026, 7, 1) + timedelta(days=index)},100,101,102,99,1000"
+        end = datetime.now().astimezone().date()
+        return [f"{end - timedelta(days=59-index)},100,101,102,99,1000"
                 for index in range(60)]
 
     monkeypatch.setattr("stock_robot.data.providers.akshare.tencent_history", primary)

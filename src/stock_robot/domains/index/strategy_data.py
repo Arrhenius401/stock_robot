@@ -15,13 +15,16 @@ from typing import Any
 import pandas as pd
 
 from stock_robot.core.paths import runtime_path
-from stock_robot.data.cache.manager import CacheManager
+from stock_robot.data.cache.manager import CacheEntry, CacheManager
 from stock_robot.data.collection_runtime import get as collection_get
+from stock_robot.data.collection_state import make_record
+from stock_robot.data.freshness import crossed_close, price_issue
 from stock_robot.data.processing.industry_classifier import IndustryClassifier
 from stock_robot.data.schemas import (
     AnalysisTarget,
     AnnualFinancialSnapshot,
     ConstituentSnapshot,
+    DataCollectionRecord,
     IndexPriceData,
     StrategySnapshot,
 )
@@ -33,6 +36,14 @@ logger = logging.getLogger(__name__)
 
 class _EmptyWeights(ValueError):
     """刷新结果缺少可用成分，继续使用已保存的权重。"""
+
+
+def _price_cache_valid(entry: CacheEntry, end: date, now: datetime) -> bool:
+    # 明确请求的历史切片不会受今天收盘影响，盘中预采则应在收盘后重新取数。
+    if entry.ttl_seconds >= 0 and time.time() - entry.created_at > entry.ttl_seconds:
+        return False
+    sampled = datetime.fromtimestamp(entry.created_at).astimezone()
+    return end < now.date() or not crossed_close(sampled, "a-shares", now)
 
 
 def finite_number(value: Any) -> float | None:
@@ -178,6 +189,7 @@ class StrategyDataProvider:
         self.max_workers = min(max(max_workers, 1), 4)
         self.refresh_cache = False
         self.refresh_notes: list[str] = []
+        self.price_records: dict[str, DataCollectionRecord] = {}
 
     def _get_json(self, url: str, params: dict | None = None) -> dict:
         response = collection_get(url, params=params, timeout=self.timeout)
@@ -185,6 +197,13 @@ class StrategyDataProvider:
         return response.json()
 
     def _read_cached(self, kind: str, key: str) -> Any:
+        if kind == "csi_history_status":
+            # 中证历史本身也有缓存，外层换源后不能从内层再取回收盘前的产物。
+            entry = self._cache.get_entry(kind, key, "v2")
+            end = date.fromisoformat(key.rsplit(":", 1)[-1])
+            if entry and _price_cache_valid(entry, end, datetime.now().astimezone()):
+                return json.loads(entry.value)
+            return None
         raw = self._cache.get(kind, key, "v2")
         return json.loads(raw) if raw is not None else None
 
@@ -236,57 +255,139 @@ class StrategyDataProvider:
         # 以指数来源、代码和截止日定位行情缓存，复用失败时才尝试其他数据源。
         end = end or datetime.now().astimezone().date()
         key = f"{provider}:{symbol}:{end}"
-        cached = self._read_refresh_cached("strategy_price", key)
-        if cached is not None and not self.refresh_cache:
-            prices = [IndexPriceData.model_validate(v) for v in cached]
-            source_label = self._read_cached("strategy_price_source", key) or "既有缓存，原始行情来源未记录"
-            for price in prices:
-                price._data_source = source_label
-            return prices
+        entry = self._cache.get_entry("strategy_price", key, "v2")
+        # 截止日键用于同日复用。跨日只读取同一编制方和标的的上次成功产物，
+        # 不让回放请求看见之后采集的交易日，也不回写为今天的成功状态。
+        group = f"{provider}:{symbol}"
+        last = self._cache.get_entry("strategy_price", group, "last-success")
+        last_end = _date(last.metadata) if last else None
+        same_day = entry is not None
+        if not entry and last and last_end and last_end < end:
+            entry = last
+        cached = [IndexPriceData.model_validate(v) for v in json.loads(entry.value)] if entry else []
+        if any(row.symbol != symbol or row.trade_date > end for row in cached):
+            entry, cached = None, []
+        now = datetime.now().astimezone()
+        # 以请求截止日评估历史回放，不能用今天否定明确指定的历史区间。
+        clock = now if end == now.date() else datetime.combine(end, datetime.max.time(), tzinfo=now.tzinfo)
+
+        def restore(failure: str = "") -> list[IndexPriceData]:
+            assert entry is not None
+            raw = self._cache.get_stale("strategy_price_source", key if same_day else f"{group}:{last_end}", "v2")
+            source = json.loads(raw) if raw else "既有缓存，原始行情来源未记录"
+            for row in cached:
+                row._data_source = source
+            self.price_records[symbol] = make_record(
+                source, "partial" if failure else "complete",
+                collected_at=datetime.fromtimestamp(entry.created_at).astimezone(),
+                cache_status="stale" if failure else "cache",
+                error_kind="fetch_failed" if failure else "", error_message=failure)
+            return cached
+
+        if (same_day and entry and not self.refresh_cache and _price_cache_valid(entry, end, now)
+                and not (cached and price_issue(max(row.trade_date for row in cached), "a-shares", clock))):
+            return restore() if cached else []
+        notes_before = len(self.refresh_notes)
+        delayed: list[IndexPriceData] = []
         for number, source in enumerate((self._official_prices, self._fallback_prices)):
             try:
                 prices = source(symbol, provider, end)
-                if prices:
+                if prices and all(row.symbol == symbol and row.trade_date <= end for row in prices):
                     source_label = f"{provider}官方指数历史" if number == 0 else "东方财富指数历史（官方源回退）"
                     for price in prices:
                         price._data_source = source_label
+                    # 中证历史内部也可能从旧产物恢复，不能二次写为本次成功。
+                    latest = max(row.trade_date for row in prices)
+                    if ((number == 0 and len(self.refresh_notes) > notes_before)
+                            or price_issue(latest, "a-shares", clock)
+                            or (cached and (latest < max(row.trade_date for row in cached)
+                                           or len(prices) < min(60, len(cached))))):
+                        if not delayed or latest > max(row.trade_date for row in delayed):
+                            delayed = prices
+                        continue
                     self._write_cached("strategy_price_source", key, source_label)
-                    self._write_cached("strategy_price", key, [v.model_dump(mode="json") for v in prices])
+                    payload = [v.model_dump(mode="json") for v in prices]
+                    self._write_cached("strategy_price", key, payload)
+                    if last_end is None or last_end <= end:
+                        self._cache.put("strategy_price", group, "last-success",
+                                        json.dumps(payload), ttl_seconds=-1, metadata=end.isoformat())
+                    self.price_records[symbol] = make_record(source_label, "complete", collected_at=now)
                     return prices
             except Exception as exc:  # noqa: BLE001 — 独立网络源失败逐个降级
                 logger.warning("策略价格源 %s 失败 %s: %s", source.__name__, symbol, exc)
-        if cached:
-            self.refresh_notes.append("策略行情刷新失败，使用原日期缓存")
-            prices = [IndexPriceData.model_validate(v) for v in cached]
-            source_label = self._read_cached("strategy_price_source", key) or "原来源未记录"
-            for price in prices:
-                price._data_source = source_label
-            return prices
+        if cached or delayed:
+            note = f"{symbol} 策略行情刷新失败或来源数据不完整，仅作历史参考"
+            self.refresh_notes.append(note)
+            if cached:
+                return restore(note)
+            self.price_records[symbol] = make_record(delayed[0]._data_source, "partial",
+                cache_status="stale", error_kind="incomplete", error_message=note)
+            return delayed
         self._write_cached("strategy_price", key, [], ttl=300)
         return []
 
     def fetch_etf_prices(self, symbol: str, end: date | None = None) -> list[IndexPriceData]:
         # 按 ETF 代码和前复权口径读取行情，保留与跟踪指数序列各自的采集范围。
-        end = end or datetime.now().astimezone().date()
+        now = datetime.now().astimezone()
+        end = end or now.date()
+        clock = now if end == now.date() else datetime.combine(end, datetime.max.time(), tzinfo=now.tzinfo)
         key = f"{symbol}:qfq:{end}"
-        cached = self._read_refresh_cached("strategy_etf_price", key)
-        if cached is not None and not self.refresh_cache:
-            return [IndexPriceData.model_validate(v) for v in cached]
-        prices = []
-        for source in (self._tencent_etf_prices, self._eastmoney_etf_prices):
+        entry = self._cache.get_entry("strategy_etf_price", key, "v2")
+        cached = [IndexPriceData.model_validate(v) for v in json.loads(entry.value)] if entry else []
+        if any(row.symbol != symbol or row.trade_date > end for row in cached):
+            entry, cached = None, []
+        previous_end = max((row.trade_date for row in cached), default=None)
+        if (entry and not self.refresh_cache and _price_cache_valid(entry, end, now)
+                and not (cached and price_issue(previous_end, "a-shares", clock))):
+            self.price_records["etf"] = make_record(entry.metadata or "ETF前复权行情", "complete" if cached else "failed",
+                collected_at=datetime.fromtimestamp(entry.created_at).astimezone(), cache_status="cache")
+            return cached
+        attempts = []
+        delayed: list[IndexPriceData] = []
+        for label, source in (("腾讯ETF前复权行情", self._tencent_etf_prices),
+                              ("东方财富ETF前复权行情（腾讯回退）", self._eastmoney_etf_prices)):
             try:
                 prices = source(symbol, end)
-                if prices:
-                    break
             except Exception as exc:  # noqa: BLE001 — 独立ETF源逐个降级
-                logger.warning("ETF复权行情源 %s 失败 %s: %s", source.__name__, symbol, exc)
-        if not prices and cached:
-            self.refresh_notes.append("ETF行情刷新失败，使用原日期缓存")
-            return [IndexPriceData.model_validate(v) for v in cached]
-        if not prices:
-            logger.warning("ETF所有前复权行情源不可用 %s", symbol)
-        self._write_cached("strategy_etf_price", key, [v.model_dump(mode="json") for v in prices], ttl=86400 if prices else 300)
-        return prices
+                logger.warning("ETF复权行情源 %s 失败 %s: %s", label, symbol, exc)
+                attempts.append(f"{label}请求失败（{type(exc).__name__}）")
+                continue
+            if not prices or any(row.symbol != symbol or row.trade_date > end for row in prices):
+                attempts.append(f"{label}无有效日线")
+                continue
+            prices.sort(key=lambda row: row.trade_date)
+            for row in prices:
+                row._data_source = label
+            latest = prices[-1].trade_date
+            issue = price_issue(latest, "a-shares", clock)
+            if previous_end and (latest < previous_end or len(prices) < min(60, len(cached))):
+                issue = issue or "日线覆盖较上次成功快照缩短"
+            if issue:
+                attempts.append(f"{label}：{issue}")
+                if not delayed or latest > delayed[-1].trade_date:
+                    delayed = prices
+                continue
+            payload = [v.model_dump(mode="json") for v in prices]
+            self._cache.put("strategy_etf_price", key, "v2", json.dumps(payload), ttl_seconds=86400, metadata=label)
+            self.price_records["etf"] = make_record(label, "complete", collected_at=now)
+            return prices
+
+        # 失败或过期响应不续写全天成功缓存，也不覆盖原本能作历史参考的交易日。
+        note = "；".join([*attempts, "ETF行情刷新失败"])
+        if cached and entry:
+            note += "，使用原日期缓存，仅作历史参考"
+            self.refresh_notes.append(note)
+            self.price_records["etf"] = make_record(entry.metadata or "ETF前复权行情", "partial",
+                collected_at=datetime.fromtimestamp(entry.created_at).astimezone(), cache_status="stale",
+                error_kind="fetch_failed", error_message=note)
+            return cached
+        self.refresh_notes.append(note)
+        self.price_records["etf"] = make_record(
+            delayed[0]._data_source if delayed else "ETF前复权行情", "partial" if delayed else "failed",
+            cache_status="stale" if delayed else "live", collected_at=now,
+            error_kind="incomplete" if delayed else "fetch_failed", error_message=note)
+        self._write_cached("strategy_etf_price", key, [], ttl=300)
+        return delayed
 
     def _eastmoney_etf_prices(self, symbol: str, end: date) -> list[IndexPriceData]:
         secid = f"{'1' if symbol.startswith('5') else '0'}.{symbol}"

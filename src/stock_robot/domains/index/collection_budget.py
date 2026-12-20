@@ -17,7 +17,7 @@ from stock_robot.data.schemas import AnalysisTarget, IndexAnalysisContext
 logger = logging.getLogger(__name__)
 
 
-def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Callable[[str, int, int, str], None] | None = None, *, refresh_cache: bool = False) -> IndexAnalysisContext:
+def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Callable[[str, int, int, str], None] | None = None, *, refresh_cache: bool = False, cache_requests: bool = True) -> IndexAnalysisContext:
     # 把有时限的指数采集放在独占临时目录中，供启动与回收采集子进程时交换结果。
     root = runtime_root() / 'tmp'
     root.mkdir(exist_ok=True)
@@ -33,7 +33,7 @@ def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Cal
         timed_out = False
         deadline = time.monotonic() + budget
         payload: bytes | None = json.dumps({'target': target.model_dump(mode='json'), 'output': str(output),
-            'refresh_cache': refresh_cache, 'stage_budget': min(24, budget / 2.5)}).encode()
+            'refresh_cache': refresh_cache, 'cache_requests': cache_requests, 'stage_budget': min(24, budget / 2.5)}).encode()
         completed = 0
         try:
             while True:
@@ -68,10 +68,8 @@ def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Cal
             expected = ["index_price", "index_valuation"]
             if target.market == "hk":
                 expected += ["index_capital_flow", "index_macro", "index_sentiment"]
-            elif target.market == "us":
+            elif target.market == "us" or target.market in GLOBAL_INDEX_MARKETS:
                 expected += ["index_macro", "index_sentiment"]
-            elif target.market in GLOBAL_INDEX_MARKETS:
-                expected.append("index_macro")
             elif target.index_style == "strategy":
                 expected += ["strategy_data", "benchmark"]
             elif target.index_style != "overseas":
@@ -80,9 +78,17 @@ def collect_bounded(target: AnalysisTarget, budget: float = 60, on_progress: Cal
                     expected += ["benchmark"]
                 if target.index_style == "broad":
                     expected += ["index_macro"]
+            if target.requested_instrument and target.market != "hk":
+                expected.append("etf")
             for kind in expected:
                 if kind not in context.collection_records:
                     context.collection_records[kind] = make_record("指数采集", "failed", error_kind="timeout" if timed_out else "fetch_failed", error_message=message + "；本项未完成")
+                    if cache_requests:
+                        from stock_robot.core.config import Config
+                        from stock_robot.data.collection_health import observe
+
+                        elapsed = budget if timed_out else time.monotonic() - (deadline - budget)
+                        observe(Config().config_dir, target.market, kind, context.collection_records[kind], elapsed)
         return context
 
 
@@ -90,7 +96,7 @@ def main() -> None:
     from stock_robot.domains.index.collector import IndexDataCollector
     config = json.loads(sys.stdin.read())
     output = Path(config['output'])
-    collector = IndexDataCollector(isolate_requests=False, cache_requests=True, stage_budget=config.get('stage_budget'))
+    collector = IndexDataCollector(isolate_requests=False, cache_requests=config.get('cache_requests', True), stage_budget=config.get('stage_budget'))
     collector.checkpoint_path = output
     context = collector.collect(AnalysisTarget.model_validate(config['target']), refresh_cache=config.get('refresh_cache') is True)
     collector._checkpoint(context)

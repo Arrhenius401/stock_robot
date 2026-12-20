@@ -13,6 +13,25 @@ from stock_robot.backtest.models import (
 from stock_robot.cli import main
 
 
+def test_prefetch_uses_collectors_only(mocker):
+    config = mocker.patch("stock_robot.cli.Config").return_value
+    build = mocker.patch("stock_robot.cli._build_pipeline")
+    gold = mocker.patch("stock_robot.data.precollect.gold_ready", return_value=True)
+    stock = mocker.patch("stock_robot.data.precollect.stock_ready", return_value=False)
+    index = mocker.patch("stock_robot.data.precollect.index_ready", return_value=True)
+    mocker.patch("stock_robot.core.symbols.resolve_name", return_value="福寿园")
+    invoke = CliRunner().invoke
+    assert invoke(main, ["prefetch", "gold"]).exit_code == 0
+    gold.assert_called_once_with(config)
+    assert invoke(main, ["prefetch", "index", "000300"]).exit_code == 0
+    assert index.call_args.args[0].symbol == "000300"
+    failed = invoke(main, ["prefetch", "stock", "01448.HK"])
+    assert failed.exit_code == 1 and "核心数据未齐" in failed.output
+    build.assert_called_once_with(llm_enabled=False)
+    stock.assert_called_once_with(build.return_value, "01448.HK", "福寿园")
+    build.return_value.run.assert_not_called()
+
+
 def test_hk_industry_refresh_runs_connect_before_hsics(mocker, tmp_path):
     from types import SimpleNamespace
 

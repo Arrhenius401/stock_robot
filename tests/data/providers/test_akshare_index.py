@@ -1,5 +1,5 @@
 """AkShare 指数数据采集测试"""
-from datetime import date
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 import pytest
@@ -50,6 +50,8 @@ def test_fetch_index_price_computes_change_pct_without_column(mocker):
         ])
 
     mocker.patch("akshare.stock_zh_index_daily_em", side_effect=_mock_em)
+    mocker.patch("akshare.stock_zh_index_daily", return_value=pd.DataFrame())
+    mocker.patch("akshare.stock_zh_index_daily_tx", return_value=pd.DataFrame())
     adapter = AkShareAdapter()
     results = adapter.fetch("000300", data_type="index_price", index_style="broad")
     assert len(results) == 2
@@ -69,11 +71,46 @@ def test_fetch_index_price_uses_pct_column(mocker):
         ])
 
     mocker.patch("akshare.stock_zh_index_daily_em", side_effect=_mock_em)
+    mocker.patch("akshare.stock_zh_index_daily", return_value=pd.DataFrame())
+    mocker.patch("akshare.stock_zh_index_daily_tx", return_value=pd.DataFrame())
     adapter = AkShareAdapter()
     results = adapter.fetch("000300", data_type="index_price", index_style="broad")
     assert len(results) == 2
     assert results[0].change_pct == pytest.approx(1.2)
     assert results[1].change_pct == pytest.approx(1.0)
+
+
+def test_nonempty_but_old_or_truncated_index_sources_do_not_stop_fallback(mocker):
+    end = datetime.now().astimezone().date() - timedelta(days=1)
+
+    def frame(days, lag):
+        return pd.DataFrame([{"date": (end - timedelta(days=lag + i)).isoformat(),
+                              "open": 100, "close": 100, "high": 101, "low": 99, "volume": 100}
+                             for i in reversed(range(days))])
+
+    mocker.patch("akshare.stock_zh_index_daily_em", return_value=frame(100, 35))
+    mocker.patch("akshare.stock_zh_index_daily", return_value=frame(2, 0))
+    mocker.patch("akshare.stock_zh_index_daily_tx", return_value=frame(90, 0))
+    result = AkShareAdapter().fetch_result("000300", data_type="index_price", index_style="broad")
+    assert len(result.rows) == 90 and result.rows[-1].trade_date == end
+    assert result.rows[-1]._data_source.startswith("腾讯")
+
+
+def test_sw_daily_backup_uses_only_confirmed_closes(mocker):
+    from stock_robot.data.schemas import IndexClosePriceData
+
+    mocker.patch("akshare.index_hist_sw", side_effect=TimeoutError())
+    response = mocker.patch("stock_robot.domains.index.valuation_data.collection_get").return_value
+    end = datetime.now().astimezone().date() - timedelta(days=1)
+    days = [end - timedelta(days=i) for i in range(6) if (end - timedelta(days=i)).weekday() < 5]
+    rows = [{"swindexcode": "801780", "bargaindate": day.isoformat(), "closeindex": 100 - i}
+            for i, day in enumerate(days)]
+    response.json.return_value = {"code": "200", "data": {"count": len(rows), "results": rows}}
+    adapter = AkShareAdapter()
+    result = adapter.fetch("801780", data_type="index_price", index_style="sector")
+    assert isinstance(result[-1], IndexClosePriceData) and result[-1].close == 100
+    assert result[-1].change_pct == pytest.approx(100 / 99)
+    assert not adapter.fetch("801790", data_type="index_price", index_style="sector")
 
 
 def test_fetch_index_price_sector_accepts_chinese_columns(mocker):
@@ -90,6 +127,7 @@ def test_fetch_index_price_sector_accepts_chinese_columns(mocker):
         ])
 
     sw = mocker.patch("akshare.index_hist_sw", side_effect=_mock_sw)
+    mocker.patch("stock_robot.domains.index.valuation_data.sw_daily_closes", return_value=[])
     adapter = AkShareAdapter()
     results = adapter.fetch("801010", data_type="index_price", index_style="sector")
 
@@ -267,12 +305,13 @@ def test_eastmoney_spx_uses_historical_open_and_close(mocker):
         "日期": "2026-11-17", "代码": "SPX", "名称": "标普500", "今开": 7411.02,
         "最新价": 7340.53, "最高": 7415.37, "最低": 7288.34, "振幅": 1.71,
     }]))
-    sina = mocker.patch("akshare.index_us_stock_sina")
+    # 单行历史仍应触发补查。备源无数据时，主源的原始开收盘字段须完整保留。
+    sina = mocker.patch("akshare.index_us_stock_sina", return_value=pd.DataFrame())
 
     result = AkShareAdapter().fetch("SPX", data_type="index_price", index_style="overseas")
 
     eastmoney.assert_called_once_with(symbol="标普500")
-    sina.assert_not_called()
+    sina.assert_called_once_with(symbol=".INX")
     assert len(result) == 1
     row = result[0]
     assert row.trade_date == date(2026, 11, 17)

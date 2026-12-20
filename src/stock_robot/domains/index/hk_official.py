@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from stock_robot.data.cache.manager import CacheManager
 from stock_robot.data.collection_runtime import get as collection_get
 from stock_robot.data.collection_state import ValueResult, make_record
+from stock_robot.data.freshness import crossed_close
 from stock_robot.domains.index.strategy_data import finite_number
 
 HISTORY_URL = "https://www.hsi.com.hk/api/wsit-hsi-ddoc-ea-public-website-proxy/v1/product-data/pub/indexes/metadata/v2"
@@ -102,12 +103,15 @@ class HongKongOfficialProvider:
                 logger.warning("缓存数据无效 %s/%s", kind, key)
         if old is not None and not refresh and entry is not None:
             import time
-            if entry.ttl_seconds < 0 or time.time() - entry.created_at <= entry.ttl_seconds:
-                return ValueResult(old, make_record(kind, "complete", cache_status="cache",
-                    collected_at=datetime.fromtimestamp(entry.created_at).astimezone()))
+            sampled = datetime.fromtimestamp(entry.created_at).astimezone()
+            expired = kind == "恒生官方历史" and crossed_close(sampled, "hk", datetime.now().astimezone())
+            if not expired and (entry.ttl_seconds < 0 or time.time() - entry.created_at <= entry.ttl_seconds):
+                return ValueResult(old, make_record(kind, "complete", cache_status="cache", collected_at=sampled))
         try:
             payload = self.request(url, params)
             value = parser(payload)
+            if kind == "恒生官方历史" and old and (value[-1][0] < old[-1][0] or len(value) < min(60, len(old))):
+                raise ValueError("恒生历史截止倒退或样本不足，保留原快照")
             self.cache.put(kind, key, "v1", json.dumps(payload, ensure_ascii=False), ttl_seconds=86400)
             return ValueResult(value, make_record(kind, "complete", collected_at=datetime.now().astimezone()))
         except Exception as exc:  # noqa: BLE001 — 外部服务和解析隔离，保留成功快照

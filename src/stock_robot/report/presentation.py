@@ -151,7 +151,7 @@ def compact_quality(quality: dict[str, Any], *, stock: bool = False) -> dict[str
         has_reason = False
         for item in fields:
             label, value = str(item.get("label") or ""), str(item.get("value") or "")
-            relevant = label in important or item.get("reference_only") is True
+            relevant = label in important or label == "披露易公告" or item.get("reference_only") is True
             if label == "财务包说明" and value not in {"完整来源包", ""}:
                 if not stock:
                     relevant = True

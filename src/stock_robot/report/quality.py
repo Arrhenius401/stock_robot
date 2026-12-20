@@ -9,6 +9,7 @@ from stock_robot.data.processing.validation import (
     financial_has_facts,
     has_finite_facts,
 )
+from stock_robot.data.processing.valuation_history import uses_measured_history
 from stock_robot.data.schemas import AnalysisContext, AnalysisResult, DataReference
 from stock_robot.report.capability import dimension_state
 from stock_robot.report.formatter import format_metric_value
@@ -42,6 +43,8 @@ def _has_hk_facts(result: AnalysisResult) -> bool:
 def hk_industry_label(ctx: AnalysisContext, results: list[AnalysisResult]) -> str:
     """港股概览行业标签；区分可比较、非港股通、待补齐和数据不可用。"""
     if ctx.industry_data is not None and ctx.industry_data.industry:
+        if ctx.industry_data.peer_scope == "东财行业（非恒生HSICS）":
+            return f"东财行业（非恒生HSICS）：{ctx.industry_data.industry}"
         return f"恒生HSICS：{ctx.industry_data.industry}"
     industry = next((result for result in results if result.dimension == "industry"), None)
     summary = industry.summary if industry is not None else ""
@@ -78,6 +81,8 @@ def _sample_dates(ctx: AnalysisContext, key: str) -> tuple[str, str]:
         dates = [p.fiscal_quarter for p in ctx.financial_data or []]
         if dates:
             sample = f"{len(dates)}期财报"
+            if ctx.market == "hk" and len(ctx.currency_conversion.get("financial", [])) > len(dates):
+                sample = f"采集{len(ctx.currency_conversion['financial'])}期财报，分析采用{len(dates)}期"
     elif key == "price":
         dates = [p.trade_date for p in ctx.price_data or []]
         if dates:
@@ -146,7 +151,9 @@ def _reference_fields(reference: DataReference) -> list[dict[str, Any]]:
         first = min(row.trade_date for row in rows)
         values.extend([
             ("参考交易区间", f"{len(rows)}条日线（{first.isoformat()} 至 {latest.trade_date.isoformat()}）"),
-            ("参考末收盘价", str(format_metric_value("latest_close", latest.close))),
+            # 历史参考不经过本轮港股人民币折算，需显式标注源币种。
+            ("参考末收盘价", str(format_metric_value("latest_close", latest.close))
+             + (" 港元（原币）" if latest.symbol.endswith(".HK") else "")),
         ])
     elif reference.data_type == "news" and reference.news_data:
         news = reference.news_data
@@ -252,6 +259,10 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 signal_blocked.append(title)
         record = records.get(source_key)
         sample, cutoff = _sample_dates(ctx, source_key)
+        if include_references and key == "technical" and not ctx.price_data:
+            history = ctx.reference_data.get("price")
+            if history and history.price_data:
+                sample = f"仅有历史参考，末次交易日 {max(row.trade_date for row in history.price_data)}"
         if cutoff == "未记录":
             pending.append(f"{title}：数据截止未记录，需核对时效")
         if sample == "未记录" and suff.sample_count:
@@ -261,7 +272,7 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
             {"label": "数据来源", "value": getattr(record, "source", "") or "未记录"},
             {"label": "数据截止", "value": cutoff},
         ]
-        if key == "valuation" and ctx.valuation_data and (ctx.market in {"hk", "us"} or ctx.valuation_data.history_source.startswith(("东财", "百度"))):
+        if key == "valuation" and ctx.valuation_data and uses_measured_history(ctx):
             valuation = ctx.valuation_data
             fields.append({"label": "分位窗口", "value": valuation.history_window_label})
             snapshot_dates = valuation_snapshot_dates(ctx)
@@ -342,6 +353,12 @@ def build_data_quality(ctx: AnalysisContext, results: list[AnalysisResult], *,
                 fields.append({"label": "分析限制", "value": "完整年度仅供参考，行业评分仍采用最新 TTM。"})
         if key == "financial" and profile.financial_special_policy == "facts_only" and ctx.financial_special:
             fields.append({"label": "分析限制", "value": "银行专项为东财 F10 BMAIN 年度披露事实，仅作展示，不参与财务评分或信号。"})
+        if hk and key in {"financial", "technical"}:
+            evidence = ctx.hk_disclosures.get("delay" if key == "financial" else "suspension")
+            if evidence:
+                notice = (f"{evidence['period']}业绩延期刊发" if key == "financial" else "暂停买卖")
+                fields.append({"label": "披露易公告", "plain_text": True,
+                               "value": f"{evidence['date']} {notice}，原文 {evidence['url']}"})
         reasons = [suff.reason] if suff.reason and level < 2 else []
         if key == "sentiment" and not ctx.extra_analysis_enabled and suff.reason == "待充实":
             reasons = []

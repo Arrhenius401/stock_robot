@@ -44,6 +44,7 @@ DEFAULT_CONFIG = {
     },
     "push": {
         "enabled": True,
+        "prefetch_enabled": False,
         "max_symbols_per_subscription": 20,
         "email": {
             "smtp_host": "smtp.qq.com",

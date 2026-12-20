@@ -15,6 +15,30 @@ def mock_pipeline():
         yield pipeline
 
 
+@pytest.mark.parametrize("refresh_failed", [True, False])
+def test_reference_prices_do_not_drive_analysis(mocker, refresh_failed):
+    from datetime import datetime, timedelta
+
+    from stock_robot.data.collection_state import make_record
+    from stock_robot.data.schemas import IndexClosePriceData
+
+    pipeline = IndexPipeline(llm_enabled=False)
+    target = AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad")
+    end = datetime.now().astimezone().date() - timedelta(days=1 if refresh_failed else 50)
+    prices = [IndexClosePriceData(symbol="000300", trade_date=end - timedelta(days=i), close=100)
+              for i in range(90)]
+    record = make_record("官方历史", "partial" if refresh_failed else "complete",
+                         cache_status="stale" if refresh_failed else "live")
+    ctx = IndexAnalysisContext(target=target, price_data=[*prices], collection_records={"index_price": record})
+    mocker.patch.object(pipeline._collector, "collect", return_value=ctx)
+    report, = pipeline.run([target]).reports
+    assert report.overview["latest_close"] is None and report.tag_technical is None
+    assert report.section_technical["status"] == "unavailable"
+    assert report.section_performance and report.section_performance["status"] == "unavailable"
+    assert str(end) in str(report.data_quality)
+    assert ctx.price_data == prices
+
+
 class TestIndexPipeline:
     def test_run_calls_on_progress_during_analysis(self):
         calls_record = []

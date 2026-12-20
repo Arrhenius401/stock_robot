@@ -21,6 +21,7 @@ from stock_robot.interfaces.push.summary import (
     build_stock_summary,
 )
 from stock_robot.metadata import APP_NAME
+from stock_robot.report.quality import has_analysis_data, has_usable_facts
 from stock_robot.report.signal import load_signal_config
 
 logger = logging.getLogger(__name__)
@@ -90,9 +91,9 @@ class PushExecutor:
                 raw = item.symbol
                 self._store.set_current(run_id, raw)
                 try:
-                    self._push_one(item, sub.channel, backend)
+                    restricted = self._push_one(item, sub.channel, backend)
                     ok += 1
-                    self._store.advance_run(run_id, success=True)
+                    self._store.advance_run(run_id, success=True, restricted=raw if restricted else None)
                 except Exception as exc:  # noqa: BLE001 — 单标的失败不影响整体
                     logger.error("推送 %s 失败: %s", raw, exc)
                     failure = f"{raw}: {exc}"
@@ -106,31 +107,46 @@ class PushExecutor:
         self._store.finish_run(run_id)
         return {"run_id": run_id, "total": len(sub.symbols), "ok": ok, "failures": failures}
 
-    def _push_one(self, item: SubscriptionSymbol, channel: str, backend) -> None:
+    def prefetch(self, item: SubscriptionSymbol) -> bool:
+        """与推送共享标的解析，指数代码与同名股票不能互用。"""
+        from stock_robot.data.precollect import index_ready, stock_ready
+
+        symbol, kind, entry = self._classify(item)
+        if kind == "stock":
+            return stock_ready(self._core.pipeline, symbol, item.display_name or resolve_name(symbol) or symbol)
+        return index_ready(self._index_target(symbol, entry, item.index_style))
+
+    def _push_one(self, item: SubscriptionSymbol, channel: str, backend) -> bool:
         normalized, kind, entry = self._classify(item)
         if kind == "stock":
-            self._push_stock(normalized, channel, backend, item.display_name)
-        else:
-            self._push_index(normalized, entry, item.index_style, channel, backend)
+            return self._push_stock(normalized, channel, backend, item.display_name)
+        return self._push_index(normalized, entry, item.index_style, channel, backend)
 
-    def _push_stock(self, symbol: str, channel: str, backend, display_name: str = "") -> None:
+    def _push_stock(self, symbol: str, channel: str, backend, display_name: str = "") -> bool:
         # 按标的市场生成个股报告，再按推送渠道准备内容并发送。
         name = display_name or resolve_name(symbol) or symbol
         if symbol.endswith(".HK"):
             results, commentary, ctx = self._core.pipeline.run(symbol, name, market="hk")
         else:
             results, commentary, ctx = self._core.pipeline.run(symbol, name)
-        signal_cfg = load_signal_config(self._config)
+        if not (has_usable_facts(ctx) or has_analysis_data(results, ctx)):
+            raise ValueError("未取得可展示的个股数据，已取消本次发送")
+        restricted = not ctx.price_data
+        signal_cfg = None if restricted else load_signal_config(self._config)
         if channel == "email":
             content = build_stock_full(symbol, name, results, commentary, ctx, signal_cfg)
             title = f"[{APP_NAME}] {name} 分析报告"
         else:
             content = build_stock_summary(symbol, name, results, ctx, signal_cfg)
             title = f"{name} 分析报告"
+        if restricted:
+            title += "（行情受限）"
+            content = "> **行情受限** 缺少有效近期日线，仅展示已取得的资料，暂停技术评分与信号。\n\n" + content
         backend.send(title=title, content=content, content_type="markdown")
+        return restricted
 
-    def _push_index(self, symbol: str, entry, explicit_style: str | None,
-                    channel: str, backend) -> None:
+    @staticmethod
+    def _index_target(symbol: str, entry, explicit_style: str | None) -> AnalysisTarget:
         # 先解析指数条目及风格，再生成报告并交给推送渠道。已知但不支持的条目在分析前拒绝。
         if entry is None and ":" in symbol:
             raise ValueError(f"指数 {symbol} 不在已验证目录中，请先刷新目录")
@@ -151,20 +167,32 @@ class PushExecutor:
             name, market, style = symbol, "overseas", "overseas"
         else:
             name, market, style = symbol, "a-shares", "broad"
-        target = AnalysisTarget(
+        return AnalysisTarget(
             target_type="index", symbol=symbol, name=name,
             market=market,
             index_style=cast(Literal["broad", "sector", "overseas", "strategy"], style),
             return_type=(entry.return_type or "price") if entry is not None else "unknown",
             official_index_code=entry.price_symbol if entry is not None and entry.provider == "hsi" else None,
         )
+
+    def _push_index(self, symbol: str, entry, explicit_style: str | None,
+                    channel: str, backend) -> bool:
+        target = self._index_target(symbol, entry, explicit_style)
         result = self._core.index_pipeline.run([target])
         if not result.reports:
             raise RuntimeError(f"指数分析无结果: {result.errors}")
         report = result.reports[0]
+        restricted = report.overview.get("latest_close") is None
+        if restricted and report.data_quality.get("status") == "unavailable":
+            raise ValueError("未取得可展示的指数数据，已取消本次发送")
         if channel == "email":
             content = build_index_full(report)
         else:
             content = build_index_summary(report)
-        backend.send(title=f"{report.name} 指数报告", content=content,
+        title = f"{report.name} 指数报告"
+        if restricted:
+            title += "（行情受限）"
+            content = "> **行情受限** 缺少有效近期点位，仅展示已取得的资料。\n\n" + content
+        backend.send(title=title, content=content,
                      content_type="markdown")
+        return restricted

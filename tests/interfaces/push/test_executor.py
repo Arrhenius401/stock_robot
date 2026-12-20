@@ -76,7 +76,7 @@ class TestPushExecutor:
 
         def run(symbol, name, *, market):
             calls.append(market)
-            return [], {}, AnalysisContext(symbol=symbol, name=name, market=market,
+            return [AnalysisResult(dimension="financial", status="partial", metrics={"revenue": 100}, summary="已披露收入")], {}, AnalysisContext(symbol=symbol, name=name, market=market,
                                             extra_analysis_enabled=False)
 
         core = SimpleNamespace(pipeline=SimpleNamespace(run=run))
@@ -104,9 +104,9 @@ class TestPushExecutor:
         sub = store.get(sub_id)
         assert sub is not None
         result = PushExecutor(core, store, _Config()).run_subscription(sub)
-        assert result["ok"] == 1
-        content = backend.calls[0]["content"]
-        assert "不应输出的AI结论" not in content
+        assert result["ok"] == 0
+        assert not backend.calls
+        assert "未取得可展示" in result["failures"][0]
 
     def test_backend_initialization_failure_is_recorded(self, mocker, tmp_path):
         from stock_robot.interfaces.push.store import PushStore
@@ -140,6 +140,8 @@ class TestPushExecutor:
         run = store.last_run(sub_id)
         assert run is not None
         assert run["ok"] == 1
+        assert run["restricted"] == ["600519"]
+        assert "行情受限" in backend.calls[0]["title"]
 
     def test_index_email_sends_report(self, mocker, tmp_path):
         from stock_robot.interfaces.push.store import PushStore

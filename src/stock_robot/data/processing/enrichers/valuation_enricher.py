@@ -6,6 +6,12 @@ from statistics import median
 
 from stock_robot.core.numbers import is_positive_finite
 from stock_robot.data.enricher import DataEnricher
+from stock_robot.data.freshness import price_issue
+from stock_robot.data.processing.valuation_history import (
+    traded_closes,
+    uses_measured_history,
+    valuation_reference_only,
+)
 from stock_robot.data.providers.akshare import get_total_shares_result
 from stock_robot.data.schemas import (
     AnalysisContext,
@@ -93,17 +99,20 @@ class ValuationEnricher(DataEnricher):
         snapshot = ctx.valuation_data
         if snapshot is None or snapshot.history_window_days <= 365:
             return {}
-        if not snapshot.history_source.startswith(("百度", "东财")):
+        if not snapshot.history_source or not uses_measured_history(ctx):
             return {}
         cutoff = ctx.collected_at.date()
         start = cutoff - timedelta(days=snapshot.history_window_days)
-        source = ("东财日频估值历史" if snapshot.history_source.startswith("东财")
-                  else "百度同源实测估值")
+        source = "百度同源实测估值" if snapshot.history_source.startswith("百度") else snapshot.history_source
+        # 港股长窗已经按个股日历核验，美股仅核验了交易所日历，重叠区间再排除个股停牌。
+        closes = traded_closes(ctx) if ctx.market == "us" else {}
+        first_trade = min(closes, default=None)
         result: dict[str, dict] = {}
         for metric, curve in (("pe", snapshot.extended_pe_history),
                               ("pb", snapshot.extended_pb_history)):
             samples = sorted((day, value) for day, value in curve.items()
-                             if start <= day <= cutoff and is_positive_finite(value))
+                             if start <= day <= cutoff and is_positive_finite(value)
+                             and (first_trade is None or day < first_trade or day in closes))
             if not samples:
                 continue
             values = [value for _, value in samples]
@@ -122,7 +131,7 @@ class ValuationEnricher(DataEnricher):
     def enrich(self, ctx: AnalysisContext) -> AnalysisContext:
         # 先补可推导的市销率，再按市场与已有历史来源决定是否重建估值序列。重建依赖足量行情和可信财务口径。
         self._fill_derived_ps(ctx)
-        if ctx.market in {"hk", "us"} or (ctx.valuation_data is not None and ctx.valuation_data.history_source.startswith(("百度", "东财"))):
+        if uses_measured_history(ctx):
             return self._enrich_measured(ctx, ctx.market)
         prices = ctx.price_data or []
         financials = ctx.financial_data or []
@@ -270,7 +279,7 @@ class ValuationEnricher(DataEnricher):
         snapshot = ctx.valuation_data
         if market == "us" and snapshot is not None:
             ValuationEnricher._fill_us_ps(ctx)
-        valid = snapshot is not None and any(
+        valid = snapshot is not None and snapshot.symbol == ctx.symbol and any(
             is_positive_finite(value) for value in (snapshot.pe_ttm, snapshot.pb, snapshot.ps_ttm))
         if not valid or snapshot is None:
             ctx.enriched_valuation = None
@@ -279,21 +288,21 @@ class ValuationEnricher(DataEnricher):
                 reason=f"{market_label}实测估值快照缺失，不混用财报币种推导估值",
                 sample_count=0, score_weight=0.0)
             return ctx
-        prices = {p.trade_date: p for p in ctx.price_data or []
-                  if is_positive_finite(p.close) and p.trade_date <= ctx.collected_at.date()}
+        # 百度会逐自然日重复停牌前数值。按日线确定样本日期，不按数值去重。
+        prices = traded_closes(ctx)
+        reference_only = valuation_reference_only(ctx)
         points = []
         cutoff = ctx.collected_at.date()
-        periods = set(snapshot.pe_history) | set(snapshot.pb_history)
+        periods = prices.keys() & (snapshot.pe_history.keys() | snapshot.pb_history.keys())
         for period in sorted(periods):
             if not cutoff - timedelta(days=365) <= period <= cutoff:
                 continue
-            price = prices.get(period)
             pe = snapshot.pe_history.get(period) if snapshot.history_source else None
             pb = snapshot.pb_history.get(period) if snapshot.history_source else None
             pe = pe if is_positive_finite(pe) else None
             pb = pb if is_positive_finite(pb) else None
             if pe is not None or pb is not None:
-                points.append(DailyValuationPoint(trade_date=period, close=price.close if price is not None else None, pe=pe, pb=pb))
+                points.append(DailyValuationPoint(trade_date=period, close=prices[period], pe=pe, pb=pb))
         enriched = EnrichedValuation(daily_points=points, validated=True)
         for metric in ("pe", "pb"):
             samples = [(p.trade_date, getattr(p, metric)) for p in points if getattr(p, metric) is not None]
@@ -303,11 +312,17 @@ class ValuationEnricher(DataEnricher):
                 summary.start, summary.as_of = samples[0][0], samples[-1][0]
                 summary.reference = values[-1]
                 summary.median, summary.low, summary.high = median(values), min(values), max(values)
-            if len(samples) >= 120:
+            if reference_only or f"{metric}_history" in snapshot.failed_components:
+                summary.reason = "行情或估值历史仅作参考，不计算当前分位"
+            elif not prices:
+                summary.reason = "缺少可核验的个股交易日，不计算分位"
+            elif len(samples) < 120:
+                summary.reason = f"有效交易日样本 {len(samples)}，不足 120 个，不计算分位"
+            elif price_issue(summary.as_of, market, ctx.collected_at):
+                summary.reason = f"估值曲线仅截至 {summary.as_of}，不计算当前分位"
+            else:
                 percentile = round(sum(value < values[-1] for value in values) / len(values) * 100, 1)
                 setattr(enriched, f"{metric}_percentile", percentile)
-            else:
-                summary.reason = f"有效日期样本 {len(samples)}，不足 120 个，不计算分位"
             setattr(enriched, f"{metric}_history_summary", summary)
         enriched.pe_median = enriched.pe_history_summary.median
         enriched.pe_low = enriched.pe_history_summary.low

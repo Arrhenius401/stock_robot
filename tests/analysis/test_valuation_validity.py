@@ -1,5 +1,5 @@
 """估值适用性回归：异常快照不能借残留充实数据获得加分。"""
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -13,11 +13,13 @@ from stock_robot.data.processing.enrichers.valuation_enricher import ValuationEn
 from stock_robot.data.schemas import (
     AnalysisContext,
     DailyValuationPoint,
+    DataCollectionRecord,
     DimensionSufficiency,
     EnrichedIndustry,
     EnrichedValuation,
     IndustryData,
     PeerBasicInfo,
+    PriceData,
     SufficiencyLevel,
     ValuationData,
     ValuationHistorySummary,
@@ -215,10 +217,8 @@ def test_hk_missing_snapshot_keeps_independent_history_percentile(metric):
 def test_verified_negative_valuation_preserves_weight_and_caps_signal(
     pe, pb, verified, expected_score, expected_signal,
 ):
-    from datetime import datetime
-
     from stock_robot.data.processing.dividend_yield import A_TTM_BASIS
-    from stock_robot.data.schemas import AnalysisResult, PriceData
+    from stock_robot.data.schemas import AnalysisResult
     from stock_robot.report.scoring import assess_report_signal
     from stock_robot.report.signal import SignalConfig
 
@@ -248,23 +248,22 @@ def test_verified_negative_valuation_preserves_weight_and_caps_signal(
     assert (signal["level"] if signal else None) == expected_signal
 
 @pytest.mark.parametrize(("age", "has_missing_date", "points", "score", "signal"), [
-    (119, False, 119, 3.75, "watch"),
-    (119, False, 120, 7.5, "attack"),
+    (180, False, 119, 3.75, "watch"),
+    (180, False, 120, 7.5, "attack"),
     (364, False, 119, 3.75, "watch"),
     (365, False, 119, 0, "watch"),
-    (119, True, 119, 0, None),
+    (180, True, 119, 0, None),
 ])
 def test_a_share_short_valuation_history_score_and_signal(age, has_missing_date, points, score, signal):
-    from datetime import datetime
-
     from stock_robot.data.processing.dividend_yield import A_TTM_BASIS
-    from stock_robot.data.schemas import AnalysisResult, PriceData
+    from stock_robot.data.schemas import AnalysisResult
     from stock_robot.report.scoring import assess_report_signal
     from stock_robot.report.signal import SignalConfig
 
     day = date(2025, 12, 31)
     listed = day - timedelta(days=age)
-    observed = [listed + timedelta(days=i) for i in range(age + 1)]
+    # 近一年可用点数按交易日判断，上市年龄仍按自然日。
+    observed = [d for i in range(age + 1) if (d := listed + timedelta(days=i)).weekday() < 5]
     ctx = AnalysisContext(symbol="000333", name="测试", collected_at=datetime(2025, 12, 31).astimezone())
     ctx.price_data = [
         PriceData(symbol=ctx.symbol, trade_date=d, open=1, high=1, low=1, close=1, volume=100)
@@ -290,3 +289,46 @@ def test_a_share_short_valuation_history_score_and_signal(age, has_missing_date,
         valuation,
     ], SignalConfig())
     assert (result["level"] if result else None) == signal
+
+
+@pytest.mark.parametrize("market,symbol,source", [
+    ("hk", "01448.HK", "百度港股估值（近一年）"),
+    ("us", "AAPL", "百度美股估值（近一年）"),
+    ("a-shares", "600519", "百度实测估值（近一年）"),
+    ("a-shares", "600519", "BaoStock 日频估值历史"),
+])
+def test_measured_history_requires_trades_and_fresh_curves(market, symbol, source):
+    now = datetime(2026, 12, 18, 22, tzinfo=UTC)
+    days = [now.date() - timedelta(days=i) for i in range(366)]
+    weekdays = [day for day in days if day.weekday() < 5]
+    # 日历曲线会在停牌后继续沿用同一值，正常交易日的相同倍数仍是独立观察。
+    curve = dict.fromkeys(days, 1.3)
+    val = ValuationData(symbol=symbol, date=now.date(), pe_ttm=-29, pb=1.3,
+                        history_source=source, pb_history=curve)
+    ctx = AnalysisContext(symbol=symbol, name="示例", market=market, collected_at=now,
+                          valuation_data=val, currency_conversion={"target": "CNY"})
+    prices = [PriceData(symbol=symbol, trade_date=d, open=2, high=2, low=2, close=2, volume=100)
+              for d in weekdays]
+
+    def check(expected_count, expected_score):
+        ValuationEnricher().enrich(ctx)
+        assert ctx.enriched_valuation is not None
+        assert ctx.enriched_valuation.pb_history_summary.sample_count == expected_count
+        result = ValuationAnalyzer().analyze(ctx, CONFIG)
+        assert result.score == expected_score
+        assert result.metrics["pb_percentile"] == (0 if expected_score else None)
+
+    check(0, None)
+    ctx.price_data = prices[-62:]
+    check(62, None)
+    ctx.price_data = [*prices[:119], prices[119].model_copy(update={"volume": 0}),
+                      prices[120].model_copy(update={"symbol": "OTHER"})]
+    check(119, None)
+    ctx.price_data = prices[:120]
+    check(120, 10)
+    ctx.collection_records["valuation"] = DataCollectionRecord(cache_status="stale")
+    check(120, None)
+    ctx.collection_records.clear()
+    ctx.price_data = prices
+    val.pb_history = {d: 1.3 for d in weekdays[30:150]}
+    check(120, None)

@@ -69,7 +69,7 @@ def test_identical_duplicate_does_not_inflate_valid_history_count(mocker):
 
 
 def test_isolated_bad_row_keeps_other_legal_rows_from_same_source(mocker):
-    primary = a_frame(61)
+    primary = a_frame(61, end=datetime.now().astimezone().date())
     primary.loc[0, "close"] = 100
     mocker.patch("stock_robot.data.providers.akshare._ak_daily", return_value=primary)
     backup = mocker.patch("stock_robot.data.providers.akshare._ak_hist")

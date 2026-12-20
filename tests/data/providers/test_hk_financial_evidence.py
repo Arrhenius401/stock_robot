@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from requests.exceptions import ChunkedEncodingError
 
 from stock_robot.data.schemas import FinancialData
 
@@ -140,3 +141,100 @@ def test_original_filing_uses_its_own_currency_period_and_operating_cash_flow(mo
     assert financial_ttm(converted, "capital_expenditure", "hk", require_precision=True) == 72
     assert financial_ttm(converted, "free_cash_flow", "hk", require_precision=True) == 528
     assert converted[-1].field_positions["free_cash_flow"]["source_url"] == url
+
+
+@pytest.fixture
+def cashflow_reports(monkeypatch, tmp_path):
+    """按语言和财期区分原件，复用实际的按期快照校验与发布逻辑。"""
+    from datetime import datetime
+
+    from stock_robot.data.cache.manager import CacheManager
+    from stock_robot.data.providers import hk_cashflow_filings as filings
+
+    cache = CacheManager(tmp_path / "cashflow.db")
+    interim, annual, prior = date(2025, 6, 30), date(2024, 12, 31), date(2024, 6, 30)
+    queries = []
+
+    def candidates(_symbol, end, _as_of, *, language):
+        queries.append((end, language))
+        url = f"https://www1.hkexnews.hk/listedco/listconews/sehk/{end}-{language}.pdf"
+        return [{"url": url, "published_at": datetime(2025, 9, 20, tzinfo=filings.HK_TZ)}]
+
+    def parse(_raw, _symbol, end):
+        dates = [end, prior] if end == interim else [end]
+        return [filings.CashFlow(start=date(day.year, 1, 1), end=day, currency="CNY", scale=1,
+                                 operating_cash_flow=100, capital_expenditure=12, pages=[5]) for day in dates]
+
+    monkeypatch.setattr(filings, "filing_candidates", candidates)
+    monkeypatch.setattr(filings, "parse_cash_flows", parse)
+    return filings, cache, [interim, annual, prior], queries
+
+
+@pytest.mark.parametrize("failure", [TimeoutError, ConnectionResetError, ChunkedEncodingError])
+def test_hk_cashflow_retry_follows_both_primary_attempts_and_reuses_candidate(
+    monkeypatch, cashflow_reports, failure,
+):
+    filings, cache, periods, queries = cashflow_reports
+    calls = []
+
+    def download(url):
+        calls.append(url)
+        if str(periods[0]) in url and calls.count(url) == 1:
+            raise failure()
+        return b"%PDF-sample"
+
+    monkeypatch.setattr(filings, "download_pdf", download)
+    result = filings.collect_cash_flows(cache, "01448.HK", periods)
+    assert result.record.result_state == "complete" and not result.errors
+    assert set(result.value) == set(periods) and result.value[periods[2]][1].period == periods[0]
+    assert len(calls) == 3 and calls[0] != calls[1] and str(periods[0]) in calls[-1]
+    assert len(queries) == 2
+    again = filings.collect_cash_flows(cache, "01448.HK", periods)
+    assert again.record.cache_status == "cache" and len(calls) == 3
+
+
+def test_hk_cashflow_query_timeout_retries_without_using_download_slot(mocker, cashflow_reports):
+    import requests
+
+    filings, cache, periods, _ = cashflow_reports
+    original = filings.filing_candidates
+    doc = original("01448.HK", periods[1], None, language="EN")
+    query = mocker.patch.object(filings, "filing_candidates", side_effect=[requests.Timeout(), doc])
+    download = mocker.patch.object(filings, "download_pdf", return_value=b"%PDF-sample")
+    result = filings.collect_cash_flows(cache, "01448.HK", periods[1:2])
+    assert result.record.result_state == "complete" and query.call_count == 2
+    download.assert_called_once()
+
+
+def test_hk_cashflow_refresh_failures_keep_old_snapshot_and_three_download_limit(mocker, cashflow_reports):
+    import requests
+
+    filings, cache, periods, _ = cashflow_reports
+    download = mocker.patch.object(filings, "download_pdf", return_value=b"%PDF-sample")
+    first = filings.collect_cash_flows(cache, "01448.HK", periods)
+    mocker.patch.object(filings, "refresh_requested", return_value=True)
+    download.reset_mock()
+    download.side_effect = requests.ConnectionError()
+    restored = filings.collect_cash_flows(cache, "01448.HK", periods)
+    assert download.call_count == 3 and restored.value == first.value
+    assert restored.record.cache_status == "stale" and restored.record.result_state == "partial"
+    assert restored.record.collected_at == first.record.collected_at
+    assert len(restored.errors) == 2
+
+
+def test_hk_cashflow_outer_deadline_prevents_retry(mocker, cashflow_reports):
+    from stock_robot.data import collection_runtime
+
+    filings, cache, periods, _ = cashflow_reports
+    clock = mocker.Mock(return_value=1.0)
+    mocker.patch.object(collection_runtime, "time", monotonic=clock)
+
+    def timeout(_url):
+        clock.return_value = 3.0
+        raise TimeoutError
+
+    download = mocker.patch.object(filings, "download_pdf", side_effect=timeout)
+    with collection_runtime.request_deadline(2.0):
+        result = filings.collect_cash_flows(cache, "01448.HK", periods[:1])
+    assert result.record.result_state == "failed" and "超时" in result.record.error_message
+    download.assert_called_once()

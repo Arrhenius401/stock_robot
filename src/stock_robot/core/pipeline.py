@@ -21,6 +21,7 @@ from stock_robot.core.paths import runtime_path
 from stock_robot.core.registry import Registry
 from stock_robot.data.base import CollectionResult, DataSource
 from stock_robot.data.cache.manager import CacheManager
+from stock_robot.data.collection_health import observe
 from stock_robot.data.collection_policies import (
     FinancialPolicy,
     PricePolicy,
@@ -39,6 +40,7 @@ from stock_robot.data.collection_state import (
     record_consistent,
     with_result_state,
 )
+from stock_robot.data.freshness import close_day, crossed_close, price_issue
 from stock_robot.data.processing.business_profile import load_business_profile_result
 from stock_robot.data.processing.enrichers.sentiment_enricher import SentimentTask
 from stock_robot.data.processing.validation import financial_has_facts
@@ -48,6 +50,8 @@ from stock_robot.data.schemas import (
     AnalysisResult,
     DataCollectionRecord,
     DataReference,
+    IndustryData,
+    PriceData,
     SufficiencyLevel,
 )
 from stock_robot.report.formatter import format_metrics
@@ -193,8 +197,17 @@ class Pipeline:
         types_to_fetch = data_types or DATA_TYPES
         total = len(types_to_fetch)
 
+        durations: dict[str, float] = {}
+
         @timed("collect_task")
         def fetch_one(data_type: str):
+            start = time.monotonic()
+            try:
+                return fetch_dimension(data_type)
+            finally:
+                durations[data_type] = time.monotonic() - start
+
+        def fetch_dimension(data_type: str):
             # 为单一数据类型选择专用采集或通用适配器。优先判断缓存是否适用，失败后按该类型的规则决定是否回退。
             from stock_robot.core.resilient_collection import Kind, supports
 
@@ -255,8 +268,16 @@ class Pipeline:
                     stale_record, policy.classify(symbol, stale_cached, None, None, datetime.now(HK_TZ))
                 )
             # 本地缓存读取不触达上游，优先于断路器——断路器打开期间缓存健康数据仍可用
-            if not refresh_cache and cacheable:
+            if (not refresh_cache and cacheable
+                    and not (data_type in {"price", "valuation"}
+                             and crossed_close(record.collected_at, market, ctx.collected_at))):
                 cached = self._get_cached(symbol, data_type)
+                if data_type == "price" and cached:
+                    cached = [row for row in cached if row.volume > 0] or None
+                if data_type == "price" and cached and price_issue(
+                    max(row.trade_date for row in cached), market, datetime.now(HK_TZ)
+                ):
+                    cached = None
                 if cached is not None:
                     self._breaker.record_success(symbol, data_type)
                     if policy is not None and record.result_state == "unknown":
@@ -277,6 +298,8 @@ class Pipeline:
 
             us_price = PricePolicy(market) if market == "us" and data_type == "price" else None
             previous_prices = self._get_stale_cached(symbol, "price") if us_price is not None else None
+            if previous_prices:
+                previous_prices = [row for row in previous_prices if row.volume > 0]
             price_constraints = us_price.fetch_constraints(previous_prices, datetime.now(HK_TZ)) if us_price else {}
             sources = self._registry.get_data_sources(market, data_type)
             for source in sources:
@@ -445,6 +468,13 @@ class Pipeline:
                 return data_type, stale_cached, stale_record
             if us_financial:
                 return data_type, None, failure_record, self._us_financial_reference(symbol, cached_record)
+            if us_price is not None and previous_prices and cached_record.collected_at:
+                stamp = cached_record.collected_at
+                if stamp.tzinfo and 0 <= (ctx.collected_at - stamp).total_seconds() <= us_price.reference_age:
+                    return data_type, None, failure_record, DataReference(
+                        data_type="price", record=cached_record, price_data=previous_prices,
+                        reason="本次行情刷新失败，仅保留历史参考",
+                    )
             return data_type, None, failure_record
 
         runtime = current_runtime()
@@ -454,10 +484,27 @@ class Pipeline:
             if len(collected) == 4 and collected[3] is not None:
                 ctx.reference_data[data_type] = collected[3]
             ctx.collection_records[data_type] = record
+            # 将过期日线放到独立参考区，所有下游（包括估值、模型和推送）只消费当前事实。
+            if data_type == "price" and result:
+                prices = [row for row in result if isinstance(row, PriceData) and row.volume > 0]
+                result = prices
+                issue = price_issue(max((p.trade_date for p in prices), default=None), market, ctx.collected_at)
+                if issue or record.cache_status == "stale":
+                    reason = issue or "本次刷新失败，原日线仅作历史参考"
+                    ctx.reference_data["price"] = DataReference(
+                        data_type="price", record=record, price_data=prices, reason=reason,
+                    )
+                    ctx.collection_records["price"] = with_result_state(record, "partial").model_copy(update={
+                        "error_kind": "stale_price",
+                        "error_message": (record.error_message if record.error_message.startswith(reason)
+                                          else "；".join(filter(None, (reason, record.error_message)))),
+                    })
+                    result = None
+            observe(self._config.config_dir, market, data_type, ctx.collection_records[data_type], durations[data_type])
             if result is not None:
                 self._assign_to_context(ctx, data_type, result)
                 if (data_type == "industry" and not ctx.sw_industry and result
-                        and getattr(result[0], "resolved_sw_level1", "")):
+                        and isinstance(result[0], IndustryData) and result[0].resolved_sw_level1):
                     ctx.sw_industry = result[0].resolved_sw_level1
                     ctx.sw_industry_level2 = result[0].resolved_sw_level2
             if on_progress:
@@ -573,6 +620,8 @@ class Pipeline:
         daily_end = max((p.trade_date.isoformat() for p in ctx.price_data or []
                          if p.symbol == symbol), default=None)
         quote_future = runtime.submit(collect_current_quote_result, market, symbol, daily_end=daily_end)
+        if market == "hk":
+            self._check_hk_disclosures(ctx)
 
         # 充实步骤（collect 之后 analyze 之前）
         from stock_robot.data.enricher import ContextEnricher
@@ -693,8 +742,7 @@ class Pipeline:
             from stock_robot.data.processing.hk_cny import cny_context
 
             quote = quote_future.result()
-            ctx.current_quote = quote.value or {}
-            ctx.collection_records["current_quote"] = quote.record
+            self._assign_quote(ctx, quote)
             ctx = cny_context(ctx)
         total = len(analysis_modules)
         completed = 0
@@ -719,8 +767,7 @@ class Pipeline:
 
         if ctx.market in {"a-shares", "us"}:
             quote = quote_future.result()
-            ctx.current_quote = quote.value or {}
-            ctx.collection_records["current_quote"] = quote.record
+            self._assign_quote(ctx, quote)
         if profile_future is not None:
             profile = profile_future.result()
             ctx.business_profile = profile.value or {}
@@ -738,6 +785,77 @@ class Pipeline:
                 )
 
         return results, commentary, ctx
+
+    def _check_hk_disclosures(self, ctx: AnalysisContext) -> None:
+        """仅在成交或披露可能有缺口时查公告。时间差只决定是否核查，不能用来推断延期。"""
+        from stock_robot.data.providers.hk_announcements import SOURCE
+        from stock_robot.data.providers.hk_disclosure_status import disclosure_result
+
+        day = ctx.collected_at.astimezone(HK_TZ).date()
+        latest = max((p.fiscal_quarter for p in ctx.financial_data or []), default=None)
+        last = max((p.trade_date for p in ctx.price_data or []), default=None)
+        price_gap = "price" in ctx.collection_records and (not last or last < close_day("hk", ctx.collected_at))
+        filing_gap = "financial" in ctx.collection_records and (not latest or (day - latest).days >= 180)
+        if not (price_gap or filing_gap):
+            return
+        start = time.monotonic()
+        try:
+            result = disclosure_result(ctx.symbol, day, latest)
+            status, events = result.record, result.value or {}
+        except Exception as exc:  # noqa: BLE001 — 辅助公告解析失败不能覆盖行情和财报各自的采集结果
+            logger.warning("港股公告核查失败 %s %s", ctx.symbol, type(exc).__name__)
+            status = make_record(SOURCE, "failed", error_kind="fetch_failed",
+                                 error_message="披露易公告核查失败，停牌及业绩延期状态未确认")
+            events = {}
+        ctx.collection_records["hk_disclosures"] = status
+        observe(self._config.config_dir, "hk", "hk_disclosures", status, time.monotonic() - start)
+        if events.get("delay") and "financial" in ctx.collection_records:
+            ctx.hk_disclosures["delay"] = events["delay"]
+        event = events.get("suspension")
+        if not event or not price_gap:
+            return
+        record = ctx.collection_records["price"]
+        reference = ctx.reference_data.get("price")
+        bars = ctx.price_data or (reference.price_data if reference else [])
+        last = max((p.trade_date for p in bars), default=None)
+        if last and last.isoformat() > event["date"]:
+            return  # 公告后的实际成交优先，不能把此前停牌说成当前仍在停牌。
+        ctx.hk_disclosures["suspension"] = event
+        # 新近停牌时采集层仍可能以几天前的收盘价算出股息率，不能当作当前值。
+        if ctx.valuation_data:
+            ctx.valuation_data = ctx.valuation_data.model_copy(update={
+                "dividend_yield": None, "dividend_yield_as_of": None,
+                "dividend_yield_source": "", "dividend_yield_basis": "",
+                "dividend_yield_missing_reason": "公告确认暂停买卖，缺少可用于计算当前股息率的成交价",
+            })
+        reason = f"港交所披露易 {event['date']} 公告确认暂停买卖"
+        if last:
+            reason += f"，最近成交日 {last}，仅作历史参考"
+        if ctx.price_data:
+            ctx.reference_data["price"] = DataReference(
+                data_type="price", record=record, price_data=ctx.price_data, reason=reason,
+            )
+            ctx.price_data = None
+        elif reference:
+            ctx.reference_data["price"] = reference.model_copy(update={"reason": reason})
+        # 保留独立的网络故障说明，替换掉此前依据日期给出的推测。
+        detail = record.error_message
+        if detail.startswith("行情过旧（"):
+            detail = detail.partition("；")[2]
+        ctx.collection_records["price"] = with_result_state(record, "partial" if bars else "failed").model_copy(
+            update={"error_kind": "stale_price", "error_message": "；".join(filter(None, (reason, detail)))})
+
+    @staticmethod
+    def _assign_quote(ctx: AnalysisContext, quote: Any) -> None:
+        # 快照时间可能只代表接口更新时间。停牌期间不能据此把旧成交标为今日收盘。
+        ctx.collection_records["current_quote"] = quote.record
+        reference = ctx.reference_data.get("price")
+        price_record = ctx.collection_records.get("price")
+        if not ctx.price_data and (reference or (price_record and price_record.error_kind == "stale_price")):
+            ctx.current_quote = {"status": "unavailable", "historical_only": True,
+                                 "note": reference.reason if reference else getattr(price_record, "error_message", "")}
+        else:
+            ctx.current_quote = quote.value or {}
 
     @timed("commentary")
     def _generate_commentary(self, symbol: str, name: str,

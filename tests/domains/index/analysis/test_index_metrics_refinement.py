@@ -49,7 +49,7 @@ def test_collection_deadline_terminates_worker():
 
     from stock_robot.domains.index.collection_budget import collect_bounded
     started = time.monotonic()
-    result = collect_bounded(context().target, budget=0.01)
+    result = collect_bounded(context().target, budget=0.01, cache_requests=False)
     assert time.monotonic() - started < 5
     assert result.price_data == []
     assert any("预算" in note for note in result.risk_flags)
@@ -86,7 +86,10 @@ def test_budget_recovers_checkpoint_and_marks_unfinished(mocker, tmp_path):
     process.communicate.side_effect = communicate
     mocker.patch("stock_robot.domains.index.collection_budget.subprocess.Popen", return_value=process)
     progress = []
+    observe = mocker.patch("stock_robot.data.collection_health.observe")
     result = collect_bounded(saved.target, budget=0.1, on_progress=lambda *event: progress.append(event))
+    assert {call.args[2] for call in observe.call_args_list} == set(result.collection_records) - {"index_price"}
+    assert all(call.args[4] == 0.1 for call in observe.call_args_list)
     assert result.price_data == saved.price_data
     assert result.collection_records["index_price"].result_state == "complete"
     assert result.collection_records["index_macro"].error_kind == "timeout"
@@ -227,8 +230,12 @@ def test_strategy_official_rolling_pe_without_enough_history(mocker, tmp_path):
 
 
 def test_request_cache_reuses_success_and_preserves_it_on_failure(mocker, tmp_path):
+    from datetime import UTC, datetime
+
     from stock_robot.data.base import CollectionResult
+    from stock_robot.data.collection_state import make_record
     from stock_robot.domains.index.request_cache import IndexRequestCache
+    mocker.patch("stock_robot.domains.index.request_cache.market_now", return_value=datetime(2026, 4, 10, 10, tzinfo=UTC))
     cache = IndexRequestCache(tmp_path / "cache.db")
     adapter = mocker.Mock()
     adapter.fetch_result.return_value = CollectionResult(context().price_data)
@@ -237,9 +244,14 @@ def test_request_cache_reuses_success_and_preserves_it_on_failure(mocker, tmp_pa
     assert adapter.fetch_result.call_count == 1
     with cache.cache._get_conn() as connection:
         connection.execute("UPDATE cache SET created_at=created_at-90000 WHERE date_key='status'")
-    adapter.fetch_result.return_value = CollectionResult([])
-    assert not cache.fetch_cached(adapter, "000300", "index_price", index_style="broad").rows
-    assert not cache.fetch_cached(adapter, "000300", "index_price", index_style="broad").rows
+    adapter.fetch_result.return_value = CollectionResult([], make_record(
+        "指数日线", "failed", error_kind="timeout", error_message="请求超时"))
+    for _ in range(2):
+        old = cache.fetch_cached(adapter, "000300", "index_price", index_style="broad")
+        assert old.rows == first.rows
+        assert old.record and first.record and old.record.cache_status == "stale"
+        assert old.record.collected_at == first.record.collected_at
+        assert old.record.error_kind == "timeout" and "请求超时" in old.record.error_message
     assert adapter.fetch_result.call_count == 2
     assert cache.cache.get_entry("index_price", "000300:broad", "last-success") is not None
     with cache.cache._get_conn() as connection:
