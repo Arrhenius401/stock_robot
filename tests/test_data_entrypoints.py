@@ -138,9 +138,9 @@ def test_pipeline_fetch_result_calls_are_declared(tmp_path):
     write(tmp_path, "src/stock_robot/core/pipeline.py", """
         class Pipeline:
             def _collect(self, source):
-                def fetch_one():
+                def fetch_dimension():
                     source.fetch_result("000001")
-                return fetch_one()
+                return fetch_dimension()
             def _collect_hk_news(self, source):
                 return source.fetch_result("00700.HK")
     """)

@@ -17,6 +17,7 @@ VERSION = 1
 LABELS = {
     "segment": "BaoStock 历史分段",
     "industry-online": "申万在线行业表",
+    "month": "BaoStock 月末日历",
     "calendar": "BaoStock 交易日历",
     "members": "中证成分股",
     "industry": "申万一级行业",
@@ -77,6 +78,7 @@ class Store:
         return None
 
     def save(self, key: str, day: str, data: Any, source: dict):
+        # 将采集日期、数据与来源信息组成同一条记录并事务化保存，返回本轮可用的版本。
         stamp = datetime.now(CHINA).isoformat()
         entry = {
             "key": key,

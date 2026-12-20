@@ -1,16 +1,22 @@
 """离线报告的关键分支与资金口径。合成财报均按自然年累计。"""
 
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date
 from decimal import Decimal
 from math import isnan
 
 import pytest
 
 from stock_robot.analysis.deep_research import assess, dividends
-from stock_robot.analysis.deep_returns import path
+from stock_robot.analysis.deep_returns import path, windows
 from stock_robot.data.processing.financial_snapshot import snapshot_from_reports
-from stock_robot.data.providers.deep_research import Company, ResearchData
+from stock_robot.data.providers.deep_research import (
+    Company,
+    EvidenceScope,
+    NotCovered,
+    ResearchData,
+    Security,
+)
 from stock_robot.data.storage.financial_history import QUARTERS, Report
 from stock_robot.report.deep_research import Report as DeepReport
 
@@ -65,7 +71,10 @@ def company(
 
 def sample(**kwargs):
     stock = company(**kwargs)
-    peers = [company(str(600001 + i), assets=800, close=24, pe=18) for i in range(5)]
+    peers = [
+        company(str(600001 + i), assets=800, close=24, pe=18, day=stock.snapshot.as_of)
+        for i in range(5)
+    ]
     actions = {f"{y}-06-01": (0.4, 0.0) for y in range(2022, 2025)}
     return ResearchData(
         stock,
@@ -77,6 +86,7 @@ def sample(**kwargs):
         {"2020-01-01": (10.0, 8.0, 1.0)},
         actions,
         "test",
+        scope=EvidenceScope(stock.identity, stock.snapshot.as_of, "机械", "test"),
     )
 
 
@@ -227,7 +237,10 @@ def test_path_handles_intermediate_ex_dates_and_bonus_before_next_cash():
 def test_report_keeps_evidence_and_excludes_immature_cohort():
     data = sample()
     current = DeepReport(data).build()
-    assert current["primary"] == "周期修复"
+    assert current["matches"] == [t.name for t in assess(data).matched]
+    assert current["primary"] is None
+    single = DeepReport(replace(data, peers=[], actions={})).build()
+    assert single["matches"] == [single["primary"]] == ["困境反转"]
     assert current["decision"] == current["chapters"][-1]["items"][-1]["result"]
     assert current["decision"] in current["markdown"]
     assert all(
@@ -237,7 +250,7 @@ def test_report_keeps_evidence_and_excludes_immature_cohort():
     )
     prior = DeepReport(sample(day=date(2025, 12, 30))).build()
     assert "hs300-20251231" not in prior["markdown"]
-    assert prior["chapters"][-1]["items"][4]["result"] == "资料不足"
+    assert prior["chapters"][-1]["items"][4]["evidence_scope"] == "未验证"
 
 
 @pytest.mark.asyncio
@@ -263,5 +276,229 @@ async def test_offline_deep_research_isolated_from_standard_report(
         )
     assert response.status_code == 200
     data = response.json()
-    assert data["symbol"] == "600000" and data["primary"] == "周期修复"
+    assert data["symbol"] == "600000" and data["primary"] is None
+    assert len(data["matches"]) == 5
     assert data["decision"] in data["markdown"]
+
+
+def test_wrong_market_or_misaligned_peer_cannot_enter_domestic_model():
+    data = sample()
+    for market in ("HK", "US"):
+        foreign = replace(
+            data.stock, snapshot=replace(data.stock.snapshot, market=market)
+        )
+        with pytest.raises(NotCovered):
+            DeepReport(replace(data, stock=foreign))
+    for peer in (
+        company(day=date(2025, 12, 30), code="600008"),
+        replace(data.peers[0], security=Security("CN", "XSHG", "600001", "B", "USD")),
+    ):
+        with pytest.raises(NotCovered):
+            assess(replace(data, peers=[peer]))
+    assert len({Security(m, "X", "001", "A", "USD") for m in ("CN", "HK", "US")}) == 3
+
+
+def test_history_requires_exact_scope_and_separates_joint_matches():
+    data = sample()
+    scope = data.scope
+    assert scope
+    report = DeepReport(data).build()
+    assert len(report["matches"]) == 5
+    evidence = report["chapters"][-1]["items"][4]["evidence"]
+    assert all(n in evidence for n in report["matches"])
+    for mismatch in (
+        replace(data, member=False),
+        replace(data, scope=None),
+        replace(data, industry="其他"),
+        *(
+            replace(data, scope=other)
+            for other in (
+                replace(scope, sample="old"),
+                replace(scope, accounting="USD"),
+                replace(scope, day=date(2026, 1, 1)),
+                replace(scope, universe="other"),
+            )
+        ),
+    ):
+        result = DeepReport(mismatch).build()
+        assert (
+            "hs300-20251231" not in result["markdown"]
+            and "73/217" not in result["markdown"]
+        )
+        items = [i for ch in result["chapters"] for i in ch["items"]]
+        assert all(
+            items[n - 1]["evidence_scope"] == "未验证" for n in [10, 17, 24, 40, 46]
+        )
+
+
+def test_cash_to_profit_is_not_dividend_coverage():
+    # 经营现金 16 只有扣非利润 32 的一半，却是按 20 股、每股 0.4 估算派息的两倍。
+    for data in (sample(cashflow=16), replace(sample(), actions=None)):
+        item = DeepReport(data).build()["chapters"][5]["items"][1]
+        assert item["data_status"] == "缺资料"
+        assert "派息" in item["result"] and "不足" not in item["result"]
+        assert "扣非利润" in item["evidence"] and "派息总额" in item["evidence"]
+        assert ("0.50" if data.actions else "2.50") in item["evidence"]
+
+
+@pytest.mark.parametrize(
+    "period,notice,comparable",
+    [
+        (date(2024, 12, 31), date(2025, 2, 1), False),
+        (date(2023, 3, 31), date(2025, 1, 31), False),
+        (date(2022, 12, 31), date(2025, 2, 1), True),
+    ],
+)
+def test_price_comparison_requires_disclosed_profit_inputs(period, notice, comparable):
+    from calendar import monthrange
+
+    # 价格截至 1 月末。两年扣非同比从 2023 年一季度开始，无需再取 2022 年报。
+    data = sample(day=date(2025, 2, 7))
+    snap = data.stock.snapshot
+    reports = tuple(
+        replace(r, notice=notice) if r.period == period else r for r in snap.inputs
+    )
+    changed = snapshot_from_reports(
+        reports, snap.symbol, snap.as_of, dataset="batch", periods=21
+    )
+    days = [str(date(2024, m, monthrange(2024, m)[1])) for m in range(1, 13)] + [
+        "2025-01-31"
+    ]
+    report = DeepReport(
+        replace(
+            data,
+            stock=replace(data.stock, snapshot=changed),
+            benchmark=dict.fromkeys(days, 1.0),
+            quotes={d: (11.0 if d == days[0] else 10.0, 9.0, 1.0) for d in days},
+        )
+    ).build()
+    item = report["chapters"][3]["items"][5]
+    assert "2025-01-31" in item["evidence"] and "扣非利润总额" in item["evidence"]
+    if comparable:
+        assert item["data_status"] == "可用" and "反向" in item["result"]
+        assert "60.00%" in item["evidence"]
+    else:
+        assert item["data_status"] == "不可比" and "反向" not in item["result"]
+        assert str(notice) in item["evidence"] and "60.00%" not in item["evidence"]
+    # 利润不可比时仍保留独立的近一年收益拆解，主表每行四列。
+    line = next(s for s in report["markdown"].splitlines() if s.startswith("| 33 |"))
+    _, _, title, result, evidence, _ = line.split("|")
+    # 价格贡献 (10 - 11) / 11，含息总回报 (10 + 0.4 - 11) / 11。
+    assert "一年" in title and "-9.09 个百分点" in evidence and "-5.45%" in result
+
+
+def test_complete_calendar_windows_dividend_endpoints_and_gaps():
+    from calendar import monthrange
+    from collections import Counter
+
+    days = [
+        str(date(y, m, monthrange(y, m)[1]))
+        for y in range(2022, 2026)
+        for m in range(1, 13)
+    ]
+    days[-1] = "2025-12-17"
+    data = replace(
+        sample(day=date(2025, 12, 17)),
+        benchmark=dict.fromkeys(days, 1.0),
+        quotes={d: (10.0 if d != days[-1] else 40.0, 1.0, 1.0) for d in days},
+        actions={
+            "2023-01-03": (0.3, 0.0),
+            "2024-01-03": (0.4, 0.0),
+            "2025-12-01": (0.0, 1.0),
+        },
+    )
+    series, last = windows(data)
+    assert (
+        last
+        and last.start == "2024-11-30"
+        and last.end == "2025-11-30"
+        and last.net == 0
+    )
+    assert len(series[24]) == 23
+    text = DeepReport(data).build()["chapters"][5]["items"][2]["evidence"]
+    assert "3.00%" in text and "4.00%" in text
+    for problem in (
+        replace(data, suspended=(days[-2],)),
+        replace(data, quotes={k: v for k, v in data.quotes.items() if k != days[-2]}),
+        replace(
+            data, benchmark={k: v for k, v in data.benchmark.items() if k != days[-4]}
+        ),
+    ):
+        excluded = Counter()
+        filtered, last = windows(problem, excluded)
+        assert not last and excluded and len(filtered[24]) < len(series[24])
+
+
+def test_peer_absence_financial_company_and_rule_failure_are_distinct():
+    data = sample(assets=200)
+    items = [i for ch in DeepReport(data).build()["chapters"] for i in ch["items"]]
+    assert (
+        len(items) == 49
+        and items[18]["rule"] == items[19]["rule"] == "成立"
+        and items[20]["data_status"] == items[28]["data_status"] == "不可比"
+    )
+    assert items[11]["rule"] == "不成立" and items[11]["data_status"] == "可用"
+    partial = DeepReport(replace(data, peers=[])).build()
+    assert partial["chapters"][0]["items"][2]["data_status"] == "可用"
+    assert partial["chapters"][3]["items"][2]["data_status"] == "缺资料"
+    bank = DeepReport(sample(kind="银行")).build()
+    assert bank["chapters"][-1]["items"][-1]["data_status"] == "模型不适用"
+    assert bank["chapters"][5]["items"][0]["data_status"] == "可用"
+
+
+def test_early_close_and_cross_zone_disclosures():
+    from datetime import datetime, timedelta, timezone
+
+    from stock_robot.data.providers.deep_research import TradingSession
+
+    local = timezone(timedelta(hours=-5))
+    close = datetime(2025, 11, 28, 13, tzinfo=local)
+    opening = datetime(2025, 12, 1, 9, 30, tzinfo=local)
+    session = TradingSession(close, opening)
+    before = datetime(2025, 11, 28, 17, 59, tzinfo=UTC)
+    after = before + timedelta(minutes=2)
+    assert session.visible(before) and not session.visible(before, after)
+    assert not session.visible(close.date())
+    assert session.prospective(after) and not session.prospective(opening)
+
+
+def test_first_decidable_report_is_frozen_even_after_corrections(monkeypatch):
+    import sqlite3
+    from contextlib import closing
+    from datetime import datetime
+
+    from stock_robot.data.providers.research_sources import CHINA
+    from stock_robot.data.storage.deep_archive import archive, restore
+    from stock_robot.data.storage.research_store import Store
+
+    now = datetime(2025, 12, 31, 16, tzinfo=CHINA)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr("stock_robot.data.storage.research_store.datetime", Clock)
+    with closing(sqlite3.connect(":memory:")) as con:
+        store = Store(con)
+        day = "2025-12-31"
+        store.save("calendar", day, {day: "1"}, {})
+        store.save("members:", day, {"600000": "样本"}, {})
+        data = sample()
+        assert data.scope
+        data = replace(
+            data,
+            scope=replace(data.scope, membership_digest=store.hashes["members:"]),
+            quotes={**data.quotes, day: (10.0, 9.0, 1.0)},
+        )
+
+        def save(d):
+            return archive(store, d, DeepReport(d).build(), now)
+
+        save(replace(data, peers=[]))
+        first = save(data)
+        save(replace(data, actions={}))
+        assert con.execute(
+            "SELECT id FROM deep_observations WHERE candidate=1"
+        ).fetchall() == [(first,)]
+        assert restore(store, first)[1]["decision"] == "符合测算条件"

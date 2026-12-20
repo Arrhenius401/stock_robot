@@ -50,8 +50,9 @@ LEGACY_FETCH_SITES: tuple[FetchSite, ...] = (
 
 ALLOWED_FETCH_RESULT_CALLS: frozenset[tuple[str, str]] = frozenset({
     ("src/stock_robot/backtest/data.py", "HistoricalPriceProvider.fetch_stock_result"),
+    ("src/stock_robot/data/providers/deep_facts.py", "_request"),
     ("src/stock_robot/core/resilient_collection.py", "ResilientCollector._collect"),
-    ("src/stock_robot/core/pipeline.py", "Pipeline._collect.fetch_one"),
+    ("src/stock_robot/core/pipeline.py", "Pipeline._collect.fetch_dimension"),
     ("src/stock_robot/core/pipeline.py", "Pipeline._collect_hk_news"),
     ("src/stock_robot/domains/gold/data.py", "GoldCollector._request"),
     ("src/stock_robot/domains/index/collector.py", "IndexDataCollector._fetch_result"),
@@ -146,6 +147,7 @@ class _CallVisitor(ast.NodeVisitor):
         self._stack.pop()
 
     def visit_Call(self, node: ast.Call) -> None:
+        # 遍历调用表达式时记录网络调用与采集边界，按限定名称识别特定来源路径。
         self._visit_http(node.func, constructor=True)
         if self._qualified_name(node.func) in {"stock_robot.data.collection_runtime.get", "stock_robot.data.collection_runtime.post"}:
             self._transport_args.update(keyword.value for keyword in node.keywords if keyword.arg == "transport")
@@ -226,6 +228,7 @@ def _matches(site: FetchSite, call: _CallSite) -> bool:
 def find_violations(
     root: Path, sites: tuple[FetchSite, ...] = LEGACY_FETCH_SITES, *, check_http_manifest: bool = False,
 ) -> list[str]:
+    # 静态扫描源码的采集入口，并与已登记的采集位置核对，报告越界调用和陈旧登记。
     violations: list[str] = []
     used: set[FetchSite] = set()
     direct_http_used: set[tuple[str, str, str]] = set()

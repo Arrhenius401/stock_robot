@@ -86,13 +86,17 @@ def reference(values) -> float:
     return median(clean) if len(clean) >= 5 else nan
 
 
-def dividends(data: ResearchData) -> list[float]:
-    year = data.stock.snapshot.as_of.year
+def dividends(data: ResearchData, endpoint: str | None = None) -> list[float]:
+    """按指定端点的股本折算前三个完整除息年，隔离端点之后的送转。"""
+    endpoint = endpoint or str(data.stock.snapshot.as_of)
+    year = int(endpoint[:4])
     if data.actions is None or not data.quotes:
         return [nan] * 3
     amounts: dict[int, float] = defaultdict(float)
     units = 1.0
     for d, (cash, bonus) in sorted(data.actions.items(), reverse=True):
+        if d > endpoint:
+            continue
         units *= 1 + bonus
         amounts[int(d[:4])] += cash / units
     start = min(data.quotes)
@@ -299,6 +303,8 @@ class Assessment:
 
 
 def assess(data: ResearchData) -> Assessment:
+    # 先校验标的与同行的数据口径，再组织估值、经营和分红证据，供后续各项研判复用。
+    data.check_basis()
     f = Facts(data.stock)
     peers = [v for p in data.peers if (v := Facts(p)).ordinary and isfinite(v.quality)]
     price = data.stock.close
@@ -347,6 +353,7 @@ def assess(data: ResearchData) -> Assessment:
         invalid: str,
         unmet: str,
     ) -> None:
+        # 统一登记每条投资判断及其佐证。条件不齐时保留状态和理由，供报告解释该判断的边界。
         if (
             not f.ordinary
             and f.company.snapshot.quarters
@@ -473,8 +480,6 @@ def assess(data: ResearchData) -> Assessment:
     pending = [t.name for t in theses if t.status == "条件未齐"]
     if not f.ordinary:
         decision, reason = theses[0].buy, theses[0].reason
-    elif data.issues:
-        decision, reason = "暂不能判断", "资料未取全，见下方数据说明。可独立核实的条件见第八章。"
     elif warning:
         decision, reason = (
             "暂不支持买入",
@@ -487,7 +492,11 @@ def assess(data: ResearchData) -> Assessment:
         )
     elif matches:
         decision = matches[0].buy
-        reason = f"主要逻辑为{matches[0].name}。"
+        reason = (
+            ("同时符合" if len(matches) > 1 else "符合")
+            + "、".join(t.name for t in matches)
+            + "。"
+        )
         if decision == "无法判断":
             reason += "无法完整核对价格、股息、正盈利或至少五家同行的扣非估值。"
         elif decision == "满足买入条件":

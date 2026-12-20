@@ -4,6 +4,7 @@ from datetime import date
 from math import isfinite
 
 from stock_robot.analysis.deep_research import Assessment
+from stock_robot.data.providers.deep_research import EvidenceScope, ResearchData
 
 CUTOFF = date(2025, 12, 31)
 VERSION = "hs300-20251231-v1"
@@ -28,9 +29,32 @@ REALIZED = {
 }
 
 
-def historical(a: Assessment) -> dict[int, tuple[str, str]]:
+def eligible(data: ResearchData) -> bool:
+    """有效成员记录与样本约定缺一不可，未知时仅保留可独立核实的计算。"""
+    scope = data.scope
+    snap = data.stock.snapshot
+    return bool(
+        scope
+        and data.member
+        and scope.membership_digest
+        and data.industry not in ("", "未分类")
+        and snap.as_of >= CUTOFF
+        and snap.market == "CN"
+        and scope
+        == EvidenceScope(
+            data.stock.identity,
+            snap.as_of,
+            data.industry,
+            scope.membership_digest,
+            sample=VERSION,
+        )
+    )
+
+
+def historical(a: Assessment, data: ResearchData) -> dict[int, tuple[str, str]]:
+    # 只对满足历史回放口径的标的组装观察日证据，估值与财务字段各按其数据可用性输出。
     f = a.facts
-    if f.company.snapshot.as_of < CUTOFF or not f.ordinary:
+    if not eligible(data) or not f.ordinary or f.company != data.stock:
         return {}
     result = {}
     values = [f.flow(k, i) for k in ("revenue", "adjusted") for i in (0, 4)]
@@ -69,12 +93,19 @@ def historical(a: Assessment) -> dict[int, tuple[str, str]]:
             )
             break
     if a.matched and isfinite(a.valuation.price()) and isfinite(f.company.close):
-        name = a.matched[0].name
         ok = f.company.close <= a.valuation.price()
-        n, hits, loss, net = REALIZED[name][int(ok)]
+        # 各组统计按所有命中计算，不能把顺序靠前的组解释成唯一主因。
+        details = []
+        loss_rate = 0.0
+        for thesis in a.matched:
+            n, hits, loss, net = REALIZED[thesis.name][int(ok)]
+            loss_rate = loss / n
+            details.append(
+                f"{thesis.name}组四年测算{'达标' if ok else '未达标'}的 {n} 笔中，实际年化中位数 {net:+.2f}%，{hits} 笔达到 8%，{loss} 笔亏损（{loss / n:.1%}）。"
+            )
         result[46] = (
-            f"四年亏损占 {loss / n:.1%}",
-            f"{name}组中，四年测算{'达标' if ok else '未达标'}的 {n} 笔交易，实际年化中位数 {net:+.2f}%，{hits} 笔达到 8%，{loss} 笔亏损。",
+            "多组分别统计" if len(details) > 1 else f"四年亏损占 {loss_rate:.1%}",
+            "".join(details) + "各组含共同命中，不能相加。",
         )
     elif not a.matched and all(t.status != "资料不足" for t in a.theses):
         result[46] = (

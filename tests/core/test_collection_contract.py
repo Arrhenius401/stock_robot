@@ -60,7 +60,7 @@ def test_dedicated_capabilities_and_entrypoint_ledger():
     assert not any(site.path == "src/stock_robot/core/pipeline.py" for site in LEGACY_FETCH_SITES)
     assert {
         ("src/stock_robot/core/resilient_collection.py", "ResilientCollector._collect"),
-        ("src/stock_robot/core/pipeline.py", "Pipeline._collect.fetch_one"),
+        ("src/stock_robot/core/pipeline.py", "Pipeline._collect.fetch_dimension"),
         ("src/stock_robot/core/pipeline.py", "Pipeline._collect_hk_news"),
         ("src/stock_robot/domains/gold/data.py", "GoldCollector._request"),
     } <= ALLOWED_FETCH_RESULT_CALLS

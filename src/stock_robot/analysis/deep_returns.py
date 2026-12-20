@@ -1,7 +1,9 @@
 """同一批月末起点的单股含息回放，现金不再投资。"""
 
-from collections import defaultdict
+from calendar import monthrange
+from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import date
 from math import isfinite, nan
 
 from stock_robot.data.providers.deep_research import ResearchData
@@ -24,7 +26,15 @@ class Window:
 
 
 def path(data: ResearchData, days: list[str], market: str) -> Window | None:
-    if data.actions is None or not days or any(d not in data.quotes for d in days):
+    # 逐日跟踪持有窗口的价格和分红事件，在同一次遍历中计算收益、回撤与回本时间。
+    if (
+        data.actions is None
+        or not days
+        or any(
+            d not in data.quotes or not (0 < data.quotes[d][0] < float("inf"))
+            for d in days
+        )
+    ):
         return None
     start = data.quotes[days[0]][0]
     peak = start
@@ -61,15 +71,55 @@ def path(data: ResearchData, days: list[str], market: str) -> Window | None:
     )
 
 
-def windows(data: ResearchData) -> tuple[dict[int, list[Window]], Window | None]:
-    month_ends = {}
-    for d in sorted(data.benchmark):
-        month_ends[d[:7]] = d
-    days = list(month_ends.values())
+def _month(day: str) -> int:
+    return int(day[:4]) * 12 + int(day[5:7])
+
+
+def month_ends(data: ResearchData) -> dict[int, str]:
+    """只接受已越过月份边界的基准序列、自然月末或日历证明。"""
+    cutoff = data.stock.snapshot.as_of
+    ends = {_month(d): d for d in sorted(data.benchmark) if d <= str(cutoff)}
+    if ends:
+        key = max(ends)
+        last = date.fromisoformat(ends[key])
+        _, end = monthrange(last.year, last.month)
+        if last.day != end and data.confirmed_end != str(last):
+            del ends[key]
+    return {k: day for k, day in ends.items() if day[:7] not in data.invalid_months}
+
+
+def windows(
+    data: ResearchData, excluded: Counter[str] | None = None
+) -> tuple[dict[int, list[Window]], Window | None]:
+    # 用连续月末构造历史持有窗口，停牌或缺失月份影响窗口可用性，另返回最近一段供报告引用。
+    ends = month_ends(data)
     series: dict[int, list[Window]] = defaultdict(list)
-    for i in range(max(0, len(days) - 72), len(days) - 24):
-        index = data.benchmark[days[i]]
-        prior = data.benchmark[days[i - 6]] if i >= 6 else nan
+    if not ends:
+        return series, None
+    # 最末完整月份若漏报也要保留其日历位置，避免无声换成更早的一年。
+    latest = max([*ends, *(_month(m) for m in data.invalid_months)])
+    stopped = set(data.suspended)
+
+    def segment(start: int, months: int, market: str) -> Window | None:
+        days = [ends.get(m, "") for m in range(start, start + months + 1)]
+        if "" in days:
+            reason = "缺基准月末"
+        elif stopped.intersection(days):
+            reason = "停牌或无成交"
+        elif data.actions is None:
+            reason = "缺分红送转"
+        elif win := path(data, days, market):
+            return win
+        else:
+            reason = "缺有效报价"
+        if excluded is not None and market:
+            excluded[f"{months} 个月{reason}"] += 1
+        return None
+
+    # 固定同一批可观察两年的 48 个起点。中间漏月要扣分母，不能向前补起点。
+    for i in range(max(min(ends), latest - 71), latest - 23):
+        index = data.benchmark.get(ends.get(i, ""), nan)
+        prior = data.benchmark.get(ends.get(i - 6, ""), nan)
         change = index / prior - 1 if prior > 0 else nan
         market = (
             "缺指数"
@@ -81,15 +131,6 @@ def windows(data: ResearchData) -> tuple[dict[int, list[Window]], Window | None]
             else "震荡"
         )
         for months in (6, 12, 24):
-            segment = days[i : i + months + 1]
-            if _span(segment) == months and (win := path(data, segment, market)):
+            if win := segment(i, months, market):
                 series[months].append(win)
-    last = days[-13:]
-    return series, path(data, last, "") if last and _span(last) == 12 else None
-
-
-def _span(days: list[str]) -> int:
-    def index(d):
-        return int(d[:4]) * 12 + int(d[5:7])
-
-    return index(days[-1]) - index(days[0])
+    return series, segment(latest - 12, 12, "")

@@ -5,12 +5,19 @@ from __future__ import annotations
 import json
 import logging
 import os
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
+from time import monotonic
 
 from stock_robot.data.processing.financial_snapshot import snapshot_from_reports
-from stock_robot.data.providers.deep_research import Company, ResearchData, positive
+from stock_robot.data.providers.deep_research import (
+    Company,
+    EvidenceScope,
+    ResearchData,
+    positive,
+)
 from stock_robot.data.providers.research_sources import (
     CHINA,
     FILES,
@@ -34,6 +41,7 @@ START = "2012-01-01"
 
 
 def _company(code: str, day: str, raw: list[str], quote: list, digest: str) -> Company:
+    # 从原始公告重建公司财务快照，再关联观察日的收盘价和估值。
     reports = []
     for text in raw:
         row = json.loads(text)
@@ -51,7 +59,8 @@ def _company(code: str, day: str, raw: list[str], quote: list, digest: str) -> C
     )
     if not snap.quarters:
         raise ValueError(f"{code} 没有可用的已公告财报")
-    return Company(snap, *(positive(v) for v in quote))
+    close, pe, pb = (positive(v) for v in quote)
+    return Company(snap, close, pe, pb)
 
 
 def _fallback(day: str, members: dict, release: Release) -> tuple[dict, dict]:
@@ -61,6 +70,10 @@ def _fallback(day: str, members: dict, release: Release) -> tuple[dict, dict]:
         "release": release.version,
         "files": [receipt(SW + name, value) for name, value in zip(FILES, raw)],
     }
+
+
+class OutsideIndex(ValueError):
+    """只有核实当日成分表后，才可将沪深非成分股转入事实研究。"""
 
 
 class Batch:
@@ -86,6 +99,7 @@ class Batch:
             return None
 
     def seed(self, symbol: str, day: str) -> dict | None:
+        # 从已有发布批次读取可用的行情种子，为之后的增量采集提供起点。
         key = f"daily/{symbol}.json"
         if not self.release or key not in self.release.inputs:
             return None
@@ -115,6 +129,7 @@ class Batch:
             return None
 
     def calendar(self, now: datetime) -> str:
+        # 按中国市场日期查找已确认交易日，缓存缺失时读取近期日历以确定观测截点。
         today = now.astimezone(CHINA).date()
         day = str(today)
         calendar = self.store.get("calendar", day)
@@ -137,7 +152,60 @@ class Batch:
         )
         return target
 
+    def month_end(self, day: str, now: datetime) -> str | None:
+        """补查仅证明月末，不可据未来排期选择行情或财报。"""
+        d = date.fromisoformat(day)
+        end = d.replace(day=monthrange(d.year, d.month)[1])
+        if d == end:
+            return day
+        calendar = self.store.used["calendar"].value or {}
+        if now.astimezone(CHINA).date() < end:
+            extra = self.store.get("month", day)
+            # 必需取数已经完成。仅在可容纳两次 15 秒请求、退避和收尾时补查。
+            if extra is None and self.web.deadline - monotonic() > 33:
+                try:
+                    extra = bao(day, str(end), [])
+                    if extra.get(day) != "1" or any(
+                        extra.get(str(d + timedelta(days=i))) not in ("0", "1")
+                        for i in range(1, (end - d).days + 1)
+                    ):
+                        raise ValueError("未覆盖完整月末排期")
+                    self.store.save(
+                        "month",
+                        day,
+                        extra,
+                        {"start": day, "end": str(end), "sha256": json_digest(extra)},
+                    )
+                except (ValueError, ProviderRequestError, TimeoutError) as exc:
+                    logger.info("月末排期未确认 %s", exc)
+                    extra = None
+            calendar = extra or calendar
+        future = [
+            calendar.get(str(d + timedelta(days=i)))
+            for i in range(1, (end - d).days + 1)
+        ]
+        if all(status == "0" for status in future):
+            return day
+        if "1" not in future:
+            self.notes.append("月末排期未确认，本月不纳入满期统计。")
+        return None
+
+    def invalid_months(self, day: str, benchmark: dict) -> tuple[str, ...]:
+        """取数窗口内有更晚的交易日时，不能用指数和个股同时漏报的次末日。"""
+        calendar = self.store.used["calendar"].value or {}
+        ends = {d[:7]: d for d in sorted(benchmark) if d <= day}
+        return tuple(
+            sorted(
+                {
+                    d[:7]
+                    for d, status in calendar.items()
+                    if status == "1" and d <= day and d > ends.get(d[:7], "")
+                }
+            )
+        )
+
     def daily(self, symbol: str, day: str) -> dict:
+        # 以已保存日线为增量起点，合并目标日之前的新数据。遇到未来缓存时按请求日期取可用部分。
         key = "daily:" + symbol
         old = self.store.prior(key)
         if old and old["day"] == day:
@@ -202,6 +270,7 @@ class Batch:
         return saved
 
     def _fetch(self, job: tuple[str, str, str]):
+        # 执行单个资料请求任务，将资料类型、代码与目标日期带回结果，便于并发汇总。
         kind, code, day = job
         try:
             return job, self.web.download(kind, code, day), ""
@@ -246,6 +315,7 @@ class Batch:
         return self.store.used[kind + ":" + code].errors[0]
 
     def industry(self, day: str, members: dict) -> str:
+        # 以当日成员范围读取行业分类，注明备源与更新时间，并保存同业分组供本轮研究使用。
         self.web.members = members
         value = self.http(day, "industry", [""]).get("")
         if not value:
@@ -289,6 +359,7 @@ class Batch:
         return value["updated"]
 
     def peer_prices(self, day: str, codes: list[str]) -> dict:
+        # 优先复用已取得的同行价格，再将仍缺行情的标的分批查询。
         values = {}
         missing = []
         for code in codes:
@@ -325,12 +396,13 @@ class Batch:
         return values
 
     def read(self, code: str, now: datetime) -> ResearchData:
+        # 先对齐交易日和成分名单，再采集标的、基准和行业证据。基准日期用于检查标的行情是否有缺口。
         day = self.calendar(now)
         members = self.http(day, "members", [""]).get("")
         if not members:
             raise ValueError(self.error("members", ""))
         if code not in members:
-            raise ValueError(f"{code} 不在 {day} 沪深 300 成分表中")
+            raise OutsideIndex(f"{code} 不在 {day} 沪深 300 成分表中")
         quotes = self.daily(ticker(code), day)
         if not quotes[day]:
             raise ValueError(f"{code} 在 {day} 停牌或无成交，未生成最新买入判断")
@@ -362,16 +434,18 @@ class Batch:
         prices_by_code = self.peer_prices(day, candidates)
         active = [c for c in candidates if prices_by_code.get(c)]
         financials = self.http(day, "finance", active)
+        confirmed = self.month_end(day, now)
         digest = json_digest(self.store.hashes)
         stock = _company(code, day, target, quotes[day], digest)
         peers = []
+        exclusions = []
         different = 0
         failed = []
         for c in candidates:
             if c not in prices_by_code:
                 failed.append(c + "（行情）")
             elif prices_by_code[c] is None:
-                continue
+                exclusions.append(c + "（停牌或无成交）")
             elif c not in financials:
                 failed.append(c + "（财报）")
             else:
@@ -381,6 +455,7 @@ class Batch:
                     != company.snapshot.quarters[0].period
                 ):
                     different += 1
+                    exclusions.append(c + "（报告期不同）")
                 else:
                     peers.append(company)
         if group != "未分类":
@@ -392,6 +467,7 @@ class Batch:
             self.issues.append(
                 "同行资料未取全，暂停同行排名与估价。未取到" + "、".join(failed) + "。"
             )
+            exclusions.extend(p.snapshot.symbol + "（同行组不完整）" for p in peers)
             peers = []
         return ResearchData(
             stock,
@@ -412,4 +488,14 @@ class Batch:
             tuple(self.notes),
             tuple(self.issues),
             self.store.provenance(),
+            scope=EvidenceScope(
+                stock.identity,
+                stock.snapshot.as_of,
+                group,
+                self.store.hashes["members:"],
+            ),
+            confirmed_end=confirmed,
+            invalid_months=self.invalid_months(day, benchmark),
+            suspended=tuple(sorted(d for d, v in quotes.items() if not v)),
+            exclusions=tuple(sorted(exclusions + failed)),
         )
