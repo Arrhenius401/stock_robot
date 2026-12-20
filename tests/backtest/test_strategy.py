@@ -4,8 +4,8 @@ from tempfile import TemporaryDirectory
 import pytest
 from pydantic import ValidationError
 
-from backtest.models import BacktestStrategy
-from backtest.strategy import (
+from stock_robot.backtest.models import BacktestStrategy
+from stock_robot.backtest.strategy import (
     StrategyConfigError,
     StrategyRepository,
     strategy_fingerprint,

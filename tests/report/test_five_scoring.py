@@ -3,8 +3,8 @@ from typing import Literal
 
 import pytest
 
-from data.schemas import AnalysisResult
-from report.scoring import compute_score_summary
+from stock_robot.data.schemas import AnalysisResult
+from stock_robot.report.scoring import compute_score_summary
 
 
 def result(dimension, score, *, status: Literal["ok", "partial", "unavailable"] = "ok", risks=None):
@@ -92,9 +92,9 @@ def test_valid_zero_composite_still_explains_valuation_weight_renormalization():
 def test_actual_scorers_keep_precision_until_final_composite_display():
     from datetime import date, timedelta
 
-    from analysis.config_loader import ConfigLoader
-    from analysis.scorers.general import GeneralScorer
-    from data.schemas import AnalysisContext, FinancialData, PriceData
+    from stock_robot.analysis.config_loader import ConfigLoader
+    from stock_robot.analysis.scorers.general import GeneralScorer
+    from stock_robot.data.schemas import AnalysisContext, FinancialData, PriceData
 
     ctx = AnalysisContext(symbol="000333", name="样例", financial_data=[FinancialData(
         symbol="000333", fiscal_quarter=date(2025, 12, 31), financial_source="真实财报")],

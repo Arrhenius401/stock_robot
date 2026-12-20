@@ -1,13 +1,13 @@
 
 
 def test_short_history_fact_report_keeps_technical_missing_reason():
-    from data.schemas import (
+    from stock_robot.data.schemas import (
         AnalysisContext,
         AnalysisResult,
         DimensionSufficiency,
         SufficiencyLevel,
     )
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
     context = AnalysisContext(symbol="ANT", name="短历史样例", market="us", extra_analysis_enabled=False)
     context.sufficiency.price = DimensionSufficiency(level=SufficiencyLevel.INSUFFICIENT,
         reason="仅3条日线，不足20条，不计算技术指标", sample_count=3)

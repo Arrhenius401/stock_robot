@@ -6,19 +6,19 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
-from backtest.artifacts import write_backtest_artifacts
-from backtest.models import (
+from stock_robot.backtest.artifacts import write_backtest_artifacts
+from stock_robot.backtest.models import (
     BacktestRequest,
     BacktestResult,
     BacktestStrategy,
     BenchmarkSpec,
 )
-from backtest.strategy import strategy_fingerprint
-from data.collection_state import make_record
+from stock_robot.backtest.strategy import strategy_fingerprint
+from stock_robot.data.collection_state import make_record
 
 
 def test_publish_directory_retries_transient_windows_lock(tmp_path, monkeypatch):
-    from backtest import artifacts
+    from stock_robot.backtest import artifacts
 
     source, target = tmp_path / "source", tmp_path / "target"
     source.mkdir()
@@ -40,7 +40,7 @@ def test_publish_directory_retries_transient_windows_lock(tmp_path, monkeypatch)
 
 
 def test_publish_directory_does_not_hide_persistent_access_denial(tmp_path, monkeypatch):
-    from backtest import artifacts
+    from stock_robot.backtest import artifacts
 
     calls = []
 

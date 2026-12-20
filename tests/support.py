@@ -1,8 +1,8 @@
 """测试数据源统一入口辅助。"""
 from typing import Any, cast
 
-from data.base import CollectionResult
-from data.schemas import DataCollectionRecord
+from stock_robot.data.base import CollectionResult
+from stock_robot.data.schemas import DataCollectionRecord
 
 
 class FetchResultMixin:

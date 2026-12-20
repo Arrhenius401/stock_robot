@@ -18,7 +18,7 @@ def test_build_metadata_uses_single_version_source():
 
 
 def test_cli_and_artifacts_use_declared_version():
-    from backtest.artifacts import _app_version
+    from stock_robot.backtest.artifacts import _app_version
     from stock_robot.cli import main
     from stock_robot.metadata import VERSION
 
@@ -29,9 +29,9 @@ def test_cli_and_artifacts_use_declared_version():
 
 
 def test_mcp_default_and_custom_metadata():
-    from mcp.gateway import MCPGateway
-    from mcp.schemas import JSONRPCRequest
-    from mcp.server import InternalMCPServer
+    from stock_robot.interfaces.mcp.gateway import MCPGateway
+    from stock_robot.interfaces.mcp.schemas import JSONRPCRequest
+    from stock_robot.interfaces.mcp.server import InternalMCPServer
     from stock_robot.metadata import DISTRIBUTION_NAME, VERSION
 
     server = MCPGateway().get_server()
@@ -45,12 +45,12 @@ def test_mcp_default_and_custom_metadata():
 
 
 def test_mcp_client_initializes_with_declared_version(monkeypatch):
-    from mcp.client import ExternalMCPClient
+    from stock_robot.interfaces.mcp.client import ExternalMCPClient
     from stock_robot.metadata import DISTRIBUTION_NAME, VERSION
 
     process = MagicMock()
     process.stdout.readline.return_value = "{}"
-    monkeypatch.setattr("mcp.client.subprocess.Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr("stock_robot.interfaces.mcp.client.subprocess.Popen", lambda *args, **kwargs: process)
     ExternalMCPClient("fake").connect()
     request = json.loads(process.stdin.write.call_args.args[0])
     assert request["params"]["clientInfo"] == {"name": DISTRIBUTION_NAME, "version": VERSION}
@@ -61,7 +61,7 @@ def test_mcp_client_initializes_with_declared_version(monkeypatch):
 async def test_api_metadata_and_health(tmp_path, monkeypatch):
     from httpx import ASGITransport, AsyncClient
 
-    from api.app import create_app
+    from stock_robot.interfaces.api.app import create_app
     from stock_robot.metadata import APP_NAME, VERSION
 
     monkeypatch.chdir(tmp_path)
@@ -75,7 +75,7 @@ async def test_api_metadata_and_health(tmp_path, monkeypatch):
 
 def test_api_bind_fallback_reads_shared_defaults(monkeypatch):
     from stock_robot.cli import _resolve_api_bind
-    from utils.config import DEFAULT_CONFIG, Config
+    from stock_robot.core.config import DEFAULT_CONFIG, Config
 
     monkeypatch.setitem(DEFAULT_CONFIG["api"], "host", "192.0.2.10")
     monkeypatch.setitem(DEFAULT_CONFIG["api"], "port", 54321)

@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     DataCollectionRecord,
     FinancialData,
     PriceData,

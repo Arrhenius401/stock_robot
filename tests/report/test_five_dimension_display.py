@@ -1,12 +1,12 @@
 """五维新口径在下载和共享网页保持一致，并保留旧报告语义。"""
 import json
 
-from tests.api.test_static import _DOM_STUB, _module_url, _run_node
+from tests.interfaces.api.test_static import _DOM_STUB, _module_url, _run_node
 
 
 def test_new_web_all_risk_levels_missing_scores_and_hk_source_links(tmp_path):
     script = _DOM_STUB + "\nconst {renderStockReport}=await import(" + json.dumps(
-        _module_url("src/api/static/js/report-renderer.js")) + ");\n"
+        _module_url("src/stock_robot/interfaces/api/static/js/report-renderer.js")) + ");\n"
     script += r'''
 for (const market of ['a-shares','hk']) for(const risk of [0,2,5,10,null]) {
  const metrics={risk_score:risk,participation_score:risk===null?null:10-risk,evaluated_count:2,
@@ -30,7 +30,7 @@ for (const market of ['a-shares','hk']) for(const risk of [0,2,5,10,null]) {
 
 
 def test_sentiment_source_merge_never_attaches_other_dates_evidence():
-    from report.formatter import sentiment_display_items
+    from stock_robot.report.formatter import sentiment_display_items
 
     metrics = {"all_items": [
         {"item_id": "n1", "title": "公司回购", "publish_date": "2026-10-24", "evidence": "24日依据"},
@@ -45,7 +45,7 @@ def test_sentiment_source_merge_never_attaches_other_dates_evidence():
 
 def test_partial_five_dimension_quality_preserves_valid_a_share_signal_and_hk_boundary(tmp_path):
     script = _DOM_STUB + "\nconst {renderStockReport}=await import(" + json.dumps(
-        _module_url("src/api/static/js/report-renderer.js")) + ");\n"
+        _module_url("src/stock_robot/interfaces/api/static/js/report-renderer.js")) + ");\n"
     script += r'''
 const base={scoring_method:'five-dimension-v1',score:{final:8},score_rows:[],
  data_quality:{status:'partial',signal_allowed:true,has_analysis_data:true,coverage:75},

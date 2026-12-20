@@ -4,13 +4,32 @@ import pandas as pd
 import pytest
 from click.testing import CliRunner
 
-from backtest.models import (
+from stock_robot.backtest.models import (
     BacktestRequest,
     BacktestResult,
     BacktestStrategy,
     BenchmarkSpec,
 )
 from stock_robot.cli import main
+
+
+def test_prefetch_uses_collectors_only(mocker):
+    config = mocker.patch("stock_robot.cli.Config").return_value
+    build = mocker.patch("stock_robot.cli._build_pipeline")
+    gold = mocker.patch("stock_robot.data.precollect.gold_ready", return_value=True)
+    stock = mocker.patch("stock_robot.data.precollect.stock_ready", return_value=False)
+    index = mocker.patch("stock_robot.data.precollect.index_ready", return_value=True)
+    mocker.patch("stock_robot.core.symbols.resolve_name", return_value="福寿园")
+    invoke = CliRunner().invoke
+    assert invoke(main, ["prefetch", "gold"]).exit_code == 0
+    gold.assert_called_once_with(config)
+    assert invoke(main, ["prefetch", "index", "000300"]).exit_code == 0
+    assert index.call_args.args[0].symbol == "000300"
+    failed = invoke(main, ["prefetch", "stock", "01448.HK"])
+    assert failed.exit_code == 1 and "核心数据未齐" in failed.output
+    build.assert_called_once_with(llm_enabled=False)
+    stock.assert_called_once_with(build.return_value, "01448.HK", "福寿园")
+    build.return_value.run.assert_not_called()
 
 
 def test_hk_industry_refresh_runs_connect_before_hsics(mocker, tmp_path):
@@ -20,13 +39,13 @@ def test_hk_industry_refresh_runs_connect_before_hsics(mocker, tmp_path):
     connect_snapshot = SimpleNamespace(total=666)
     hsics_snapshot = SimpleNamespace(total=666, sector_count=31, industry_count=12,
                                      data_date=date(2026, 10, 23))
-    mocker.patch("data.hk_stock_connect.fetch_sse_snapshot", side_effect=lambda: calls.append("fetch") or connect_snapshot)
-    mocker.patch("data.hk_stock_connect.publish_snapshot", side_effect=lambda *_: calls.append("publish"))
-    mocker.patch("data.hk_hsics_industry.load_connect_symbols", side_effect=lambda: calls.append("load") or {"00700"})
-    refresh = mocker.patch("data.hk_hsics_industry.refresh", side_effect=lambda *_, **__: calls.append("refresh") or hsics_snapshot)
-    mocker.patch("utils.paths.hk_stock_connect_path", return_value=tmp_path / "connect.json")
-    mocker.patch("utils.paths.hk_hsics_industry_path", return_value=tmp_path / "industry.csv")
-    mocker.patch("utils.paths.hk_hsics_snapshot_path", return_value=tmp_path / "industry.json")
+    mocker.patch("stock_robot.data.providers.hk_stock_connect.fetch_sse_snapshot", side_effect=lambda: calls.append("fetch") or connect_snapshot)
+    mocker.patch("stock_robot.data.providers.hk_stock_connect.publish_snapshot", side_effect=lambda *_: calls.append("publish"))
+    mocker.patch("stock_robot.data.providers.hk_hsics_industry.load_connect_symbols", side_effect=lambda: calls.append("load") or {"00700"})
+    refresh = mocker.patch("stock_robot.data.providers.hk_hsics_industry.refresh", side_effect=lambda *_, **__: calls.append("refresh") or hsics_snapshot)
+    mocker.patch("stock_robot.core.paths.hk_stock_connect_path", return_value=tmp_path / "connect.json")
+    mocker.patch("stock_robot.core.paths.hk_hsics_industry_path", return_value=tmp_path / "industry.csv")
+    mocker.patch("stock_robot.core.paths.hk_hsics_snapshot_path", return_value=tmp_path / "industry.json")
 
     result = CliRunner().invoke(main, ["hk-industry-refresh"])
 
@@ -41,16 +60,16 @@ def test_hk_industry_refresh_runs_connect_before_hsics(mocker, tmp_path):
 def test_hk_industry_refresh_reports_hsics_failure_without_rolling_back_connect(mocker, tmp_path):
     from types import SimpleNamespace
 
-    from data.hk_hsics_industry import HsicsIndustryError
+    from stock_robot.data.providers.hk_hsics_industry import HsicsIndustryError
 
     published = []
-    mocker.patch("data.hk_stock_connect.fetch_sse_snapshot", return_value=SimpleNamespace(total=666))
-    mocker.patch("data.hk_stock_connect.publish_snapshot", side_effect=lambda *_: published.append(True))
-    mocker.patch("data.hk_hsics_industry.load_connect_symbols", return_value={"00700"})
-    mocker.patch("data.hk_hsics_industry.refresh", side_effect=HsicsIndustryError("上游失败"))
-    mocker.patch("utils.paths.hk_stock_connect_path", return_value=tmp_path / "connect.json")
-    mocker.patch("utils.paths.hk_hsics_industry_path", return_value=tmp_path / "industry.csv")
-    mocker.patch("utils.paths.hk_hsics_snapshot_path", return_value=tmp_path / "industry.json")
+    mocker.patch("stock_robot.data.providers.hk_stock_connect.fetch_sse_snapshot", return_value=SimpleNamespace(total=666))
+    mocker.patch("stock_robot.data.providers.hk_stock_connect.publish_snapshot", side_effect=lambda *_: published.append(True))
+    mocker.patch("stock_robot.data.providers.hk_hsics_industry.load_connect_symbols", return_value={"00700"})
+    mocker.patch("stock_robot.data.providers.hk_hsics_industry.refresh", side_effect=HsicsIndustryError("上游失败"))
+    mocker.patch("stock_robot.core.paths.hk_stock_connect_path", return_value=tmp_path / "connect.json")
+    mocker.patch("stock_robot.core.paths.hk_hsics_industry_path", return_value=tmp_path / "industry.csv")
+    mocker.patch("stock_robot.core.paths.hk_hsics_snapshot_path", return_value=tmp_path / "industry.json")
 
     result = CliRunner().invoke(main, ["hk-industry-refresh"])
 
@@ -121,7 +140,7 @@ def test_business_input_error_keeps_reason_and_adds_help(mocker):
 
 
 def test_radar_import_data_writes_local_etf_history(mocker, tmp_path):
-    from utils.config import Config
+    from stock_robot.core.config import Config
 
     source = tmp_path / "etf.csv"
     pd.DataFrame({
@@ -139,7 +158,7 @@ def test_radar_import_data_writes_local_etf_history(mocker, tmp_path):
 
 
 def test_radar_import_benchmark_writes_local_history(mocker, tmp_path):
-    from utils.config import Config
+    from stock_robot.core.config import Config
 
     source = tmp_path / "benchmark.csv"
     pd.DataFrame({"日期": ["2024-01-02"], "收盘": [3500.0]}).to_csv(source, index=False, encoding="utf-8-sig")
@@ -154,7 +173,7 @@ def test_radar_import_benchmark_writes_local_history(mocker, tmp_path):
 
 
 def test_radar_collect_daemon_exits_when_autostart_is_disabled(mocker, tmp_path):
-    from utils.config import Config
+    from stock_robot.core.config import Config
 
     config = Config(config_dir=tmp_path / "config")
     (config.config_dir / "radar_collector.disabled").write_text("disabled\n")
@@ -171,14 +190,14 @@ def test_radar_collect_daemon_exits_when_autostart_is_disabled(mocker, tmp_path)
 class TestCLI:
     def test_analyze_with_valid_symbol(self, mocker, tmp_path):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
+        mocker.patch("stock_robot.core.symbols.resolve_name", return_value="平安银行")
         mock_pipeline = mocker.patch("stock_robot.cli._build_pipeline")
         mock_save = mocker.patch(
-            "report.formatter.ReportFormatter.save",
+            "stock_robot.report.formatter.ReportFormatter.save",
             return_value=tmp_path / "stock" / "000001" / "2026-08" / "000001.md",
         )
         mock_instance = mock_pipeline.return_value
-        from data.schemas import AnalysisContext, AnalysisResult
+        from stock_robot.data.schemas import AnalysisContext, AnalysisResult
         ctx = AnalysisContext(symbol="000001", name="平安银行")
         def run_with_progress(*args, **kwargs):
             kwargs["on_progress"]("data", 1, 3, "读取")
@@ -206,10 +225,10 @@ class TestCLI:
 
     def test_analyze_no_llm_flag(self, mocker):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("utils.symbols.resolve_name", return_value="平安银行")
+        mocker.patch("stock_robot.core.symbols.resolve_name", return_value="平安银行")
         mock_pipeline = mocker.patch("stock_robot.cli._build_pipeline")
         mock_instance = mock_pipeline.return_value
-        from data.schemas import AnalysisContext, AnalysisResult
+        from stock_robot.data.schemas import AnalysisContext, AnalysisResult
         ctx = AnalysisContext(symbol="000001", name="平安银行")
         mock_instance.run.return_value = (
             [AnalysisResult(dimension="financial", status="ok", summary="OK", metrics={})],
@@ -294,9 +313,9 @@ class TestBacktest:
     def test_backtest_cli_forwards_benchmark_override(self, mocker, tmp_path):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
         fake_result = self._fake_result()
-        mock_run = mocker.patch("backtest.runner.BacktestRunner.run", return_value=fake_result)
+        mock_run = mocker.patch("stock_robot.backtest.runner.BacktestRunner.run", return_value=fake_result)
         mock_write = mocker.patch(
-            "backtest.artifacts.write_backtest_artifacts",
+            "stock_robot.backtest.artifacts.write_backtest_artifacts",
             return_value=tmp_path / "reports" / "run_dir",
         )
 
@@ -326,7 +345,7 @@ class TestBacktest:
 
     def test_backtest_cli_unaccepted_disclaimer_returns(self, mocker):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=False)
-        mock_run = mocker.patch("backtest.runner.BacktestRunner.run")
+        mock_run = mocker.patch("stock_robot.backtest.runner.BacktestRunner.run")
 
         result = CliRunner().invoke(
             main, ["backtest", "000001", "--start", "2024-01-01", "--end", "2024-12-31"]
@@ -347,8 +366,8 @@ def test_run_command_help_is_available_and_api_is_unknown():
 
 def test_run_builds_server_and_reports_ready_url(mocker):
     """run 显示启动进度并将解析后的地址交给服务运行器。"""
-    mock_core = mocker.patch("api.bootstrap.build_agent_core", return_value=object())
-    mock_app = mocker.patch("api.app.create_app", return_value=object())
+    mock_core = mocker.patch("stock_robot.interfaces.api.bootstrap.build_agent_core", return_value=object())
+    mock_app = mocker.patch("stock_robot.interfaces.api.app.create_app", return_value=object())
     mock_server = mocker.patch("stock_robot.cli._run_web_server")
 
     result = CliRunner().invoke(main, ["run", "--port", "8000"])
@@ -386,7 +405,7 @@ def test_run_web_server_adds_runtime_log_handlers(mocker, tmp_path):
 def test_api_bind_resolution_uses_configured_values(tmp_path):
     """配置自定义 api.port 后未传参时生效"""
     from stock_robot.cli import _resolve_api_bind
-    from utils.config import Config
+    from stock_robot.core.config import Config
 
     cfg = Config(config_dir=tmp_path)
     cfg.set("api.port", 9000)
@@ -397,9 +416,9 @@ def test_api_bind_resolution_uses_configured_values(tmp_path):
 
 def test_register_llm_keyless_config_registers_nothing(tmp_path):
     """无 api_key 的默认配置下 _register_llm 不应崩溃、不应注册后端"""
-    from core.registry import Registry
     from stock_robot.cli import _register_llm
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.core.registry import Registry
 
     config = Config(config_dir=tmp_path)
     reg = Registry()
@@ -409,7 +428,7 @@ def test_register_llm_keyless_config_registers_nothing(tmp_path):
 
 class TestSubscribe:
     def test_add_creates_subscription(self, mocker, tmp_path):
-        mock_store = mocker.patch("push.store.PushStore")
+        mock_store = mocker.patch("stock_robot.interfaces.push.store.PushStore")
         instance = mock_store.return_value
         instance.create.return_value = 7
         runner = CliRunner()
@@ -427,7 +446,7 @@ class TestSubscribe:
         assert created.channel == "email"
 
     def test_add_explicit_kind(self, mocker, tmp_path):
-        mock_store = mocker.patch("push.store.PushStore")
+        mock_store = mocker.patch("stock_robot.interfaces.push.store.PushStore")
         instance = mock_store.return_value
         instance.create.return_value = 8
         runner = CliRunner()
@@ -446,7 +465,7 @@ class TestSubscribe:
         assert created.symbols[0].index_style == "broad"
 
     def test_remove(self, mocker, tmp_path):
-        mock_store = mocker.patch("push.store.PushStore")
+        mock_store = mocker.patch("stock_robot.interfaces.push.store.PushStore")
         mock_store.return_value.delete.return_value = True
         runner = CliRunner()
         result = runner.invoke(main, ["subscribe", "remove", "--id", "3"])
@@ -454,14 +473,14 @@ class TestSubscribe:
         mock_store.return_value.delete.assert_called_once_with(3)
 
     def test_run_triggers_executor(self, mocker, tmp_path):
-        mock_store = mocker.patch("push.store.PushStore")
-        mocker.patch("api.bootstrap.build_agent_core")  # 避免真实构建 AgentCore
-        from push.models import Subscription, SubscriptionSymbol
+        mock_store = mocker.patch("stock_robot.interfaces.push.store.PushStore")
+        mocker.patch("stock_robot.interfaces.api.bootstrap.build_agent_core")  # 避免真实构建 AgentCore
+        from stock_robot.interfaces.push.models import Subscription, SubscriptionSymbol
         sub = Subscription(id=1, name="自选池",
                            symbols=[SubscriptionSymbol(symbol="600519")],
                            channel="email", time="08:30")
         mock_store.return_value.get.return_value = sub
-        mock_executor = mocker.patch("push.executor.PushExecutor")
+        mock_executor = mocker.patch("stock_robot.interfaces.push.executor.PushExecutor")
         mock_executor.return_value.run_subscription.return_value = {
             "total": 1, "ok": 1, "failures": []}
         runner = CliRunner()
@@ -478,18 +497,20 @@ class TestIndustryMappingCommand:
     def test_file_error_records_failure_and_preserves_exception(self, mocker, tmp_path, action, function):
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
         error = OSError(f"临时文件失败: {tmp_path}")
-        mocker.patch(f"data.industry_mapping_builder.{function}", side_effect=error)
+        mocker.patch(f"stock_robot.data.storage.industry_mapping_builder.{function}", side_effect=error)
         result = CliRunner().invoke(main, ["industry-mapping", action])
         assert result.exception is error
         assert result.exit_code != 0
         assert "failed" in result.output and "published=False" in result.output
 
     def test_refresh_record_summary_and_failure(self, mocker):
-        from data.collection_state import make_refresh_record
-        from data.industry_mapping_builder import IndustryMappingError
+        from stock_robot.data.collection_state import make_refresh_record
+        from stock_robot.data.storage.industry_mapping_builder import (
+            IndustryMappingError,
+        )
 
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        publish = mocker.patch("data.industry_mapping_builder.publish_candidate", return_value={
+        publish = mocker.patch("stock_robot.data.storage.industry_mapping_builder.publish_candidate", return_value={
             "stock_count": 1, "valid_classification_rate": 100,
             "refresh_record": make_refresh_record("乐咕申万", "complete", published=True),
         })
@@ -502,10 +523,10 @@ class TestIndustryMappingCommand:
         assert "failed" in result.output and "published=False" in result.output
 
     def test_rebuild_refresh_record_summary(self, mocker):
-        from data.collection_state import make_refresh_record
+        from stock_robot.data.collection_state import make_refresh_record
 
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        mocker.patch("data.industry_mapping_builder.rebuild_all", return_value={
+        mocker.patch("stock_robot.data.storage.industry_mapping_builder.rebuild_all", return_value={
             "total_industries": 1, "failed_industries": [], "stock_count": 1,
             "coverage_pct": 100, "valid_classification_rate": 100, "candidate_path": "candidate.csv",
             "refresh_record": make_refresh_record("乐咕申万", "partial", published=False),
@@ -520,7 +541,7 @@ class TestIndustryMappingCommand:
         from stock_robot.cli import main
 
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        rebuild = mocker.patch("data.industry_mapping_builder.rebuild_all", return_value={
+        rebuild = mocker.patch("stock_robot.data.storage.industry_mapping_builder.rebuild_all", return_value={
             "total_industries": 335, "failed_industries": [], "stock_count": 5534,
             "coverage_pct": 98.2, "valid_classification_rate": 99.1,
             "candidate_path": "candidate.csv",
@@ -536,7 +557,7 @@ class TestIndustryMappingCommand:
         from stock_robot.cli import main
 
         mocker.patch("stock_robot.cli._check_disclaimer", return_value=True)
-        migrate = mocker.patch("data.industry_mapping_builder.migrate_placeholder_rows",
+        migrate = mocker.patch("stock_robot.data.storage.industry_mapping_builder.migrate_placeholder_rows",
                                return_value={"stock_count": 5534, "migrated_count": 5512})
         result = CliRunner().invoke(main, ["industry-mapping", "migrate-placeholders"])
         assert result.exit_code == 0

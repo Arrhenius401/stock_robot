@@ -15,7 +15,7 @@
 - 禁止裸 `except Exception`，以下两类隔离边界除外，且必须记录日志并加 `# noqa: BLE001` 注明理由：
   1. 第三方 SDK/网络边界（akshare、requests、LLM SDK、chromadb、子进程）——异常类型不可预测，兜底降级
   2. 管道/工具执行隔离——单个数据源、分析模块、目标失败不影响整体
-- `src/data/akshare.py` 整文件为数据源适配层，通过 `[tool.ruff.lint.per-file-ignores]` 豁免 BLE001
+- `src/stock_robot/data/providers/akshare.py` 整文件为数据源适配层，通过 `[tool.ruff.lint.per-file-ignores]` 豁免 BLE001
 - `try/except ... pass` 禁止静默吞异常（S110）：pass 前加 `logger.debug` 说明降级原因
 - 解析类异常（日期、数字转换）收窄为具体类型（`ValueError`/`TypeError`/`KeyError`）
 - raise 必须抛具体异常实例（TRY002），禁止 `raise "字符串"`
@@ -44,8 +44,8 @@
 
 - 声明下载文件的覆盖范围、主键、字段、单位和校验方式。默认在内存解析。需要文件路径时，用共用组件创建本次任务独占的临时文件。
 - 将观测值、来源、日期、获取时间、摘要、解析版本和处理数量与批次凭据一同提交。校验并提交成功后，清理该任务独占且无其他消费者的原件。失败时保留上次有效数据和失败原因。无法解析的完整诊断副本按来源和错误去重，最多保留 7 天，总量上限为 200 MiB。
-- 接入文件来源时，可复用 [`ingest_source_file()`](../../src/data/source_files.py)。解析函数接收原始内容和摘要。入库函数提交数据与凭据后返回凭据。清理由共用入口执行。恢复时从原数据库读取已提交的凭据，再调用 `cleanup_source_file()`。
-- 原有读取入口消费 JSON 快照时，把解析结果和来源凭据写入同一份快照，再用 [`publish_source_json()`](../../src/data/source_files.py) 原子替换。读取时校验快照内容，旧格式可按原规则读取。
+- 接入文件来源时，可复用 [`ingest_source_file()`](../../src/stock_robot/data/storage/source_files.py)。解析函数接收原始内容和摘要。入库函数提交数据与凭据后返回凭据。清理由共用入口执行。恢复时从原数据库读取已提交的凭据，再调用 `cleanup_source_file()`。
+- 原有读取入口消费 JSON 快照时，把解析结果和来源凭据写入同一份快照，再用 [`publish_source_json()`](../../src/stock_robot/data/storage/source_files.py) 原子替换。读取时校验快照内容，旧格式可按原规则读取。
 - 清理存量前先核对入库凭据、文件摘要和原件消费者。仍需逐字节核验的原件按摘要去重归档，并保留业务引用。用户提供的文件、报告和测试样本由各自的流程管理。
 
 ### 其他约定

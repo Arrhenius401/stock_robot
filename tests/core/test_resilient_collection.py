@@ -1,13 +1,17 @@
 """财务、行情、A股新闻的降级重试和独立参考回归。"""
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.base import CollectionResult, DataSource
-from data.collection_policies import NewsPolicy
-from data.schemas import (
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import CollectionResult, DataSource
+from stock_robot.data.collection_policies import NewsPolicy
+from stock_robot.data.providers.latest_quote import price_presentation
+from stock_robot.data.schemas import (
     DataCollectionRecord,
     FinancialData,
     NewsData,
@@ -16,7 +20,6 @@ from data.schemas import (
     RawSentimentItem,
 )
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 
 class Source(FetchResultMixin, DataSource):
@@ -57,8 +60,8 @@ def rows(kind, symbol, *, partial=False):
 
 @pytest.fixture(autouse=True)
 def no_network(mocker):
-    mocker.patch("core.pipeline.time.sleep")
-    mocker.patch("core.resilient_collection.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.resilient_collection.time.sleep")
     mocker.patch("requests.sessions.Session.request", side_effect=AssertionError("回归禁止联网"))
 
 
@@ -69,6 +72,54 @@ def setup(tmp_path, kind, market="a-shares"):
     registry.register_data_source(source)
     pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
     return pipeline, source, symbol
+
+
+@pytest.mark.parametrize("case", ["suspended", "resumed", "failed", "missing"])
+def test_hk_disclosure_gates_trading_metrics_without_inventing_a_delay(tmp_path, mocker, case):
+    from stock_robot.analysis.mode import objective_results
+    from stock_robot.analysis.technical import TechnicalAnalyzer
+    from stock_robot.data.collection_state import ValueResult, make_record
+    from stock_robot.data.processing.valuation_history import valuation_reference_only
+    from stock_robot.data.schemas import AnalysisContext, ValuationData
+
+    pipeline, _, symbol = setup(tmp_path, "price", "hk")
+    now = datetime(2026, 12, 19, 10, tzinfo=UTC)
+    day = now.date() - timedelta(days=2 if case == "resumed" else 3)
+    bar = PriceData(symbol=symbol, trade_date=day, open=10, high=11, low=9, close=10, volume=100)
+    ctx = AnalysisContext(
+        symbol=symbol, name="测试", market="hk", collected_at=now,
+        price_data=None if case == "missing" else [bar],
+        valuation_data=ValuationData(symbol=symbol, date=day, pb=1, dividend_yield=0.03),
+        collection_records={"price": make_record("行情", "failed" if case == "missing" else "complete"),
+                            "financial": make_record("财报", "failed")},
+    )
+    events = {"suspension": {"date": "2026-12-16"},
+              "delay": {"date": "2026-08-14", "period": "2026年中期"}}
+    probe = mocker.patch("stock_robot.data.providers.hk_disclosure_status.disclosure_result")
+    probe.return_value = ValueResult(events, make_record("披露易", "complete"))
+    if case == "failed":
+        probe.side_effect = RuntimeError
+    try:
+        pipeline._check_hk_disclosures(ctx)
+        assert ctx.valuation_data
+        if case == "failed":
+            assert not ctx.hk_disclosures and ctx.collection_records["hk_disclosures"].result_state == "failed"
+            assert ctx.price_data == [bar]
+            return
+        assert ctx.hk_disclosures["delay"] == events["delay"]
+        if case == "resumed":
+            assert "suspension" not in ctx.hk_disclosures and ctx.price_data == [bar]
+            assert ctx.valuation_data.dividend_yield == 0.03
+            return
+        assert not ctx.price_data and valuation_reference_only(ctx)
+        assert ctx.valuation_data.dividend_yield is None
+        assert ctx.collection_records["price"].error_kind == "stale_price"
+        if case == "suspended":
+            assert ctx.reference_data["price"].price_data == [bar]
+            result = TechnicalAnalyzer().analyze(ctx)
+            assert result.score is None and str(day) in objective_results([result])[0].summary
+    finally:
+        pipeline.close()
 
 
 def collect(pipeline, symbol, kind, market="a-shares", refresh=False):
@@ -89,6 +140,32 @@ class UnifiedSource(DataSource):
         return CollectionResult(rows=self.rows, record=None)
 
 
+def test_old_trades_only_appear_as_reference_even_on_cache_hit(tmp_path):
+    pipeline, source, symbol = setup(tmp_path, "price", "hk")
+    for row in source.rows:
+        assert isinstance(row, PriceData)
+        row.trade_date -= timedelta(days=120)
+    assert isinstance(source.rows[-1], PriceData)
+    last = source.rows[-1].trade_date
+    cast(list[PriceData], source.rows).append(source.rows[-1].model_copy(update={
+        "trade_date": datetime.now().astimezone().date(), "volume": 0,
+    }))
+    for _ in range(2):
+        ctx = collect(pipeline, symbol, "price", "hk")
+        assert not ctx.price_data
+        assert ctx.reference_data["price"].price_data[-1].trade_date == last
+        assert ctx.collection_records["price"].error_kind == "stale_price"
+        assert ctx.collection_records["price"].result_state == "partial"
+        pipeline._assign_quote(ctx, SimpleNamespace(
+            record=DataCollectionRecord(), value={"status": "ok", "price": 2.26},
+        ))
+        shown = price_presentation(ctx.current_quote, None, None)
+        assert shown["value"] is None and last.isoformat() in shown["note"]
+    source.rows = rows("price", symbol)
+    restored = collect(pipeline, symbol, "price", "hk", refresh=True)
+    assert restored.price_data and "price" not in restored.reference_data
+
+
 def test_migrated_capability_uses_fetch_result_only(tmp_path):
     symbol = "000001"
     source = UnifiedSource(rows("price", symbol))
@@ -106,7 +183,7 @@ def test_migrated_capability_uses_fetch_result_only(tmp_path):
     ("news", "a-shares"),
 ])
 def test_partial_retries_after_30_minutes_and_keeps_independent_complete_reference(tmp_path, mocker, kind, market):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, kind, market)
     old = collect(pipeline, symbol, kind, market)
     source.rows = rows(kind, symbol, partial=True)
@@ -138,10 +215,12 @@ def test_partial_retries_after_30_minutes_and_keeps_independent_complete_referen
 
 @pytest.mark.parametrize("kind", ["financial", "price"])
 def test_expired_refresh_failure_never_feeds_old_reference_to_current_context(tmp_path, mocker, kind):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    # 缓存时间和市场时钟共用真实日期，以免把刚失败的请求模拟成 1970 年的盘前请求。
+    now = datetime.now(UTC).timestamp()
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=now - 604801)
     pipeline, source, symbol = setup(tmp_path, kind)
     old = collect(pipeline, symbol, kind)
-    clock.return_value = 1000+604801
+    clock.return_value = now
     source.rows = []
     for _ in range(2):
         ctx = collect(pipeline, symbol, kind)
@@ -178,7 +257,7 @@ def test_unknown_reference_time_is_not_invented(tmp_path):
 
 
 def test_failed_without_previous_data_is_throttled_but_force_refresh_bypasses_wait(tmp_path, mocker):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, "financial")
     source.rows = []
     for _ in range(2):
@@ -262,7 +341,7 @@ def test_news_zero_items_with_error_is_failed_not_partial(tmp_path):
 
 
 def test_failed_then_recovered_complete_updates_last_complete(tmp_path, mocker):
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     pipeline, source, symbol = setup(tmp_path, "financial")
     source.rows = []
     failed = collect(pipeline, symbol, "financial")
@@ -300,9 +379,9 @@ def test_contradictory_cached_record_is_ignored(tmp_path):
 
 
 def test_hk_business_date_is_used_on_a_utc_host(tmp_path, mocker):
-    from core.resilient_collection import Snapshot
-    from data.cache import CacheEntry
-    from data.hk_news import HK_TZ
+    from stock_robot.core.resilient_collection import Snapshot
+    from stock_robot.data.cache.manager import CacheEntry
+    from stock_robot.data.providers.hk_news import HK_TZ
 
     instant = datetime(2026, 10, 26, 16, 30, tzinfo=UTC)
 
@@ -311,7 +390,7 @@ def test_hk_business_date_is_used_on_a_utc_host(tmp_path, mocker):
         def now(cls, tz=None):
             return instant.astimezone(tz or UTC)
 
-    mocker.patch("core.resilient_collection.datetime", Clock)
+    mocker.patch("stock_robot.core.resilient_collection.datetime", Clock)
     today = instant.astimezone(HK_TZ).date()
     news = NewsData(symbol="000001", date=today, headlines=["当日消息"])
     news._raw_sentiment = RawSentimentData(symbol=news.symbol, fetch_date=today, items=[
@@ -403,8 +482,8 @@ def test_older_complete_response_does_not_hide_newer_partial_report(tmp_path):
 
 
 def test_bulk_commentary_never_receives_reference_values(tmp_path):
-    from data.schemas import AnalysisContext, AnalysisResult, DataReference
-    from llm.base import LLMBackend
+    from stock_robot.ai.llm.base import LLMBackend
+    from stock_robot.data.schemas import AnalysisContext, AnalysisResult, DataReference
 
     class RecordingLLM(LLMBackend):
         def __init__(self):

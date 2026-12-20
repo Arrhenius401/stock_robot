@@ -3,10 +3,11 @@ from typing import Any, Literal
 
 import pytest
 
-from analysis.base import AnalysisModule
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.schemas import (
+from stock_robot.analysis.base import AnalysisModule
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     AnalysisTarget,
@@ -14,13 +15,12 @@ from data.schemas import (
     IndexAnalysisContext,
     SufficiencyLevel,
 )
-from index.build_single import render_index_report_markdown
-from index.pipeline import IndexPipeline
-from report.payload import build_stock_payload
-from report.quality import build_data_quality
-from report.scoring import build_report
-from report.signal import SignalConfig
-from utils.config import Config
+from stock_robot.domains.index.build_single import render_index_report_markdown
+from stock_robot.domains.index.pipeline import IndexPipeline
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.quality import build_data_quality
+from stock_robot.report.scoring import build_report
+from stock_robot.report.signal import SignalConfig
 
 
 class RecordingAnalyzer(AnalysisModule):
@@ -42,7 +42,7 @@ def stock_context(enabled: bool, market: str = "a-shares") -> AnalysisContext:
                           market=market, extra_analysis_enabled=enabled)
     from datetime import date
 
-    from data.schemas import PriceData
+    from stock_robot.data.schemas import PriceData
     ctx.price_data = [PriceData(symbol=ctx.symbol, trade_date=date(2026, 11, 20),
                                open=12, high=12, low=12, close=12, volume=100)]
     for key in ("financial", "price", "valuation"):
@@ -65,11 +65,11 @@ def test_default_pipeline_skips_scoring_and_both_model_stages(tmp_path, monkeypa
     pipeline = Pipeline(registry, config, llm_enabled=True)
     ctx = stock_context(True)
     monkeypatch.setattr(pipeline, "collect", lambda *args, **kwargs: ctx)
-    monkeypatch.setattr("data.enricher.ContextEnricher.enrich", lambda self, context: context)
-    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", lambda self, context, **kwargs: context)
-    monkeypatch.setattr("data.financial_scoring_facts.FinancialScoringFactsService.enrich", lambda self, context, **kwargs: context)
+    monkeypatch.setattr("stock_robot.data.enricher.ContextEnricher.enrich", lambda self, context: context)
+    monkeypatch.setattr("stock_robot.data.providers.peer_comparison.PeerComparisonService.enrich", lambda self, context, **kwargs: context)
+    monkeypatch.setattr("stock_robot.data.processing.financial_scoring_facts.FinancialScoringFactsService.enrich", lambda self, context, **kwargs: context)
     monkeypatch.setattr(pipeline, "_generate_commentary", lambda *a, **k: pytest.fail("关闭模式不得生成解读"))
-    monkeypatch.setattr("data.enrichers.sentiment_enricher.SentimentEnricher.set_llm",
+    monkeypatch.setattr("stock_robot.data.processing.enrichers.sentiment_enricher.SentimentEnricher.set_llm",
                         lambda *a: pytest.fail("关闭模式不得评估舆情"))
     results, commentary, context = pipeline.run(ctx.symbol, ctx.name)
     assert not context.extra_analysis_enabled
@@ -95,7 +95,7 @@ def test_objective_outputs_keep_facts_without_score_signal_or_fallback_judgment(
         assert forbidden not in text
     assert payload["data_quality"]["has_analysis_data"]
     assert payload["data_quality"]["coverage"] > 0
-    from push.summary import build_stock_summary
+    from stock_robot.interfaces.push.summary import build_stock_summary
 
     pushed = build_stock_summary(ctx.symbol, ctx.name, results, ctx, SignalConfig())
     assert "客观数据模式" in pushed and "偏多" not in pushed
@@ -103,11 +103,11 @@ def test_objective_outputs_keep_facts_without_score_signal_or_fallback_judgment(
 
 
 def test_hk_enabled_signal_requires_all_three_core_dimensions(monkeypatch):
-    from data.fx_rates import FxRate
+    from stock_robot.data.providers.fx_rates import FxRate
 
-    monkeypatch.setattr("data.fx_rates.average_rate",
+    monkeypatch.setattr("stock_robot.data.providers.fx_rates.average_rate",
                         lambda c, s, e, target="CNY": FxRate(c, target, 1.0, (s, e)))
-    monkeypatch.setattr("data.fx_rates.rate_on",
+    monkeypatch.setattr("stock_robot.data.providers.fx_rates.rate_on",
                         lambda c, target="CNY", *, day: FxRate(c, target, 1.0, (day,)))
     ctx = stock_context(True, "hk")
     results = stock_results()
@@ -127,7 +127,7 @@ def test_index_default_preserves_metrics_without_rules_or_commentary(tmp_path, m
     context.risk_flags = ["同日基准行情不可用，不能计算超额收益"]
     pipeline = IndexPipeline(config=Config(config_dir=tmp_path), llm_enabled=True)
     monkeypatch.setattr(pipeline._collector, "collect", lambda *a, **k: context)
-    monkeypatch.setattr("index.commentary.apply_commentary", lambda *a: pytest.fail("客观模式不执行解读"))
+    monkeypatch.setattr("stock_robot.domains.index.commentary.apply_commentary", lambda *a: pytest.fail("客观模式不执行解读"))
     report = pipeline.run([target]).reports[0]
     assert report.analysis_mode == "objective"
     assert report.commentary == "" and report.tag_technical is None
@@ -137,8 +137,8 @@ def test_index_default_preserves_metrics_without_rules_or_commentary(tmp_path, m
 
 
 def test_objective_preserves_actual_missing_reason_and_hk_industry_scope():
-    from analysis.mode import objective_results
-    from report.quality import hk_industry_label
+    from stock_robot.analysis.mode import objective_results
+    from stock_robot.report.quality import hk_industry_label
 
     ctx = stock_context(False, "hk")
     results = objective_results([AnalysisResult(dimension="industry", status="unavailable",
@@ -150,7 +150,7 @@ def test_objective_preserves_actual_missing_reason_and_hk_industry_scope():
 
 
 def test_complete_objective_data_is_not_degraded_by_absent_scores():
-    from analysis.mode import objective_results
+    from stock_robot.analysis.mode import objective_results
 
     ctx = stock_context(False)
     for key in ("industry", "sentiment"):
@@ -167,7 +167,7 @@ def test_complete_objective_data_is_not_degraded_by_absent_scores():
 
 
 def test_objective_news_preserves_collection_limit_and_disclaimer():
-    from analysis.mode import objective_results
+    from stock_robot.analysis.mode import objective_results
 
     ctx = stock_context(False, "hk")
     result = AnalysisResult(dimension="sentiment", status="ok", summary="已取得新闻", metrics={
@@ -186,8 +186,8 @@ def test_stock_retry_cannot_bypass_original_or_current_policy(tmp_path, monkeypa
 
     from fastapi.testclient import TestClient
 
-    from api.app import create_app
-    from report.commentary import CommentaryContext, commentary_store
+    from stock_robot.interfaces.api.app import create_app
+    from stock_robot.report.commentary import CommentaryContext, commentary_store
 
     monkeypatch.chdir(tmp_path)
     ctx = stock_context(original)
@@ -213,8 +213,10 @@ def test_objective_news_coverage_does_not_wait_for_model_assessment():
 def test_hk_real_financial_enricher_uses_verified_scoring_basis_for_signal(available, allowed):
     from datetime import date
 
-    from data.enrichers.financial_enricher import FinancialEnricher
-    from data.schemas import FinancialData
+    from stock_robot.data.processing.enrichers.financial_enricher import (
+        FinancialEnricher,
+    )
+    from stock_robot.data.schemas import FinancialData
 
     ctx = stock_context(True, "hk")
     ctx.financial_data = [FinancialData(symbol=ctx.symbol, fiscal_quarter=date(2026, 6, 30), revenue=100)]
@@ -233,9 +235,9 @@ def test_index_retry_respects_original_and_current_mode(tmp_path, monkeypatch, o
 
     from fastapi.testclient import TestClient
 
-    from api.app import create_app
-    from index.build_single import IndexReportBuilder
-    from index.commentary import commentary_store
+    from stock_robot.domains.index.build_single import IndexReportBuilder
+    from stock_robot.domains.index.commentary import commentary_store
+    from stock_robot.interfaces.api.app import create_app
 
     monkeypatch.chdir(tmp_path)
     context = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000300",

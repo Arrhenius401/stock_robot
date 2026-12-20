@@ -2,14 +2,14 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from analysis.technical import TechnicalAnalyzer
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.cache import CacheManager
-from data.enrichers.price_enricher import PriceEnricher
-from data.schemas import AnalysisContext, AnalysisResult, PriceData
+from stock_robot.analysis.technical import TechnicalAnalyzer
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.cache.manager import CacheManager
+from stock_robot.data.processing.enrichers.price_enricher import PriceEnricher
+from stock_robot.data.schemas import AnalysisContext, AnalysisResult, PriceData
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 
 def prices(count):
@@ -65,7 +65,7 @@ def test_no_scored_data_skips_commentary(tmp_path):
 
 
 def test_cache_metadata_lifecycle(tmp_path):
-    from data.schemas import DataCollectionRecord
+    from stock_robot.data.schemas import DataCollectionRecord
 
     cache = CacheManager(tmp_path / "cache.db")
     record = DataCollectionRecord(
@@ -92,7 +92,7 @@ def test_mutated_invalid_price_rejected(tmp_path, field, value):
 
 
 def test_collection_source_roundtrip(tmp_path, monkeypatch):
-    from data.base import DataSource
+    from stock_robot.data.base import DataSource
 
     class ShortSource(FetchResultMixin, DataSource):
         def supports(self, market, data_type):
@@ -122,8 +122,8 @@ def test_collection_source_roundtrip(tmp_path, monkeypatch):
 
 
 def test_stale_retains_original_source(tmp_path):
-    from data.base import DataSource
-    from data.schemas import (
+    from stock_robot.data.base import DataSource
+    from stock_robot.data.schemas import (
         DataCollectionRecord,
         NewsData,
         RawSentimentData,
@@ -165,7 +165,7 @@ def test_stale_retains_original_source(tmp_path):
 
 
 def test_failed_source_summary_safe(tmp_path, monkeypatch):
-    from data.base import DataSource
+    from stock_robot.data.base import DataSource
 
     class FailedSource(FetchResultMixin, DataSource):
         def supports(self, market, data_type):
@@ -177,7 +177,7 @@ def test_failed_source_summary_safe(tmp_path, monkeypatch):
     reg = Registry()
     reg.register_data_source(FailedSource())
     pipe = Pipeline(reg, Config(config_dir=tmp_path), llm_enabled=False)
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
     ctx = pipe.collect("000001", "测试", data_types=["price"])
     record = ctx.collection_records["price"]
     assert record.error_kind == "timeout"
@@ -187,8 +187,8 @@ def test_failed_source_summary_safe(tmp_path, monkeypatch):
 
 
 def test_empty_major_data_skips_sentiment_llm(tmp_path, monkeypatch):
-    from data.schemas import RawSentimentData, RawSentimentItem
-    from llm.base import LLMBackend
+    from stock_robot.ai.llm.base import LLMBackend
+    from stock_robot.data.schemas import RawSentimentData, RawSentimentItem
 
     class CountingBackend(LLMBackend):
         def __init__(self):
@@ -233,8 +233,10 @@ def test_empty_major_data_skips_sentiment_llm(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("count,level", [(29, "insufficient"), (30, "partial")])
 def test_loss_pb_history_threshold(count, level, monkeypatch):
-    from data.enrichers.valuation_enricher import ValuationEnricher
-    from data.schemas import FinancialData, ValuationData
+    from stock_robot.data.processing.enrichers.valuation_enricher import (
+        ValuationEnricher,
+    )
+    from stock_robot.data.schemas import FinancialData, ValuationData
 
     ctx = PriceEnricher().enrich(
         AnalysisContext(
@@ -267,14 +269,14 @@ def test_loss_pb_history_threshold(count, level, monkeypatch):
 def test_real_adapter_timeout_record(tmp_path, monkeypatch):
     from requests.exceptions import ReadTimeout
 
-    from data.akshare import AkShareAdapter
+    from stock_robot.data.providers.akshare import AkShareAdapter
 
     def timeout(**kwargs):
         raise ReadTimeout("SDK secret endpoint")
 
-    monkeypatch.setattr("data.akshare._ak_daily", timeout)
-    monkeypatch.setattr("data.akshare._ak_hist", timeout)
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.data.providers.akshare._ak_daily", timeout)
+    monkeypatch.setattr("stock_robot.data.providers.akshare._ak_hist", timeout)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
     reg = Registry()
     reg.register_data_source(AkShareAdapter())
     pipe = Pipeline(reg, Config(config_dir=tmp_path), llm_enabled=False)

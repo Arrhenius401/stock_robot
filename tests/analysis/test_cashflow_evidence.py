@@ -1,7 +1,7 @@
 from datetime import date
 
-from analysis.financial_scoring import cashflow_compatible
-from data.schemas import FinancialData
+from stock_robot.analysis.financial_scoring import cashflow_compatible
+from stock_robot.data.schemas import FinancialData
 
 
 def base_row(**overrides):

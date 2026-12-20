@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 
-from analysis.industry_scoring import score_industry_comparison
+from stock_robot.analysis.industry_scoring import score_industry_comparison
 
 
 def comparison():

@@ -1,12 +1,12 @@
 """信号推导与配置加载测试"""
 import pytest
 
-from report.signal import (
+from stock_robot.core.config import Config
+from stock_robot.report.signal import (
     Signal,
     derive_signal,
     load_signal_config,
 )
-from utils.config import Config
 
 
 class TestDeriveSignal:

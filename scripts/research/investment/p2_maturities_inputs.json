@@ -1,0 +1,262 @@
+[
+  {
+    "code": "000002",
+    "period": "2021-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2021-08-30/1210900675.PDF",
+    "sha256": "843e7bc1a5faf040c330c6c0d7008aa8dfbe55046fa066867ce0f948dff8c277",
+    "balance": 48,
+    "amounts": {
+      "funds": "195216042918.38",
+      "trading": "227216470.40",
+      "short": "20837215461.05",
+      "due": "66480710897.40",
+      "cl": "1380851941342.12",
+      "cfo": "6781560273.77",
+      "borrowed": "40037179801.31",
+      "repaid": "38832912648.70",
+      "cash": "186985778463.27"
+    },
+    "restrictions": [
+      96,
+      "8230264455.11"
+    ],
+    "disclosure": [
+      19,
+      "843.0"
+    ]
+  },
+  {
+    "code": "000002",
+    "period": "2022-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2022-08-31/1214472180.PDF",
+    "sha256": "280f9d86cc436dcd71c280bc6139ec6d162d4e76a0e929d52789a33dc339e91a",
+    "balance": 47,
+    "amounts": {
+      "funds": "141073042438.29",
+      "trading": "24192565.65",
+      "short": "5624829805.63",
+      "due": "60873729234.87",
+      "cl": "1243438045873.94",
+      "cfo": "8288020493.16",
+      "borrowed": "60692775492.93",
+      "repaid": "62953253864.41",
+      "cash": "137907721968.60"
+    },
+    "restrictions": [
+      97,
+      "3165320469.69"
+    ],
+    "disclosure": [
+      17,
+      "626.4"
+    ]
+  },
+  {
+    "code": "000002",
+    "period": "2023-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2023-08-31/1217713835.PDF",
+    "sha256": "7b137036b71a080ddab6dae8672254bdfcb46aaca3795a407007446e83988f72",
+    "balance": 51,
+    "amounts": {
+      "funds": "122180878822.26",
+      "trading": "14585721.43",
+      "short": "2457160911.58",
+      "due": "46588053817.38",
+      "cl": "981909082942.54",
+      "cfo": "1864499635.13",
+      "borrowed": "59315825498.26",
+      "repaid": "61129648481.19",
+      "cash": "119705898860.57"
+    },
+    "restrictions": [
+      107,
+      "2474979961.69"
+    ],
+    "disclosure": [
+      19,
+      "457.0"
+    ]
+  },
+  {
+    "code": "000002",
+    "period": "2024-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2024-08-31/1221084198.PDF",
+    "sha256": "3c7e7373935d74d7bdea36a27c2c0782836a40e8c93cad81ca787376575e5462",
+    "balance": 55,
+    "amounts": {
+      "funds": "92398770713.15",
+      "trading": "13810840.95",
+      "short": "3528976875.71",
+      "due": "101983394494.33",
+      "cl": "786441354254.96",
+      "cfo": "-5176325811.10",
+      "borrowed": "59993297687.56",
+      "repaid": "52377662979.41",
+      "cash": "89986161022.77"
+    },
+    "restrictions": [
+      109,
+      "2412609690.38"
+    ],
+    "disclosure": [
+      21,
+      "1019.5"
+    ]
+  },
+  {
+    "code": "000002",
+    "period": "2025-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2025-08-23/1224559412.PDF",
+    "sha256": "8038d68d83f2be1f289261230a30086c9b2bc2f9185d8f4df4194e10cbf207a2",
+    "balance": 74,
+    "amounts": {
+      "funds": "74002263778.73",
+      "trading": "13864659.16",
+      "short": "23145693126.04",
+      "due": "134713087429.51",
+      "cl": "641072773099.34",
+      "cfo": "-3038704592.78",
+      "borrowed": "31643549152.51",
+      "repaid": "36197685511.22",
+      "cash": "69347562776.66"
+    },
+    "restrictions": [
+      133,
+      "4654701002.07"
+    ],
+    "disclosure": [
+      87,
+      "1553.67"
+    ]
+  },
+  {
+    "code": "000333",
+    "period": "2021-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2021-08-31/1210925582.PDF",
+    "sha256": "023fe8bf77dc2f6ff19211666bbd892914ace722af04ffd7709c95ee48400666",
+    "balance": 1,
+    "amounts": {
+      "funds": "63426726",
+      "trading": "4223668",
+      "short": "11946120",
+      "due": "1458314",
+      "cl": "196649863",
+      "cfo": "20176410",
+      "borrowed": "11292776",
+      "repaid": "6893639",
+      "cash": "36068617"
+    },
+    "restrictions": [
+      63,
+      "26949489"
+    ],
+    "disclosure": [
+      46,
+      "408620"
+    ]
+  },
+  {
+    "code": "000333",
+    "period": "2022-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2022-08-31/1214472467.PDF",
+    "sha256": "325836c2a93bee67dae0bee570aa2a10c0ada406b12d42fd3d0431a03c8ea07c",
+    "balance": 98,
+    "amounts": {
+      "funds": "76701938",
+      "trading": "3265641",
+      "short": "10658682",
+      "due": "27532454",
+      "cl": "233015906",
+      "cfo": "21394710",
+      "borrowed": "16025436",
+      "repaid": "3916525",
+      "cash": "61310727"
+    },
+    "restrictions": [
+      160,
+      "15114407"
+    ],
+    "disclosure": [
+      143,
+      "276804"
+    ]
+  },
+  {
+    "code": "000333",
+    "period": "2023-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2023-08-31/1217718574.PDF",
+    "sha256": "bb754f075aa243e18debeb9d42d4e09116cd644192a33c3da83680f38281894f",
+    "balance": 103,
+    "amounts": {
+      "funds": "71734919",
+      "trading": "8194001",
+      "short": "19289107",
+      "due": "21798602",
+      "cl": "251471788",
+      "cfo": "29784674",
+      "borrowed": "14310153",
+      "repaid": "3772807",
+      "cash": "47560795"
+    },
+    "restrictions": [
+      168,
+      "23830487"
+    ],
+    "disclosure": [
+      151,
+      "343637"
+    ]
+  },
+  {
+    "code": "000333",
+    "period": "2024-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2024-08-20/1220909926.PDF",
+    "sha256": "29987795727aa66db08035eb9eff80eaf5622940fadcf05d44bca31cd2f47521",
+    "balance": 106,
+    "amounts": {
+      "funds": "101949934",
+      "trading": "2745091",
+      "short": "18545127",
+      "due": "10268028",
+      "cl": "276365642",
+      "cfo": "33488170",
+      "borrowed": "19407555",
+      "repaid": "19083158",
+      "cash": "51500714"
+    },
+    "restrictions": [
+      172,
+      "49938482"
+    ],
+    "disclosure": [
+      155,
+      "510738"
+    ]
+  },
+  {
+    "code": "000333",
+    "period": "2025-06-30",
+    "url": "https://static.cninfo.com.cn/finalpage/2025-08-30/1224626720.PDF",
+    "sha256": "cec88d9c6ded328ac9b467ba55254ab831b906dfc613982f6ac0504fc2055a12",
+    "balance": 94,
+    "amounts": {
+      "funds": "148486809",
+      "trading": "2446175",
+      "short": "51024566",
+      "due": "31025646",
+      "cl": "382576992",
+      "cfo": "37281015",
+      "borrowed": "50310188",
+      "repaid": "43618375",
+      "cash": "81666269"
+    },
+    "restrictions": [
+      162,
+      "65124115"
+    ],
+    "disclosure": [
+      143,
+      "1696425"
+    ]
+  }
+]

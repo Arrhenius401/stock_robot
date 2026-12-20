@@ -3,7 +3,7 @@
 
 
 def test_shared_note_reuses_number_and_double_digit_markers_are_contiguous():
-    from report.table_notes import number_table_notes
+    from stock_robot.report.table_notes import number_table_notes
 
     values = {f"字段{index}": index for index in range(12)}
     groups = {(f"字段{index}",): [f"说明{index}"] for index in reversed(range(12))}
@@ -19,8 +19,15 @@ def test_shared_note_reuses_number_and_double_digit_markers_are_contiguous():
 
 
 def test_rerendering_legacy_index_keeps_reasons_without_mutating_snapshot():
-    from data.schemas import AnalysisResult, AnalysisTarget, IndexAnalysisContext
-    from index.build_single import IndexReportBuilder, render_index_report_markdown
+    from stock_robot.data.schemas import (
+        AnalysisResult,
+        AnalysisTarget,
+        IndexAnalysisContext,
+    )
+    from stock_robot.domains.index.build_single import (
+        IndexReportBuilder,
+        render_index_report_markdown,
+    )
 
     ctx = IndexAnalysisContext(target=AnalysisTarget(target_type="index", symbol="000300", name="沪深300", index_style="broad"))
     report = IndexReportBuilder().build(ctx, [
@@ -40,10 +47,10 @@ def test_margin_cache_refreshes_once_without_promoting_missing_value():
     import time
     from datetime import date
 
-    from core.resilient_collection import ResilientCollector, Snapshot
-    from data.cache import CacheEntry
-    from data.collection_state import make_record
-    from data.schemas import FinancialData
+    from stock_robot.core.resilient_collection import ResilientCollector, Snapshot
+    from stock_robot.data.cache.manager import CacheEntry
+    from stock_robot.data.collection_state import make_record
+    from stock_robot.data.schemas import FinancialData
 
     row = FinancialData(symbol="688836", fiscal_quarter=date(2026, 9, 30), precision_version=1,
                         financial_source="同花顺财报", revenue=100)

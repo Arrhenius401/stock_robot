@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from data.schemas import AnalysisContext, AnalysisResult
-from report.research import build_research, model_prompt, parse_model
+from stock_robot.data.schemas import AnalysisContext, AnalysisResult
+from stock_robot.report.research import build_research, model_prompt, parse_model
 
 
 def result(dim, **metrics):
@@ -58,7 +58,7 @@ def test_structured_model_references_and_fallback():
 
 
 def test_legacy_hk_or_objective_is_not_migrated():
-    from report.payload import build_stock_payload
+    from stock_robot.report.payload import build_stock_payload
 
     for ctx in [AnalysisContext(symbol="00700.HK", name="腾讯", market="hk"),
                 AnalysisContext(symbol="000338", name="潍柴动力", extra_analysis_enabled=False)]:
@@ -72,12 +72,12 @@ def test_legacy_hk_or_objective_is_not_migrated():
     ("hk", "（LLM 分析暂时不可用：超时）"),
 ])
 def test_pipeline_single_call_and_shared_output(tmp_path, raw, market):
-    from core.pipeline import Pipeline
-    from core.registry import Registry
-    from llm.base import LLMBackend
-    from report.payload import build_stock_payload
-    from report.scoring import build_report
-    from utils.config import Config
+    from stock_robot.ai.llm.base import LLMBackend
+    from stock_robot.core.config import Config
+    from stock_robot.core.pipeline import Pipeline
+    from stock_robot.core.registry import Registry
+    from stock_robot.report.payload import build_stock_payload
+    from stock_robot.report.scoring import build_report
 
     class Backend(LLMBackend):
         calls = 0
@@ -110,7 +110,7 @@ def test_pipeline_single_call_and_shared_output(tmp_path, raw, market):
 def test_cash_support_uses_period_and_source_evidence():
     from datetime import date
 
-    from data.schemas import FinancialData
+    from stock_robot.data.schemas import FinancialData
 
     row = FinancialData(symbol="000338", fiscal_quarter=date(2026, 9, 30),
         net_profit=10, operating_cash_flow=15, period_start=date(2026, 1, 1),
@@ -138,7 +138,7 @@ def test_chinese_adjacent_or_substring_numbers_cannot_bypass(text):
 
 @pytest.mark.parametrize(("market", "symbol"), [("hk", "00700.HK"), ("us", "AAPL")])
 def test_overseas_v2_offline_outputs(market, symbol):
-    from report.payload import build_stock_payload
+    from stock_robot.report.payload import build_stock_payload
 
     ctx = AnalysisContext(
         symbol=symbol, name="样本", market=market, commentary_version=2,

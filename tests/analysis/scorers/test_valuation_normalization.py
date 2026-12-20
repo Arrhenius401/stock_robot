@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from analysis.config_loader import ConfigLoader
-from analysis.scorers.bank import BankScorer
-from analysis.scorers.cyclical import CyclicalScorer
-from analysis.scorers.general import GeneralScorer
-from analysis.valuation import ValuationAnalyzer
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.scorers.bank import BankScorer
+from stock_robot.analysis.scorers.cyclical import CyclicalScorer
+from stock_robot.analysis.scorers.general import GeneralScorer
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DimensionSufficiency,
     EnrichedIndustry,
@@ -19,7 +19,7 @@ from data.schemas import (
     ValuationData,
 )
 
-CONFIG_DIR = Path(__file__).resolve().parents[3] / "src/analysis/config"
+CONFIG_DIR = Path(__file__).resolve().parents[3] / "src/stock_robot/analysis/config"
 
 
 def _ctx(pe: float | None = 20, pb: float | None = 2,
@@ -80,7 +80,7 @@ def test_analyzer_preserves_none_when_snapshots_have_no_scoring_evidence():
 
 
 def test_comparison_premium_uses_same_batch_target_and_never_legacy_fallback():
-    from analysis.valuation_rules import valuation_evidence
+    from stock_robot.analysis.valuation_rules import valuation_evidence
 
     ctx = _ctx(pe=200)
     ctx.enriched_industry = EnrichedIndustry(industry_median_pe=100, target_pe_premium=100,

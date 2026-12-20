@@ -4,15 +4,15 @@
 class TestPipelineIntegration:
     def test_pipeline_all_dimensions(self):
         """完整五维度分析（不含 LLM 调用）"""
-        from analysis.financial import FinancialAnalyzer
-        from analysis.industry import IndustryAnalyzer
-        from analysis.sentiment import SentimentAnalyzer
-        from analysis.technical import TechnicalAnalyzer
-        from analysis.valuation import ValuationAnalyzer
-        from core.pipeline import Pipeline
-        from core.registry import Registry
-        from data.akshare import AkShareAdapter
-        from utils.config import Config
+        from stock_robot.analysis.financial import FinancialAnalyzer
+        from stock_robot.analysis.industry import IndustryAnalyzer
+        from stock_robot.analysis.sentiment import SentimentAnalyzer
+        from stock_robot.analysis.technical import TechnicalAnalyzer
+        from stock_robot.analysis.valuation import ValuationAnalyzer
+        from stock_robot.core.config import Config
+        from stock_robot.core.pipeline import Pipeline
+        from stock_robot.core.registry import Registry
+        from stock_robot.data.providers.akshare import AkShareAdapter
 
         reg = Registry()
         reg.register_data_source(AkShareAdapter())

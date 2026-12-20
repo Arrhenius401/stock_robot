@@ -2,10 +2,10 @@
 
 import pytest
 
-from data.schemas import AnalysisContext
-from report.builder import build_disclaimer
-from report.market_profile import profile_for, profile_for_label
-from report.payload import build_stock_payload
+from stock_robot.data.schemas import AnalysisContext
+from stock_robot.report.builder import build_disclaimer
+from stock_robot.report.market_profile import profile_for, profile_for_label
+from stock_robot.report.payload import build_stock_payload
 
 
 @pytest.mark.parametrize(
@@ -53,8 +53,8 @@ def test_unrecognized_market_is_rejected():
     ],
 )
 def test_dimension_state_distinguishes_missing_evidence(market, dimension, state, summary, reason, applicable):
-    from data.schemas import AnalysisResult, DataCollectionRecord
-    from report.capability import dimension_state
+    from stock_robot.data.schemas import AnalysisResult, DataCollectionRecord
+    from stock_robot.report.capability import dimension_state
 
     ctx = AnalysisContext(symbol="test", name="测试", market=market)
     ctx.collection_records[dimension] = DataCollectionRecord(result_state=state)

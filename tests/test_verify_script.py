@@ -22,12 +22,12 @@ def _run(*arguments: str):
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("tests/resources/radar/eastmoney-structured-financial-samples.json", "tests/radar/test_stock_structured_financial.py"),
-    ("scripts/research-stock-dividends.py", "tests/radar/test_dividend_research_cli.py"),
-    ("config/radar_stock_pools/value.yaml", "tests/radar/test_pool_catalog.py"),
-    ("src/api/static/js/radar-pool-picker.js", "tests/api/test_radar_pools_ui.py"),
+    ("tests/resources/radar/eastmoney-structured-financial-samples.json", "tests/domains/stock/financial/test_stock_structured_financial.py"),
+    ("scripts/research/research-stock-dividends.py", "tests/domains/stock/dividend/test_dividend_research_cli.py"),
+    ("config/radar_stock_pools/value.yaml", "tests/domains/radar/test_pool_catalog.py"),
+    ("src/stock_robot/interfaces/api/static/js/radar-pool-picker.js", "tests/interfaces/api/test_radar_pools_ui.py"),
     ("pyproject.toml", "tests/test_integration.py"),
-    ("tests/api/deleted_test.py", "tests/api"),
+    ("tests/interfaces/api/deleted_test.py", "tests/interfaces/api"),
 ])
 def test_changed_scope_never_expands_to_full(path, expected):
     result = _run("-PlanOnly", "-Files", path)
@@ -49,16 +49,16 @@ def test_full_scope_is_explicit():
 
 
 def test_shared_financial_validity_covers_report_and_cache():
-    result = _run("-PlanOnly", "-Files", "src/data/validation.py")
+    result = _run("-PlanOnly", "-Files", "src/stock_robot/data/processing/validation.py")
     assert result.returncode == 0, result.stderr
     targets = {item.replace("\\", "/") for item in json.loads(result.stdout)["TestTargets"]}
     assert {"tests/core/test_financial_cache_facts.py", "tests/core/test_pipeline.py", "tests/report"} <= targets
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("src/core/collection_contract.py", "tests/core"),
-    ("src/core/resilient_collection.py", "tests/report"),
-    ("scripts/check-data-entrypoints.py", "tests/test_data_entrypoints.py"),
+    ("src/stock_robot/core/collection_contract.py", "tests/core"),
+    ("src/stock_robot/core/resilient_collection.py", "tests/report"),
+    ("scripts/verify/check-data-entrypoints.py", "tests/test_data_entrypoints.py"),
 ])
 def test_contract_changes_pull_related_tests(path, expected):
     result = _run("-PlanOnly", "-Files", path)
@@ -88,13 +88,13 @@ def test_unknown_code_requires_manual_scope_instead_of_full():
 
 def test_explicit_shared_runtime_is_visible_in_plan():
     runtime = str(Path(sys.executable).parent.parent)
-    result = _run("-PlanOnly", "-Files", "scripts/verify-runtime.py", "-VenvPath", runtime)
+    result = _run("-PlanOnly", "-Files", "scripts/verify/verify-runtime.py", "-VenvPath", runtime)
     assert result.returncode == 0, result.stderr
     plan = json.loads(result.stdout)
     assert Path(plan["SourceRoot"]).resolve() == REPOSITORY.resolve()
     assert Path(plan["RuntimeRoot"]).resolve() == Path(runtime).resolve()
     assert "tests/test_verify_script.py" in plan["TestTargets"]
-    assert "scripts/verify-runtime.py" in plan["PythonTargets"]
+    assert "scripts/verify/verify-runtime.py" in plan["PythonTargets"]
 
 
 def test_runtime_config_preserves_settings_and_binds_worktree(tmp_path):
@@ -110,7 +110,7 @@ def test_runtime_config_preserves_settings_and_binds_worktree(tmp_path):
     output.parent.mkdir(parents=True)
     env = dict(os.environ, PYTHONPATH=str(source))
     result = subprocess.run(
-        [sys.executable, str(REPOSITORY / "scripts/verify-runtime.py"), "--root", str(tmp_path),
+        [sys.executable, str(REPOSITORY / "scripts/verify/verify-runtime.py"), "--root", str(tmp_path),
          "--runtime", str(Path(sys.executable).parent.parent), "--output", str(output)],
         env=env, cwd=tmp_path, capture_output=True, text=True, timeout=20, check=False,
     )
@@ -155,8 +155,8 @@ def test_directory_failure_restores_callers_pythonpath():
 
 
 @pytest.mark.parametrize("path,expected", [
-    ("src/core/pipeline.py", {"tests/core", "tests/data", "tests/report", "tests/agent"}),
-    ("src/data/collection_policies.py", {"tests/core", "tests/data"}),
+    ("src/stock_robot/core/pipeline.py", {"tests/core", "tests/data", "tests/report", "tests/ai/agent"}),
+    ("src/stock_robot/data/collection_policies.py", {"tests/core", "tests/data"}),
 ])
 def test_phase1_paths_cover_related_tests(path, expected):
     result = _run("-PlanOnly", "-Files", path)

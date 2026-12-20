@@ -6,12 +6,18 @@ from dataclasses import replace
 
 import pytest
 
-from backtest.daily import DailyBar, TradingCosts
-from backtest.holding import RULES, Intent, Observation, Policy, replay_holding
-from backtest.holding_inputs import Panel, calendar
-from backtest.holding_stats import paired
-from backtest.holding_study import ExcludedWindow, _window
-from data.financial_history import Release
+from stock_robot.backtest.daily import DailyBar, TradingCosts
+from stock_robot.backtest.holding import (
+    RULES,
+    Intent,
+    Observation,
+    Policy,
+    replay_holding,
+)
+from stock_robot.backtest.holding_inputs import Panel, calendar
+from stock_robot.backtest.holding_stats import paired
+from stock_robot.backtest.holding_study import ExcludedWindow, _window
+from stock_robot.data.storage.financial_history import Release
 
 FREE = TradingCosts(0, 0, 0, 0, 0)
 

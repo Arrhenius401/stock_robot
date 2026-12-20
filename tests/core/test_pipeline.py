@@ -1,15 +1,17 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from threading import Event, Thread
 from time import monotonic
 from unittest.mock import MagicMock
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.base import DataSource
-from data.collection_runtime import current_runtime
-from data.schemas import (
+from stock_robot.ai.llm.base import LLMBackend
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import DataSource
+from stock_robot.data.collection_runtime import current_runtime
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     FinancialData,
@@ -20,15 +22,13 @@ from data.schemas import (
     RawSentimentItem,
     ValuationData,
 )
-from llm.base import LLMBackend
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 
 @pytest.mark.parametrize(("symbol", "market"), [("000338", "a-shares"), ("00700.HK", "hk"), ("AAPL", "us")])
 def test_profile_and_quote_overlap_independent_collection(symbol, market, monkeypatch):
     """用事件依赖证明重叠执行，避免仅凭总时间或 Mock 次数判断。"""
-    from data.collection_state import ValueResult, make_record
+    from stock_robot.data.collection_state import ValueResult, make_record
 
     profile_started, collect_started, quote_started, enrich_started = (Event() for _ in range(4))
     pipeline = Pipeline(Registry(), llm_enabled=False)
@@ -54,12 +54,12 @@ def test_profile_and_quote_overlap_independent_collection(symbol, market, monkey
         assert quote_started.wait(2)
         return ctx
 
-    monkeypatch.setattr("core.pipeline.load_business_profile_result", profile)
+    monkeypatch.setattr("stock_robot.core.pipeline.load_business_profile_result", profile)
     monkeypatch.setattr(pipeline, "collect", collect)
-    monkeypatch.setattr("data.current_quote.collect_current_quote", quote)
-    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", enrich)
-    monkeypatch.setattr("data.enrichers.us_industry_enricher.UsIndustryEnricher.enrich", enrich)
-    monkeypatch.setattr("data.hk_cny.cny_context", lambda ctx: ctx)
+    monkeypatch.setattr("stock_robot.data.providers.current_quote.collect_current_quote", quote)
+    monkeypatch.setattr("stock_robot.data.providers.peer_comparison.PeerComparisonService.enrich", enrich)
+    monkeypatch.setattr("stock_robot.data.processing.enrichers.us_industry_enricher.UsIndustryEnricher.enrich", enrich)
+    monkeypatch.setattr("stock_robot.data.processing.hk_cny.cny_context", lambda ctx: ctx)
     _, _, ctx = pipeline.run(symbol, "样本", market=market)
     assert ctx.business_profile["main_business"] == "样本"
     assert ctx.current_quote["symbol"] == symbol
@@ -98,7 +98,7 @@ def test_default_pipeline_does_not_wait_for_expired_background_request(monkeypat
 def test_sentiment_overlap_waits_for_stable_main_data(stable_main, peer_ok, expected, monkeypatch, tmp_path):
     import json
 
-    from data.schemas import DimensionSufficiency, SufficiencyLevel
+    from stock_robot.data.schemas import DimensionSufficiency, SufficiencyLevel
     from tests.analysis.test_sentiment_risk import context
 
     model_started, peer_started, annual_started = Event(), Event(), Event()
@@ -152,10 +152,10 @@ def test_sentiment_overlap_waits_for_stable_main_data(stable_main, peer_ok, expe
             overlapped.append(model_started.wait(2))
         return ctx
 
-    monkeypatch.setattr("data.enrichers.price_enricher.PriceEnricher.enrich", base)
-    monkeypatch.setattr("data.enrichers.industry_enricher.IndustryEnricher.enrich", initial_industry)
-    monkeypatch.setattr("data.peer_comparison.PeerComparisonService.enrich", peers)
-    monkeypatch.setattr("data.financial_scoring_facts.FinancialScoringFactsService.enrich", annual)
+    monkeypatch.setattr("stock_robot.data.processing.enrichers.price_enricher.PriceEnricher.enrich", base)
+    monkeypatch.setattr("stock_robot.data.processing.enrichers.industry_enricher.IndustryEnricher.enrich", initial_industry)
+    monkeypatch.setattr("stock_robot.data.providers.peer_comparison.PeerComparisonService.enrich", peers)
+    monkeypatch.setattr("stock_robot.data.processing.financial_scoring_facts.FinancialScoringFactsService.enrich", annual)
     _, _, result = pipeline.run(source.symbol, source.name)
     assert len(calls) == expected
     assert all(overlapped) and len(overlapped) == int(stable_main) + int(peer_ok)
@@ -166,7 +166,7 @@ def test_sentiment_overlap_waits_for_stable_main_data(stable_main, peer_ok, expe
 @pytest.fixture(autouse=True)
 def isolate_default_pipeline_state(tmp_path, monkeypatch):
     """默认构造也隔离真实运行缓存，避免失败等待状态串入其他用例。"""
-    monkeypatch.setattr("utils.config.project_state_dir", lambda: tmp_path / "state")
+    monkeypatch.setattr("stock_robot.core.config.project_state_dir", lambda: tmp_path / "state")
 
 
 def make_test_registry():
@@ -203,7 +203,7 @@ def make_test_registry():
     reg = Registry()
     reg.register_data_source(MockDataSource())
 
-    from analysis.base import AnalysisModule, DimensionName
+    from stock_robot.analysis.base import AnalysisModule, DimensionName
     dims: list[DimensionName] = ["financial", "technical", "valuation", "industry", "sentiment"]
     for dim in dims:
         mod = MagicMock(spec=AnalysisModule)
@@ -299,7 +299,7 @@ class CountingLLM(LLMBackend):
 
 def _make_hermetic_pipeline(reg, llm, provider="openai"):
     """创建隔离的 Pipeline，避免受本地 ~/.stock_robot/config.yaml 影响"""
-    from utils.config import Config
+    from stock_robot.core.config import Config
     reg.register_llm_backend(llm, provider=provider)
     # 强制使用 openai provider，覆盖本地配置
     cfg = Config()
@@ -346,9 +346,9 @@ class TestCacheHealth:
 
     def _make_pipeline(self, tmp_path, mocker):
         """构建隔离缓存管道的 Pipeline（缓存 DB 落在 tmp_path）"""
-        from core.pipeline import Pipeline
-        from core.registry import Registry
-        from utils.config import Config
+        from stock_robot.core.config import Config
+        from stock_robot.core.pipeline import Pipeline
+        from stock_robot.core.registry import Registry
 
         reg = Registry()
         cfg = Config(config_dir=tmp_path)
@@ -357,7 +357,7 @@ class TestCacheHealth:
 
     def test_industry_unknown_not_cached(self, tmp_path, mocker):
         """行业未知的结果不写持久缓存"""
-        from data.schemas import IndustryData
+        from stock_robot.data.schemas import IndustryData
         pipe = self._make_pipeline(tmp_path, mocker)
         ind = IndustryData(symbol="000001", industry="未知", sector="", peers=[], top_peers=[])
         pipe._set_cache("000001", "industry", [ind])
@@ -365,7 +365,7 @@ class TestCacheHealth:
 
     def test_industry_cache_without_sw_scope_is_invalidated(self, tmp_path, mocker):
         """旧版东财口径缓存不得进入新的申万同业比较。"""
-        from data.schemas import IndustryData
+        from stock_robot.data.schemas import IndustryData
 
         pipe = self._make_pipeline(tmp_path, mocker)
         old_data = IndustryData(
@@ -378,7 +378,7 @@ class TestCacheHealth:
 
     def test_industry_cache_without_peer_names_is_invalidated(self, tmp_path, mocker):
         """旧快照缺少同行名称时应刷新，以提升报告可读性。"""
-        from data.schemas import IndustryData
+        from stock_robot.data.schemas import IndustryData
 
         pipe = self._make_pipeline(tmp_path, mocker)
         old_data = IndustryData(
@@ -392,7 +392,7 @@ class TestCacheHealth:
 
     def test_financial_all_equity_missing_not_cached(self, tmp_path, mocker):
         """财务 equity 全缺失不写缓存"""
-        from data.schemas import FinancialData
+        from stock_robot.data.schemas import FinancialData
         pipe = self._make_pipeline(tmp_path, mocker)
         fin = FinancialData(symbol="000001", fiscal_quarter=date(2026, 6, 30))
         pipe._set_cache("000001", "financial", [fin])
@@ -486,7 +486,7 @@ class TestCacheHealth:
 
     def test_cache_served_when_breaker_open(self, tmp_path, mocker):
         """断路器打开时，collect 仍从本地缓存返回健康数据"""
-        from data.schemas import FinancialData
+        from stock_robot.data.schemas import FinancialData
         pipe = self._make_pipeline(tmp_path, mocker)
         # 先写入健康缓存
         fin = FinancialData(symbol="000001", fiscal_quarter=date(2026, 6, 30),
@@ -505,7 +505,7 @@ class TestCacheHealth:
 
 
 def test_migrated_capability_is_rejected_by_legacy_branch(tmp_path, monkeypatch):
-    from core.registry import Registry
+    from stock_robot.core.registry import Registry
     from tests.support import FetchResultMixin
 
     class Source(FetchResultMixin, DataSource):
@@ -523,17 +523,19 @@ def test_migrated_capability_is_rejected_by_legacy_branch(tmp_path, monkeypatch)
     registry = Registry()
     registry.register_data_source(source)
     pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
-    monkeypatch.setattr("core.resilient_collection.supports", lambda market, kind: False)
+    monkeypatch.setattr("stock_robot.core.resilient_collection.supports", lambda market, kind: False)
     ctx = pipeline.collect("000001", "测试", data_types=["financial"])
     assert ctx.collection_records["financial"].error_kind == "contract_error"
     assert source.calls == []
 
 
 def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mocker):
-    from data.akshare import AkShareAdapter
-    from tests.data.test_us_stock import _price_frame
+    from stock_robot.data.providers.akshare import AkShareAdapter
+    from tests.data.providers.test_us_stock import _price_frame
 
-    primary = mocker.patch("akshare.stock_us_daily", return_value=_price_frame(date(2026, 8, 3), 70))
+    # 让三条路径都在新鲜度宽限期内，单独检验日期倒退触发的换源。
+    start = datetime.now().astimezone().date() - timedelta(days=72)
+    primary = mocker.patch("akshare.stock_us_daily", return_value=_price_frame(start + timedelta(days=2), 70))
     backup = mocker.patch("akshare.stock_us_hist")
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
@@ -541,10 +543,10 @@ def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mock
 
     original = pipeline.collect("MSFT", "微软", market="us", data_types=["price"])
     backup.assert_not_called()
-    primary.return_value = _price_frame(date(2026, 8, 1), 70)
+    primary.return_value = _price_frame(start, 70)
     backup.side_effect = [
-        _price_frame(date(2026, 8, 2), 70),
-        _price_frame(date(2026, 8, 4), 70),
+        _price_frame(start + timedelta(days=1), 70),
+        _price_frame(start + timedelta(days=3), 70),
     ]
     refreshed = pipeline.collect("MSFT", "微软", market="us", data_types=["price"], refresh_cache=True)
     assert original.price_data and refreshed.price_data
@@ -555,16 +557,16 @@ def test_us_price_refresh_uses_backup_when_primary_date_regresses(tmp_path, mock
     assert refreshed.collection_records["price"].sources[0]["status"] == "failed"
 
     backup.side_effect = None
-    backup.return_value = _price_frame(date(2026, 8, 1), 70)
-    mocker.patch("core.pipeline.time.sleep")
+    backup.return_value = _price_frame(start, 70)
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     degraded = pipeline.collect("MSFT", "微软", market="us", data_types=["price"], refresh_cache=True)
     assert not degraded.price_data
     assert degraded.collection_records["price"].result_state == "failed"
 
 
 def test_us_financial_refresh_preserves_complete_cache(tmp_path, mocker):
-    from data.akshare import AkShareAdapter
-    from tests.data.test_us_stock import _statement_frames
+    from stock_robot.data.providers.akshare import AkShareAdapter
+    from tests.data.providers.test_us_stock import _statement_frames
 
     frames = _statement_frames()
     frames["资产负债表"]["2026-09-25"] = frames["资产负债表"]["2026-06-26"].copy()
@@ -578,7 +580,7 @@ def test_us_financial_refresh_preserves_complete_cache(tmp_path, mocker):
         return frames[name]
 
     fail_cash = False
-    mocker.patch("data.us_stock._load_statement", side_effect=fetch)
+    mocker.patch("stock_robot.data.providers.us_stock._load_statement", side_effect=fetch)
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
     pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
@@ -599,7 +601,7 @@ def test_us_financial_refresh_preserves_complete_cache(tmp_path, mocker):
     cached = pipeline.collect(*args, market="us", data_types=["financial"])
     assert cached.financial_data and cached.financial_data[-1].operating_cash_flow == 24
     assert cached.collection_records["financial"].cache_status == "cache"
-    mocker.patch("data.us_stock._load_statement", side_effect=TimeoutError)
+    mocker.patch("stock_robot.data.providers.us_stock._load_statement", side_effect=TimeoutError)
     failed = pipeline.collect(*args, market="us", data_types=["financial"], refresh_cache=True)
     assert failed.financial_data is None
     assert failed.collection_records["financial"].result_state == "failed"
@@ -608,14 +610,14 @@ def test_us_financial_refresh_preserves_complete_cache(tmp_path, mocker):
 
 
 def test_us_statement_cache_preserves_origin_through_collection(tmp_path, mocker):
-    from data.akshare import AkShareAdapter
-    from tests.data.test_us_stock import _statement_frames
+    from stock_robot.data.providers.akshare import AkShareAdapter
+    from tests.data.providers.test_us_stock import _statement_frames
 
     frames = _statement_frames()
     for periods in frames.values():
         for row in periods.values():
             row["_meta"] = {"currency": "USD"}
-    source = mocker.patch("data.us_stock._load_statement", side_effect=lambda _, name: frames[name])
+    source = mocker.patch("stock_robot.data.providers.us_stock._load_statement", side_effect=lambda _, name: frames[name])
     registry = Registry()
     registry.register_data_source(AkShareAdapter())
     pipeline = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)

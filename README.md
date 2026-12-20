@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo-reimu-piggy-bank-v2.png" alt="Stock Robot Logo" width="192">
+  <img src="resources/assets/logo-reimu-piggy-bank-v2.png" alt="Stock Robot Logo" width="192">
 </p>
 
 <h1 align="center">Stock Robot</h1>

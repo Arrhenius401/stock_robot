@@ -55,15 +55,16 @@ version = {attr = "stock_robot.metadata.VERSION"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["stock_robot", "stock_robot.*"]
 
 [tool.setuptools.cmdclass]
 build_py = "stock_robot._build.BuildPy"
 
 [tool.setuptools.package-data]
-analysis = ["config/*.yaml", "config/base/*.yaml", "config/override/*.yaml"]
-api = ["static/*", "static/css/*", "static/js/*"]
-report = ["templates/*.jinja2"]
-llm = ["prompt_templates/*.jinja2"]
+"stock_robot.analysis" = ["config/*.yaml", "config/base/*.yaml", "config/override/*.yaml"]
+"stock_robot.interfaces.api" = ["static/*", "static/css/*", "static/js/*"]
+"stock_robot.report" = ["templates/*.jinja2"]
+"stock_robot.ai.llm" = ["prompt_templates/*.jinja2"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
@@ -82,7 +83,7 @@ target-version = "py311"
 # 允许 except Exception 兜底降级（均须记录日志）
 # 工具定义类：name/parameters/tags 为类级常量元数据（只读，不修改），属惯用模式
 [tool.ruff.lint.per-file-ignores]
-"src/data/akshare.py" = ["BLE001"]
-"src/agent/pipeline_tools.py" = ["RUF012"]
-"src/agent/rag_tools.py" = ["RUF012"]
+"src/stock_robot/data/providers/akshare.py" = ["BLE001"]
+"src/stock_robot/ai/agent/pipeline_tools.py" = ["RUF012"]
+"src/stock_robot/ai/agent/rag_tools.py" = ["RUF012"]
 "tests/**" = ["RUF012"]

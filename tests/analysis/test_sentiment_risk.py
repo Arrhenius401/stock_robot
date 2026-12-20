@@ -4,11 +4,11 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from analysis.sentiment import SentimentAnalyzer
-from analysis.sentiment_rules import score_sentiment
-from data.enrichers.sentiment_enricher import SentimentEnricher
-from data.hk_news import HK_TZ
-from data.schemas import (
+from stock_robot.analysis.sentiment import SentimentAnalyzer
+from stock_robot.analysis.sentiment_rules import score_sentiment
+from stock_robot.data.processing.enrichers.sentiment_enricher import SentimentEnricher
+from stock_robot.data.providers.hk_news import HK_TZ
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataCollectionRecord,
     EnrichedSentiment,
@@ -59,7 +59,7 @@ def context(market="a-shares", count=1):
 
 
 def test_annotation_cache_revalidates_inputs_and_recomputes_window(tmp_path):
-    from data.cache import CacheManager
+    from stock_robot.data.cache.manager import CacheManager
 
     llm = BatchLLM()
     cache = CacheManager(tmp_path / "cache.db")
@@ -85,7 +85,7 @@ def test_annotation_cache_revalidates_inputs_and_recomputes_window(tmp_path):
 
 @pytest.mark.parametrize("blocked", ["collection", "model", "extra", "stale"])
 def test_cached_annotations_cannot_bypass_current_gates(tmp_path, blocked):
-    from data.cache import CacheManager
+    from stock_robot.data.cache.manager import CacheManager
 
     cache = CacheManager(tmp_path / "cache.db")
     llm = BatchLLM()
@@ -105,7 +105,7 @@ def test_cached_annotations_cannot_bypass_current_gates(tmp_path, blocked):
 
 
 def test_invalid_annotations_are_not_cached_but_valid_unassessable_are(tmp_path):
-    from data.cache import CacheManager
+    from stock_robot.data.cache.manager import CacheManager
 
     cache = CacheManager(tmp_path / "cache.db")
     llm = BatchLLM(lambda _: "bad json")
@@ -125,7 +125,7 @@ def test_invalid_annotations_are_not_cached_but_valid_unassessable_are(tmp_path)
 def test_corrupted_cached_response_is_a_miss(tmp_path):
     import sqlite3
 
-    from data.cache import CacheManager
+    from stock_robot.data.cache.manager import CacheManager
 
     path = tmp_path / "cache.db"
     llm = BatchLLM()

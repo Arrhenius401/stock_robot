@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from report.formatter import ReportFormatter
+from stock_robot.report.formatter import ReportFormatter
 
 
 class TestReportFormatter:
@@ -10,7 +10,7 @@ class TestReportFormatter:
             def now(cls, tz=None):
                 return cls(2026, 8, 26, 9, 30, tzinfo=tz)
 
-        monkeypatch.setattr("report.formatter.datetime", FixedDatetime)
+        monkeypatch.setattr("stock_robot.report.formatter.datetime", FixedDatetime)
         saved_path = ReportFormatter.save("# 测试报告", "000001", output_dir=tmp_path)
 
         assert saved_path == (tmp_path / "stock" / "000001" / "2026-08"
@@ -22,7 +22,7 @@ class TestReportFormatter:
             def now(cls, tz=None):
                 return cls(2026, 8, 26, 9, 30, tzinfo=tz)
 
-        monkeypatch.setattr("report.formatter.datetime", FixedDatetime)
+        monkeypatch.setattr("stock_robot.report.formatter.datetime", FixedDatetime)
         saved_path = ReportFormatter.save(
             "# 测试报告", "000300", output_dir=tmp_path, category="index"
         )

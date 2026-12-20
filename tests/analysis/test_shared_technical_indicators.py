@@ -5,9 +5,9 @@ from statistics import mean
 
 import pytest
 
-from analysis.scorers.general import GeneralScorer, calculate_macd
-from analysis.technical import TechnicalAnalyzer
-from data.schemas import (
+from stock_robot.analysis.scorers.general import GeneralScorer, calculate_macd
+from stock_robot.analysis.technical import TechnicalAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,
@@ -62,7 +62,7 @@ def test_public_metrics_require_complete_windows_and_match_across_markets(count,
 
 
 def test_hk_uses_shared_scorer_when_given_its_selected_config(mocker, verified_fx):
-    get_scorer = mocker.patch("analysis.financial.FinancialAnalyzer._get_scorer")
+    get_scorer = mocker.patch("stock_robot.analysis.financial.FinancialAnalyzer._get_scorer")
     get_scorer.return_value.score_technical.return_value = (7.0, "有效子项评分", [])
     get_scorer.return_value._industry_note.return_value = ""
     result = TechnicalAnalyzer().analyze(make_context(60, "hk"), {"technical": {}})
@@ -103,7 +103,7 @@ def test_technical_scoring_keeps_bands_and_normalizes_available_items(count, sco
 
 @pytest.mark.parametrize("count", [0, 33])
 def test_legacy_macd_import_and_short_history_defaults(count):
-    from analysis.technical_indicators import calculate_macd as shared_macd
+    from stock_robot.analysis.technical_indicators import calculate_macd as shared_macd
 
     closes = [p.close for p in make_context(count).price_data or []]
     assert shared_macd is calculate_macd

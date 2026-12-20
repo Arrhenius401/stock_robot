@@ -4,13 +4,13 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from analysis.base import AnalysisModule
-from core.pipeline import Pipeline, _cacheable
-from core.registry import Registry
-from data.base import DataSource
-from data.schemas import AnalysisContext, AnalysisResult, IndustryData
+from stock_robot.analysis.base import AnalysisModule
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline, _cacheable
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import DataSource
+from stock_robot.data.schemas import AnalysisContext, AnalysisResult, IndustryData
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 
 def test_comparison_finishes_before_analysis(monkeypatch, tmp_path):
@@ -25,7 +25,7 @@ def test_comparison_finishes_before_analysis(monkeypatch, tmp_path):
             ctx.industry_data.peer_industry = "白酒Ⅲ"
             return ctx
 
-    monkeypatch.setitem(sys.modules, "data.peer_comparison", SimpleNamespace(PeerComparisonService=Service))
+    monkeypatch.setitem(sys.modules, "stock_robot.data.providers.peer_comparison", SimpleNamespace(PeerComparisonService=Service))
     ctx = AnalysisContext(symbol="600519", name="测试", industry_data=IndustryData(
         symbol="600519", industry="白酒Ⅲ", sector="食品饮料"))
     registry = Registry()
@@ -53,7 +53,7 @@ def test_comparison_error_isolated_and_visible(monkeypatch, tmp_path, caplog):
         def enrich(self, ctx, *, refresh=False):
             raise RuntimeError("采集服务异常")
 
-    monkeypatch.setitem(sys.modules, "data.peer_comparison", SimpleNamespace(PeerComparisonService=Service))
+    monkeypatch.setitem(sys.modules, "stock_robot.data.providers.peer_comparison", SimpleNamespace(PeerComparisonService=Service))
     ctx = AnalysisContext(symbol="600519", name="测试", industry_data=IndustryData(
         symbol="600519", industry="白酒Ⅲ", sector="食品饮料"))
     pipeline = Pipeline(Registry(), Config(tmp_path / "state"), llm_enabled=False)
@@ -72,7 +72,7 @@ def test_old_industry_cache_not_reused_for_new_comparison():
 
 def test_industry_breaker_keeps_dedicated_cache_readable(monkeypatch, tmp_path):
     """断路器打开时适配器只读专用快照，禁止绕过断路器重发请求。"""
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
     calls = []
 
     class CachedIndustrySource(FetchResultMixin, DataSource):
@@ -102,7 +102,7 @@ def test_industry_breaker_keeps_dedicated_cache_readable(monkeypatch, tmp_path):
 
 def test_partial_industry_pool_does_not_claim_network_recovery(monkeypatch, tmp_path):
     """分类可用而报价失败时保留经营入口，同时累计真实上游失败。"""
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
 
     class PartialIndustrySource(FetchResultMixin, DataSource):
         def supports(self, market, data_type):
@@ -131,7 +131,7 @@ def test_unknown_industry_keeps_diagnostic_data_with_failed_state(tmp_path, monk
         def fetch(self, symbol, **kwargs):
             return [IndustryData(symbol=symbol, industry="未知", sector="")]
 
-    monkeypatch.setattr("core.pipeline.time.sleep", lambda _: None)
+    monkeypatch.setattr("stock_robot.core.pipeline.time.sleep", lambda _: None)
     registry = Registry()
     registry.register_data_source(UnknownIndustrySource())
     pipeline = Pipeline(registry, Config(tmp_path / "state"), llm_enabled=False)
@@ -139,7 +139,9 @@ def test_unknown_industry_keeps_diagnostic_data_with_failed_state(tmp_path, monk
     assert ctx.industry_data is not None and ctx.industry_data.industry == "未知"
     assert ctx.collection_records["industry"].result_state == "failed"
 def test_us_industry_writes_market_cap_rank():
-    from data.enrichers.us_industry_enricher import attach_market_cap_rank
+    from stock_robot.data.processing.enrichers.us_industry_enricher import (
+        attach_market_cap_rank,
+    )
 
     comparison = {"target": {"symbol": "AAPL", "market_cap": 100, "as_of": "2026-11-24"},
                   "valuation": {"peers": [{"symbol": "MSFT", "market_cap": 90, "as_of": "2026-11-24"},

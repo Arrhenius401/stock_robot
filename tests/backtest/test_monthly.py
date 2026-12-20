@@ -5,14 +5,18 @@ from zoneinfo import ZoneInfo
 import pytest
 from pydantic import ValidationError
 
-from analysis.config_loader import ConfigLoader
-from analysis.financial import FinancialAnalyzer
-from analysis.stock_model import load_stock_scoring_config
-from analysis.technical import TechnicalAnalyzer
-from analysis.valuation import ValuationAnalyzer
-from backtest.monthly import MonthlyDay, simulate_monthly
-from backtest.monthly_replay import MonthlyReplayInput, ReviewSnapshot, replay_monthly
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.financial import FinancialAnalyzer
+from stock_robot.analysis.stock_model import load_stock_scoring_config
+from stock_robot.analysis.technical import TechnicalAnalyzer
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.backtest.monthly import MonthlyDay, simulate_monthly
+from stock_robot.backtest.monthly_replay import (
+    MonthlyReplayInput,
+    ReviewSnapshot,
+    replay_monthly,
+)
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DataSufficiency,
@@ -20,9 +24,9 @@ from data.schemas import (
     PriceData,
     SufficiencyLevel,
 )
-from report.payload import build_stock_payload
-from report.scoring import assess_report_signal
-from report.signal import Signal, SignalConfig
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.scoring import assess_report_signal
+from stock_robot.report.signal import Signal, SignalConfig
 
 TEST_COSTS = {
     "slippage_rate": 0.0, "commission_rate": 0.0, "minimum_commission": 0.0,

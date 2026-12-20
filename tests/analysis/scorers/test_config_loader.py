@@ -6,9 +6,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from analysis.config_loader import ConfigLoader
+from stock_robot.analysis.config_loader import ConfigLoader
 
-CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "src" / "analysis" / "config"
+CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "src" / "stock_robot" / "analysis" / "config"
 
 
 class TestConfigLoader:

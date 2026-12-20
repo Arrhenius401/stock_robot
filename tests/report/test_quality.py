@@ -1,18 +1,22 @@
 """报告数据依据与输出门槛回归。"""
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 import pytest
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DimensionSufficiency,
     PriceData,
     SufficiencyLevel,
 )
-from report.scoring import assess_report_signal, build_report, compute_score_summary
-from report.signal import SignalConfig
+from stock_robot.report.scoring import (
+    assess_report_signal,
+    build_report,
+    compute_score_summary,
+)
+from stock_robot.report.signal import SignalConfig
 
 
 def _prices(symbol="000001", count=60):
@@ -31,7 +35,7 @@ def test_all_missing_has_no_score_signal_or_model_conclusion():
 
 
 def test_coverage_conservative_fixed_weights_and_unknown_source():
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
     ctx = AnalysisContext(symbol="000001", name="测试")
     ctx.price_data = _prices(ctx.symbol, 30)
     ctx.sufficiency.financial = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT, sample_count=6)
@@ -48,7 +52,7 @@ def test_coverage_conservative_fixed_weights_and_unknown_source():
 
 
 def test_result_failure_overrules_sufficient_input():
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
     ctx = AnalysisContext(symbol="000001", name="测试")
     ctx.sufficiency.financial = DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT, sample_count=6)
     r = AnalysisResult(dimension="financial", status="unavailable", summary="分析不可用", score=8)
@@ -61,8 +65,8 @@ def test_result_failure_overrules_sufficient_input():
 def test_collection_facts_are_not_generation_time():
     from datetime import date, datetime
 
-    from data.schemas import DataCollectionRecord, FinancialData
-    from report.quality import build_data_quality
+    from stock_robot.data.schemas import DataCollectionRecord, FinancialData
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="000001", name="测试", financial_data=[FinancialData(symbol="000001", fiscal_quarter=date(2025, 12, 31))])
     ctx.collection_records["financial"] = DataCollectionRecord(source="公开财务接口", cache_status="cache", collected_at=datetime(2026, 1, 5, tzinfo=UTC))
@@ -77,8 +81,8 @@ def test_collection_facts_are_not_generation_time():
 def test_price_dates_sorted_and_actual_interval_in_markdown():
     from datetime import date
 
-    from data.schemas import PriceData
-    from report.scoring import compute_price_info
+    from stock_robot.data.schemas import PriceData
+    from stock_robot.report.scoring import compute_price_info
 
     ctx = AnalysisContext(symbol="000001", name="测试", price_data=[
         PriceData(symbol="000001", trade_date=date(2026, 2, 3), open=1, high=2, low=1, close=2, volume=1),
@@ -133,12 +137,12 @@ def test_hk_uses_same_signal_evidence_gate(verified_fx):
 def test_valuation_counts_only_valid_points_and_preserves_dependencies():
     from datetime import date
 
-    from data.schemas import (
+    from stock_robot.data.schemas import (
         DailyValuationPoint,
         DataCollectionRecord,
         EnrichedValuation,
     )
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="000001", name="测试", enriched_valuation=EnrichedValuation(daily_points=[
         DailyValuationPoint(trade_date=date(2026, 1, 2), close=2, pe=10),
@@ -157,8 +161,8 @@ def test_valuation_counts_only_valid_points_and_preserves_dependencies():
 def test_news_fetch_day_is_not_publish_day_and_industry_unknown_is_pending():
     from datetime import date
 
-    from data.schemas import NewsData
-    from report.quality import build_data_quality
+    from stock_robot.data.schemas import NewsData
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="000001", name="测试", news_data=NewsData(symbol="000001", date=date(2026, 1, 2), headlines=["新闻"]))
     q = build_data_quality(ctx, [])
@@ -168,7 +172,7 @@ def test_news_fetch_day_is_not_publish_day_and_industry_unknown_is_pending():
 
 
 def test_a_share_industry_missing_preserves_coverage_and_signal_gate():
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="000001", name="测试")
     ctx.price_data = _prices(ctx.symbol, 60)
@@ -184,7 +188,7 @@ def test_a_share_industry_missing_preserves_coverage_and_signal_gate():
 
 
 def test_financial_subitem_score_does_not_bypass_original_signal_gate():
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="000001", name="测试")
     ctx.price_data = _prices(ctx.symbol, 60)
@@ -202,17 +206,23 @@ def test_financial_subitem_score_does_not_bypass_original_signal_gate():
 def test_ps_missing_does_not_block_core_signal_gate():
     from datetime import date, timedelta
 
-    from analysis.valuation import ValuationAnalyzer
-    from data.schemas import DailyValuationPoint, EnrichedValuation, ValuationData
-    from report.quality import build_data_quality
+    from stock_robot.analysis.valuation import ValuationAnalyzer
+    from stock_robot.data.schemas import (
+        DailyValuationPoint,
+        EnrichedValuation,
+        ValuationData,
+    )
+    from stock_robot.report.quality import build_data_quality
 
     config = {"valuation": {
         "pe_percentile": {"tiers": [{"max": 100, "score": 4}]},
         "pb_percentile": {"tiers": [{"max": 100, "score": 2}]},
         "industry_premium": {"tiers": [{"max": 100, "score": 4}]},
     }}
-    ctx = AnalysisContext(symbol="600519", name="贵州茅台")
+    ctx = AnalysisContext(symbol="600519", name="贵州茅台", collected_at=datetime(2026, 10, 20, 10, tzinfo=UTC))
     ctx.price_data = _prices(ctx.symbol, 60)
+    for index, price in enumerate(ctx.price_data):
+        price.trade_date = ctx.collected_at.date() - timedelta(days=59-index)
     for key in ("financial", "price", "valuation"):
         setattr(ctx.sufficiency, key, DimensionSufficiency(level=SufficiencyLevel.SUFFICIENT))
     ctx.valuation_data = ValuationData(symbol="600519", date=date(2026, 10, 20),
@@ -236,7 +246,7 @@ def test_ps_missing_does_not_block_core_signal_gate():
 
 
 def test_missing_cashflow_keeps_core_signal_gate_closed():
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="600519", name="贵州茅台")
     for key in ("financial", "price", "valuation"):
@@ -253,7 +263,7 @@ def test_missing_cashflow_keeps_core_signal_gate_closed():
 
 
 def test_us_industry_missing_does_not_block_signal():
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="AAPL", name="苹果", market="us", extra_analysis_enabled=True)
     ctx.price_data = _prices(ctx.symbol, 60)
@@ -268,9 +278,9 @@ def test_us_industry_missing_does_not_block_signal():
 
 
 def test_us_quality_cashflow_matches_financial_ttm():
-    from analysis.financial import FinancialAnalyzer
-    from data.schemas import FinancialData
-    from report.quality import build_data_quality
+    from stock_robot.analysis.financial import FinancialAnalyzer
+    from stock_robot.data.schemas import FinancialData
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="MSFT", name="微软", market="us")
     ctx.financial_data = [FinancialData(
@@ -284,14 +294,14 @@ def test_us_quality_cashflow_matches_financial_ttm():
     assert result.metrics["free_cash_flow"] == 80
     quality = build_data_quality(ctx, [result])
     financial = quality["dimensions"][0]
-    from report.formatter import format_metric_value
+    from stock_robot.report.formatter import format_metric_value
     for field, label in (("capital_expenditure", "资本开支"), ("free_cash_flow", "自由现金流")):
         entry = next(item for item in financial["fields"] if item["label"].startswith(label))
         assert entry["value"] == str(format_metric_value(field, result.metrics[field]))
 
 @pytest.mark.parametrize("industry_scored", [True, False])
 def test_sentiment_not_scored_does_not_make_data_quality_partial(industry_scored):
-    from report.quality import build_data_quality
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="600519", name="贵州茅台", price_data=_prices("600519"))
     for key in ("financial", "price", "valuation", "industry"):
@@ -308,15 +318,15 @@ def test_sentiment_not_scored_does_not_make_data_quality_partial(industry_scored
 
 
 def test_pending_verifications_are_deduplicated_and_policy_items_excluded():
-    from report.quality import dedupe_pending
+    from stock_robot.report.quality import dedupe_pending
 
     assert dedupe_pending(["未配置模型；有效评估0条；未配置模型"]) == ["未配置模型；有效评估0条"]
     assert dedupe_pending(["美股舆情：本期未采集可评估样本"]) == []
     assert dedupe_pending(["财务：资本开支期间未确认；市值排名暂缺；核对财务截止日"]) == ["核对财务截止日"]
 
 def test_quality_preserves_cash_flow_period_and_valuation_window():
-    from data.schemas import FinancialData, ValuationData
-    from report.quality import build_data_quality
+    from stock_robot.data.schemas import FinancialData, ValuationData
+    from stock_robot.report.quality import build_data_quality
 
     ctx = AnalysisContext(symbol="00700.HK", name="腾讯", market="hk")
     ctx.financial_data = [FinancialData(symbol=ctx.symbol, fiscal_quarter=date(2025, 12, 31))]

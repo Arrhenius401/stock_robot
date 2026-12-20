@@ -14,8 +14,8 @@ def test_financial_metrics_expose_eps_and_common_equity():
 
 import pytest
 
-from analysis.financial import FinancialAnalyzer
-from data.schemas import (
+from stock_robot.analysis.financial import FinancialAnalyzer
+from stock_robot.data.schemas import (
     AnalysisContext,
     DataSufficiency,
     DimensionSufficiency,
@@ -43,7 +43,7 @@ def known_periods(rows):
     rows = [row.model_copy(update={"period_start": date(row.fiscal_quarter.year, 1, 1),
                                   "period_basis": "cumulative", "report_currency": "CNY",
                                   "reporting_basis": "测试同源财报"}) for row in rows]
-    from data.ths_financial import attach_positions
+    from stock_robot.data.providers.ths_financial import attach_positions
 
     for row in rows:
         row.financial_source = "测试同源财报"
@@ -98,12 +98,12 @@ def test_derived_margin_evidence_reaches_report_metrics():
     assert "仅展示" in result.metrics["net_margin_basis"]
     assert "2026-06-28" in result.metrics["net_margin_basis"]
     assert "东方财富美股F10" in result.metrics["net_margin_basis"]
-    from report.table_notes import prepare_table
+    from stock_robot.report.table_notes import prepare_table
     assert any("仅展示" in note for note in prepare_table("financial", result.metrics)["notes"])
 
 
 def test_gross_margin_periods_group_52_53_week_fiscal_quarters():
-    from analysis.financial_scoring import gross_margin_periods
+    from stock_robot.analysis.financial_scoring import gross_margin_periods
 
     rows = [
         FinancialData(symbol="AAPL", fiscal_quarter=date(2026, 9, 30),
@@ -138,7 +138,7 @@ def test_hk_missing_capex_flow_limitation_is_visible():
     result = FinancialAnalyzer().analyze(make_ctx(symbol="00700.HK", name="腾讯",
                                                   market="hk", financial_data=[row]))
     assert "汇总项" in result.metrics["cash_flow_limitation"]
-    from report.table_notes import prepare_table
+    from stock_robot.report.table_notes import prepare_table
     assert any("汇总项" in note for note in prepare_table("financial", result.metrics)["notes"])
 
 
@@ -160,14 +160,14 @@ def test_dividend_yield_follows_net_margin_with_source():
     keys = list(result.metrics)
     assert keys.index("dividend_yield") == keys.index("net_margin") + 1
     assert result.metrics["dividend_yield"] == pytest.approx(2.31)
-    from report.table_notes import prepare_table
+    from stock_robot.report.table_notes import prepare_table
     view = prepare_table("financial", result.metrics)
     assert any(label.startswith("股息率") for label in view["metrics"])
     assert any("股息率来源" in note and "东方财富分红送配" in note for note in view["notes"])
 
 
 def test_hk_cashflow_annual_fallback_and_unverified_balance(verified_fx):
-    from analysis.financial_scoring import debt_ratio
+    from stock_robot.analysis.financial_scoring import debt_ratio
     annual = FinancialData(
         symbol='00700.HK', fiscal_quarter=date(2025, 12, 31),
         period_start=date(2025, 1, 1), period_basis='cumulative',
@@ -194,7 +194,7 @@ def test_hk_cashflow_annual_fallback_and_unverified_balance(verified_fx):
 
 
 def test_hk_verified_balance_allows_ratios(verified_fx):
-    from analysis.financial_scoring import debt_ratio
+    from stock_robot.analysis.financial_scoring import debt_ratio
     annual = FinancialData(
         symbol='00388.HK', fiscal_quarter=date(2025, 12, 31),
         period_start=date(2025, 1, 1), period_basis='cumulative',

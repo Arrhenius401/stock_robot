@@ -3,12 +3,12 @@ from datetime import date, timedelta
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.base import DataSource
-from data.schemas import FinancialData, IndustryData, PriceData
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import DataSource
+from stock_robot.data.schemas import FinancialData, IndustryData, PriceData
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 
 class FakeSource(FetchResultMixin, DataSource):
@@ -33,7 +33,7 @@ class FakeSource(FetchResultMixin, DataSource):
 def test_pipeline_collect_healthy_cache_and_breaker(tmp_path, mocker):
     """采集→健康缓存→断路器 全流程：健康数据写缓存并命中，退化源触发断路器"""
     # 跳过错峰/重试 sleep，加速测试
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
 
     ind = IndustryData(
         symbol="000001", industry="银行", sector="金融", peers=[],
@@ -74,7 +74,7 @@ def test_pipeline_collect_healthy_cache_and_breaker(tmp_path, mocker):
     # 独立 config_dir 隔离缓存，避免命中上一段写入的财务缓存
     pipe2 = Pipeline(registry=reg2, config=Config(config_dir=tmp_path / "cfg2"),
                      llm_enabled=False)
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     for index in range(3):
         clock.return_value = 1000 + index * 1801
         pipe2.collect("000001", "平安银行")
@@ -85,7 +85,7 @@ def test_pipeline_collect_healthy_cache_and_breaker(tmp_path, mocker):
 
 def test_degenerate_result_counts_as_failure(tmp_path, mocker):
     """退化结果（industry=未知）不落缓存且计为失败，连续 3 次触发断路器"""
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
 
     bad_industry = IndustryData(symbol="000001", industry="未知", sector="", peers=[], top_peers=[])
     source = FakeSource({"industry": [bad_industry]}, fail_first=0)
@@ -105,15 +105,15 @@ def test_degenerate_result_counts_as_failure(tmp_path, mocker):
 
 def test_pipeline_updates_missing_classification_from_sw_source(tmp_path, mocker):
     """显式缺失分类只通过申万来源更新，东财观测值不参与写回。"""
-    from data.industry_classifier import IndustryClassification
+    from stock_robot.data.processing.industry_classifier import IndustryClassification
 
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     # 分类器返回显式缺失状态。
-    fake_cls = mocker.patch("data.industry_classifier.IndustryClassifier").return_value
+    fake_cls = mocker.patch("stock_robot.data.processing.industry_classifier.IndustryClassifier").return_value
     fake_cls.lookup.return_value = IndustryClassification(
         symbol="000001", sw_level1="", sw_level2="", style_category="",
         mapping_status="missing")
-    update = mocker.patch("data.industry_mapping_builder.update_symbol", return_value={
+    update = mocker.patch("stock_robot.data.storage.industry_mapping_builder.update_symbol", return_value={
         "symbol": "000001", "sw_level1": "银行", "sw_level2": "银行",
         "style_category": "大金融", "action": "updated",
     })
@@ -136,10 +136,10 @@ def test_pipeline_updates_missing_classification_from_sw_source(tmp_path, mocker
 
 def test_pipeline_passes_sw_levels_to_industry_source(tmp_path, mocker):
     """行业采集前已完成申万分类，数据源只能按该口径构建同行池。"""
-    from data.industry_classifier import IndustryClassification
+    from stock_robot.data.processing.industry_classifier import IndustryClassification
 
-    mocker.patch("core.pipeline.time.sleep")
-    fake_cls = mocker.patch("data.industry_classifier.IndustryClassifier").return_value
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
+    fake_cls = mocker.patch("stock_robot.data.processing.industry_classifier.IndustryClassifier").return_value
     fake_cls.lookup.return_value = IndustryClassification(
         symbol="002714", sw_level1="农林牧渔", sw_level2="养殖业",
         style_category="必选消费", mapping_status="verified",
@@ -172,7 +172,7 @@ def test_pipeline_passes_sw_levels_to_industry_source(tmp_path, mocker):
 
 
 def test_hk_valuation_health_requires_positive_metric():
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
     pipe = Pipeline.__new__(Pipeline)
     negative_only = ValuationData(symbol="09888.HK", date=date(2026, 10, 23),
                                   pe_ttm=-56.62)
@@ -185,7 +185,7 @@ def test_hk_valuation_health_requires_positive_metric():
 
 
 def test_hk_degraded_valuation_uses_short_ttl(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
     pipe = Pipeline(registry=Registry(), config=Config(config_dir=tmp_path), llm_enabled=False)
     put = mocker.spy(pipe._cache, "put")
     row = ValuationData(symbol="09888.HK", date=date(2026, 10, 23), pb=0.66,
@@ -195,7 +195,7 @@ def test_hk_degraded_valuation_uses_short_ttl(tmp_path, mocker):
 
 
 def test_hk_degraded_does_not_overwrite_complete_history(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
     pipe = Pipeline(registry=Registry(), config=Config(config_dir=tmp_path), llm_enabled=False)
     old = ValuationData(symbol="09888.HK", date=date(2026, 10, 22), pb=0.65,
                         pb_history={date(2026, 10, 22): 0.65},
@@ -209,7 +209,7 @@ def test_hk_degraded_does_not_overwrite_complete_history(tmp_path, mocker):
 
 
 def test_merge_hk_valuation_fills_missing_history_and_ps():
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
     old = ValuationData(
         symbol="09888.HK", date=date(2026, 10, 22), pb=0.65,
         ps_ttm=1.4, ps_as_of=date(2026, 10, 22), ps_source="东方财富港股估值对比",
@@ -226,8 +226,8 @@ def test_merge_hk_valuation_fills_missing_history_and_ps():
 
 
 def test_stale_valuation_used_when_live_returns_none(tmp_path, mocker):
-    from data.schemas import ValuationData
-    mocker.patch("core.pipeline.time.sleep")
+    from stock_robot.data.schemas import ValuationData
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     reg = Registry()
     reg.register_data_source(FakeSource({"valuation": []}))
     pipe = Pipeline(registry=reg, config=Config(config_dir=tmp_path), llm_enabled=False)
@@ -246,10 +246,10 @@ def test_expired_hk_valuation_survives_repeated_refresh_failures(tmp_path, mocke
     """读取新鲜缓存不能删掉下一次仍需使用的过期兜底及采集时间。"""
     from datetime import datetime
 
-    from data.schemas import DataCollectionRecord, ValuationData
+    from stock_robot.data.schemas import DataCollectionRecord, ValuationData
 
-    mocker.patch("core.pipeline.time.sleep")
-    clock = mocker.patch("data.cache.time.time", return_value=1000)
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
+    clock = mocker.patch("stock_robot.data.cache.manager.time.time", return_value=1000)
     reg = Registry()
     reg.register_data_source(FakeSource({"valuation": []}))
     pipe = Pipeline(registry=reg, config=Config(config_dir=tmp_path), llm_enabled=False)
@@ -267,7 +267,7 @@ def test_expired_hk_valuation_survives_repeated_refresh_failures(tmp_path, mocke
 
 
 def test_degraded_refresh_preserves_complete_ps_cache_even_after_merge(tmp_path):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
     pipe = Pipeline(registry=Registry(), config=Config(config_dir=tmp_path), llm_enabled=False)
     old = ValuationData(symbol="09888.HK", date=date(2026, 10, 23), pb=0.66,
@@ -283,7 +283,7 @@ def test_degraded_refresh_preserves_complete_ps_cache_even_after_merge(tmp_path)
 
 
 def test_merge_hk_valuation_rejects_unknown_history_and_ps_source():
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
     old = ValuationData(symbol="09888.HK", date=date(2026, 10, 23), pb=0.66,
                         pb_history={date(2026, 10, 23): 0.66}, history_source="其他来源",
@@ -295,13 +295,13 @@ def test_merge_hk_valuation_rejects_unknown_history_and_ps_source():
 
 
 def test_structural_ps_missing_does_not_revive_old_ps_after_primary_failure(mocker):
-    from data.akshare import AkShareAdapter
-    from data.schemas import ValuationData
+    from stock_robot.data.providers.akshare import AkShareAdapter
+    from stock_robot.data.schemas import ValuationData
 
-    mocker.patch("data.akshare.stock_snapshot", side_effect=TimeoutError)
-    mocker.patch("data.akshare.valuation_comparison_snapshot", return_value={
+    mocker.patch("stock_robot.data.providers.akshare.stock_snapshot", side_effect=TimeoutError)
+    mocker.patch("stock_robot.data.providers.akshare.valuation_comparison_snapshot", return_value={
         "REPORT_DATE": "2026-10-23", "PE_TTM": -56, "PB_MQR": 0.66, "PS_TTM": None})
-    mocker.patch("data.akshare.baidu_metric", return_value={date(2026, 10, 23): 1.0})
+    mocker.patch("stock_robot.data.providers.akshare.baidu_metric", return_value={date(2026, 10, 23): 1.0})
     current = AkShareAdapter().fetch("09888.HK", market="hk", data_type="valuation")
     old = ValuationData(symbol="09888.HK", date=date(2026, 10, 22), pb=0.65,
                         ps_ttm=1.44, ps_as_of=date(2026, 10, 22),
@@ -311,9 +311,9 @@ def test_structural_ps_missing_does_not_revive_old_ps_after_primary_failure(mock
 
 
 def test_forced_refresh_negative_pe_is_retained_on_next_cached_read(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     day = date(2026, 10, 23)
     old = ValuationData(symbol="09888.HK", date=day, pe_ttm=20, pb=0.65,
                         pe_history={day: 20}, pb_history={day: 0.65},
@@ -337,7 +337,7 @@ def test_forced_refresh_negative_pe_is_retained_on_next_cached_read(tmp_path, mo
 
 
 def test_degraded_ttl_is_bounded_when_daily_cache_is_permanent(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
     config = Config(config_dir=tmp_path)
     config.set("data.cache_ttl.daily", -1)
@@ -350,9 +350,9 @@ def test_degraded_ttl_is_bounded_when_daily_cache_is_permanent(tmp_path, mocker)
 
 @pytest.mark.parametrize("degraded", [False, True])
 def test_legal_nonpositive_valuation_does_not_trip_source_breaker(tmp_path, mocker, degraded):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     row = ValuationData(symbol="09888.HK", date=date(2026, 10, 23), pe_ttm=-56, pb=-1,
                         cache_degraded=degraded, failed_components=["comparison"] if degraded else [])
     source = FakeSource({"valuation": [row]})
@@ -371,9 +371,9 @@ def test_legal_nonpositive_valuation_does_not_trip_source_breaker(tmp_path, mock
 
 
 def test_latest_nonpositive_facts_survive_next_network_failure(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     row = ValuationData(symbol="09888.HK", date=date(2026, 10, 23), pe_ttm=-56, pb=-1)
     source = FakeSource({"valuation": [row]})
     reg = Registry()
@@ -389,9 +389,9 @@ def test_latest_nonpositive_facts_survive_next_network_failure(tmp_path, mocker)
 
 
 def test_a_valuation_result_state_and_cache(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     source = FakeSource({"valuation": [ValuationData(symbol="000001", date=date(2026, 10, 23), pe_ttm=10)]})
     registry = Registry()
     registry.register_data_source(source)
@@ -405,7 +405,7 @@ def test_a_valuation_result_state_and_cache(tmp_path, mocker):
 
 
 def test_empty_valuation_has_failed_state(tmp_path, mocker):
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     registry = Registry()
     registry.register_data_source(FakeSource({"valuation": []}))
     pipe = Pipeline(registry, Config(config_dir=tmp_path), llm_enabled=False)
@@ -415,7 +415,7 @@ def test_empty_valuation_has_failed_state(tmp_path, mocker):
 
 
 def test_old_positive_curve_fallback_does_not_override_newer_negative_snapshot():
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
     old = ValuationData(symbol="09888.HK", date=date(2026, 10, 23), pe_ttm=-56, pb=0.66,
                         pe_as_of=date(2026, 10, 23), pb_as_of=date(2026, 10, 23))
@@ -430,9 +430,9 @@ def test_old_positive_curve_fallback_does_not_override_newer_negative_snapshot()
 
 
 def test_report_and_cache_use_same_merge_after_structural_ps_disappearance(tmp_path, mocker):
-    from data.schemas import ValuationData
+    from stock_robot.data.schemas import ValuationData
 
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     day = date(2026, 10, 23)
     old = ValuationData(symbol="09888.HK", date=day, pb=0.66, ps_ttm=1.44,
                         ps_as_of=day, ps_source="东方财富港股估值对比")

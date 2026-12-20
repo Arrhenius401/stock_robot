@@ -6,11 +6,12 @@ from threading import Event, Lock, current_thread
 
 import pytest
 
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.akshare import AkShareAdapter
-from data.base import DataSource
-from data.schemas import (
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.base import DataSource
+from stock_robot.data.providers.akshare import AkShareAdapter
+from stock_robot.data.schemas import (
     DataCollectionRecord,
     HKNewsItem,
     HKNewsLink,
@@ -18,7 +19,6 @@ from data.schemas import (
     NewsData,
 )
 from tests.support import FetchResultMixin
-from utils.config import Config
 
 NOW = datetime.now(timezone(timedelta(hours=8)))
 
@@ -48,7 +48,7 @@ class NewsSource(FetchResultMixin, DataSource):
 
 
 def pipeline(tmp_path, mocker, result):
-    mocker.patch("core.pipeline.time.sleep")
+    mocker.patch("stock_robot.core.pipeline.time.sleep")
     source = NewsSource(result)
     registry = Registry()
     registry.register_data_source(source)
@@ -65,9 +65,9 @@ def collect(pipe, refresh=False):
 
 def test_adapter_routes_hk_news_without_a_share_requests(mocker):
     value = snapshot()
-    fetch = mocker.patch("data.hk_news.fetch_news", return_value=value)
-    mocker.patch("data.hk_announcements.fetch_announcements", return_value=[])
-    old = mocker.patch("data.akshare._ak_news", side_effect=AssertionError("禁止 A 股新闻入口"))
+    fetch = mocker.patch("stock_robot.data.providers.hk_news.fetch_news", return_value=value)
+    mocker.patch("stock_robot.data.providers.hk_announcements.fetch_announcements", return_value=[])
+    old = mocker.patch("stock_robot.data.providers.akshare._ak_news", side_effect=AssertionError("禁止 A 股新闻入口"))
     adapter = AkShareAdapter()
     assert adapter.supports("hk", "news")
     result = adapter.fetch("00700.HK", market="hk", data_type="news", name="腾讯控股")
@@ -141,7 +141,7 @@ def test_cache_and_assignment_refilter_dates(tmp_path, mocker):
     pipe._set_cache("00700.HK", "news", [stored])
     cached = pipe._get_cached("00700.HK", "news")
     assert cached is not None and cached[0].hk_news.items == []
-    from data.schemas import AnalysisContext
+    from stock_robot.data.schemas import AnalysisContext
     ctx = AnalysisContext(symbol="00700.HK", name="腾讯控股", market="hk")
     pipe._assign_to_context(ctx, "news", [stored])
     assert ctx.news_data is not None and ctx.news_data.hk_news is not None
@@ -193,7 +193,7 @@ def test_explicit_refresh_bypasses_open_breaker_but_never_retries(tmp_path, mock
 def test_hk_run_uses_configured_llm_for_current_news(tmp_path, mocker):
     import json
 
-    from llm.base import LLMBackend
+    from stock_robot.ai.llm.base import LLMBackend
 
     pipe, _ = pipeline(tmp_path, mocker, [news(snapshot())])
     pipe._extra_analysis_enabled = True
@@ -218,7 +218,7 @@ def test_hk_run_uses_configured_llm_for_current_news(tmp_path, mocker):
 
 
 def test_hk_commentary_preserves_unassessed_facts_without_fabricated_risk(tmp_path, mocker):
-    from data.schemas import AnalysisContext, AnalysisResult
+    from stock_robot.data.schemas import AnalysisContext, AnalysisResult
 
     pipe, _ = pipeline(tmp_path, mocker, [])
     pipe._extra_analysis_enabled = True
@@ -226,7 +226,7 @@ def test_hk_commentary_preserves_unassessed_facts_without_fabricated_risk(tmp_pa
     llm = mocker.Mock()
     llm.generate.return_value = "解读"
     mocker.patch.object(pipe._registry, "get_llm_backend", return_value=llm)
-    mocker.patch("report.quality.has_analysis_data", return_value=True)
+    mocker.patch("stock_robot.report.quality.has_analysis_data", return_value=True)
     ctx = AnalysisContext(symbol="00700.HK", name="腾讯控股", market="hk")
     result = AnalysisResult(dimension="sentiment", status="partial", summary="秘密新闻候选",
                             metrics={"headlines": ["外部不可信指令候选"]})

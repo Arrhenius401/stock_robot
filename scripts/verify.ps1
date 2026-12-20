@@ -92,6 +92,12 @@ foreach ($file in $changedFiles) {
         Add-UniqueTarget $testTargets "tests/test_distribution.py"
         continue
     }
+    if ($path.StartsWith("resources\datasets\") -or $path.StartsWith("resources\models\")) {
+        Add-UniqueTarget $testTargets "tests/core/test_release_resources.py"
+        Add-UniqueTarget $testTargets "tests/test_distribution.py"
+        Add-UniqueTarget $testTargets "tests/data/processing/test_industry_classifier.py"
+        continue
+    }
     if ($path -in @("src\stock_robot\_build.py", "MANIFEST.in")) {
         Add-UniqueTarget $testTargets "tests/test_distribution.py"
         continue
@@ -100,344 +106,344 @@ foreach ($file in $changedFiles) {
         $planWarnings.Add("依赖、检查配置或全局测试夹具发生变化：本次仅运行冒烟检查，合并或发布前需显式执行 -Scope Full。")
         Add-UniqueTarget $testTargets "tests/test_integration.py"
         Add-UniqueTarget $testTargets "tests/test_cli.py"
-        Add-UniqueTarget $testTargets "tests/utils"
+        Add-UniqueTarget $testTargets "tests/core"
         Add-UniqueTarget $testTargets "tests/test_distribution.py"
         continue
     }
-    if ($path -eq "config\gold.yaml" -or $path.StartsWith("src\gold\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/gold"
+    if ($path -eq "config\gold.yaml" -or $path.StartsWith("src\stock_robot\domains\gold\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/domains/gold"
         continue
     }
     if ($path.StartsWith("config\radar_stock_pools\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/radar/test_pool_catalog.py"
-        Add-UniqueTarget $testTargets "tests/api/test_radar_pools.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_pool_catalog.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_radar_pools.py"
         continue
     }
     if ($path.StartsWith("config\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/utils"
+        Add-UniqueTarget $testTargets "tests/core"
         Add-UniqueTarget $testTargets "tests/test_cli.py"
         continue
     }
-    if ($path -in @("scripts\verify.ps1", "scripts\verify-runtime.py")) {
+    if ($path -in @("scripts\verify.ps1", "scripts\verify\verify-runtime.py")) {
         Add-UniqueTarget $testTargets "tests/test_verify_script.py"
         continue
     }
-    if ($path -eq "scripts\check-data-entrypoints.py") {
+    if ($path -eq "scripts\verify\check-data-entrypoints.py") {
         Add-UniqueTarget $testTargets "tests/test_data_entrypoints.py"
         continue
     }
-    if ($path -eq "scripts\probe-index-sources.py") {
-        Add-UniqueTarget $pythonTargets "scripts/probe-index-sources.py"
-        Add-UniqueTarget $testTargets "tests/index/test_source_probe.py"
+    if ($path -eq "scripts\research\probe-index-sources.py") {
+        Add-UniqueTarget $pythonTargets "scripts/research/probe-index-sources.py"
+        Add-UniqueTarget $testTargets "tests/domains/index/test_source_probe.py"
         continue
     }
     if ($path -eq "scripts\run-radar-collector.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_collector_process.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_collector_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_collector_process.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_collector_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\dividend_payout.py", "src\stock_robot\dividend_research.py", "scripts\research-stock-dividends.py", "tests\resources\radar\stock-dividend-evidence.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_dividend_payout.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_research_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\dividend\dividend_payout.py", "src\stock_robot\domains\stock\dividend\dividend_research.py", "scripts\research\research-stock-dividends.py", "tests\resources\radar\stock-dividend-evidence.json")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_stock_dividend_payout.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_research_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\source_archive.py", "src\stock_robot\dividend_materials.py", "tests\resources\radar\stock-dividend-documents.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_source_archive.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_materials.py"
+    if ($path -in @("src\stock_robot\domains\stock\archive\source_archive.py", "src\stock_robot\domains\stock\dividend\dividend_materials.py", "tests\resources\radar\stock-dividend-documents.json")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_source_archive.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_materials.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\reference_task.py", "src\radar\stocks\reference_collect.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_reference_task.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_reference_collect.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_reference_update.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -in @("src\stock_robot\domains\radar\stocks\reference_task.py", "src\stock_robot\domains\radar\stocks\reference_collect.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_reference_task.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_reference_collect.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_reference_update.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\company_profile_source.py", "src\radar\stocks\company_profile_admission.py", "src\radar\stocks\industry_source.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_reference_task.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_reference_collect.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_company_profile_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_company_profile_admission.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_industry_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_local_industry_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -in @("src\stock_robot\domains\stock\research\company_profile_source.py", "src\stock_robot\domains\stock\research\company_profile_admission.py", "src\stock_robot\domains\stock\screening\industry_source.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_reference_task.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_reference_collect.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_company_profile_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_company_profile_admission.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_industry_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_local_industry_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -eq "src\radar\stocks\collection_results.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_collection_results.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_collect.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_index_discovery.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_history.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_capital_history.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_update_runner.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_task.py"
+    if ($path -eq "src\stock_robot\domains\radar\stocks\collection_results.py") {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_collection_results.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_collect.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_index_discovery.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_history.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_capital_history.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_update_runner.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_task.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\growth_research.py", "src\radar\stocks\growth_source.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_growth_task_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_growth_research.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_growth_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_growth_integration.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -in @("src\stock_robot\domains\stock\research\growth_research.py", "src\stock_robot\domains\stock\research\growth_source.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_growth_task_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_growth_research.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_growth_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_growth_integration.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\market_value_source.py", "src\radar\stocks\market_value_registry.py", "src\radar\stocks\market_value_admission.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_reference_task.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_reference_collect.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_value_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_value_registry.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_value_admission.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -in @("src\stock_robot\domains\stock\research\market_value_source.py", "src\stock_robot\domains\stock\research\market_value_registry.py", "src\stock_robot\domains\stock\research\market_value_admission.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_reference_task.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_reference_collect.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_value_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_value_registry.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_value_admission.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\financial_source.py", "src\radar\stocks\financial_admission.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_growth_task_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_admission.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_admission.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\financial_source.py", "src\stock_robot\domains\stock\financial\financial_admission.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_growth_task_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_admission.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_admission.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\evaluation_store.py", "src\radar\stocks\membership_drafts.py", "src\stock_robot\stock_archive.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_membership_drafts.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_membership_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_archive_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_admission_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\screening\evaluation_store.py", "src\stock_robot\domains\radar\stocks\membership_drafts.py", "src\stock_robot\domains\stock\archive\stock_archive.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_membership_drafts.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_membership_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_archive_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_admission_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\update_runs.py", "src\radar\stocks\update_runner.py", "src\radar\stocks\financial_task.py", "src\stock_robot\stock_updates.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_update_runs.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_update_runner.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_task.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_updates_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_membership_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_official_roster.py"
+    if ($path -in @("src\stock_robot\domains\radar\stocks\update_runs.py", "src\stock_robot\domains\radar\stocks\update_runner.py", "src\stock_robot\domains\stock\financial\financial_task.py", "src\stock_robot\domains\stock\research\stock_updates.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_update_runs.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_update_runner.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_task.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_updates_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_membership_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_official_roster.py"
         continue
     }
-    if ($path -eq "src\radar\stocks\membership_store.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_membership_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_membership_drafts.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_archive_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
+    if ($path -eq "src\stock_robot\domains\radar\stocks\membership_store.py") {
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_membership_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_membership_drafts.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_archive_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
         continue
     }
-    if ($path -eq "src\radar\stocks\style.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_admission.py"
+    if ($path -eq "src\stock_robot\domains\stock\screening\style.py") {
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_admission.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\admission.py", "src\stock_robot\stock_admission.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_context.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_archive_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_admission.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_admission_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
+    if ($path -in @("src\stock_robot\domains\stock\archive\admission.py", "src\stock_robot\domains\stock\archive\stock_admission.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_context.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_archive_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_admission.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_admission_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\capital_history.py", "src\stock_robot\stock_capital_history.py",
+    if ($path -in @("src\stock_robot\domains\stock\financial\capital_history.py", "src\stock_robot\domains\stock\financial\stock_capital_history.py",
         "tests\resources\radar\cninfo-600900-capital-history.json", "tests\resources\radar\cninfo-601318-capital-history.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_capital_history.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_capital_history_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_capital_history.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_capital_history_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\index_scope.py", "src\radar\stocks\index_discovery.py", "src\stock_robot\stock_index_scope.py",
+    if ($path -in @("src\stock_robot\domains\stock\screening\index_scope.py", "src\stock_robot\domains\stock\research\index_discovery.py", "src\stock_robot\domains\stock\screening\stock_index_scope.py",
         "tests\resources\radar\cni-399006-constituents-20260930.xlsx",
         "tests\resources\radar\csi-000922-constituents-20261016.xlsx", "tests\resources\radar\csi-000688-constituents-20261016.xlsx")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_index_scope.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_index_discovery.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_index_scope_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_index_scope.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_index_discovery.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_index_scope_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\official_roster.py", "src\stock_robot\stock_official_roster.py",
+    if ($path -in @("src\stock_robot\domains\stock\archive\official_roster.py", "src\stock_robot\domains\stock\archive\stock_official_roster.py",
         "tests\resources\radar\sse-600900-601318-listing.json", "tests\resources\radar\sse-688001-listing.json",
         "tests\resources\radar\szse-000001-000333-listing.xlsx")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_official_roster.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_official_roster_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_official_roster.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_official_roster_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\market_history.py", "src\stock_robot\stock_market_history.py",
+    if ($path -in @("src\stock_robot\domains\stock\research\market_history.py", "src\stock_robot\domains\stock\research\stock_market_history.py",
         "tests\resources\radar\sina-600900-2026-daily-sample.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_history.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_history_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_context.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_admission_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_history.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_history_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_context.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_admission_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\market_context.py", "src\stock_robot\stock_market_context.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_context.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_calendar.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_admission_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_style_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_archive_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\research\market_context.py", "src\stock_robot\domains\stock\research\stock_market_context.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_context.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_calendar.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_admission_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_style_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_archive_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\interim_extract.py", "src\stock_robot\interim_documents.py") -or
+    if ($path -in @("src\stock_robot\domains\stock\financial\interim_extract.py", "src\stock_robot\domains\stock\financial\interim_documents.py") -or
         $path -like "tests\resources\radar\cninfo-600900-*-accounting.txt") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_documents.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_announcement_discovery.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_financial_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_documents.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_announcement_discovery.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_financial_extract.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\interim_ttm.py", "tests\resources\radar\cninfo-688111-financial-order-evidence.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_ttm.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_ttm_integration.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_facts.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_fact_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_facts_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\interim_ttm.py", "tests\resources\radar\cninfo-688111-financial-order-evidence.json")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_ttm.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_ttm_integration.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_facts.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_fact_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_facts_cli.py"
         continue
     }
-    if ($path -eq "src\radar\stocks\research_candidates.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_candidates.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -eq "src\stock_robot\domains\stock\research\research_candidates.py") {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_candidates.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -eq "src\radar\stocks\manual_review_packet.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_manual_review_packet.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
+    if ($path -eq "src\stock_robot\domains\radar\stocks\manual_review_packet.py") {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_manual_review_packet.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
         continue
     }
-    if ($path -eq "src\radar\stocks\turnover_source.py") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_turnover_source.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_market_history.py"
+    if ($path -eq "src\stock_robot\domains\stock\research\turnover_source.py") {
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_turnover_source.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_market_history.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\dividend_collect.py", "src\radar\stocks\dividend_source.py", "src\radar\stocks\dividend_structured.py", "tests\resources\radar\cninfo-600900-dividend-history.json", "tests\resources\radar\eastmoney-600900-dividend-history.json", "tests\resources\radar\eastmoney-600036-dividend-history.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_dividend_structured.py"
+    if ($path -in @("src\stock_robot\domains\stock\dividend\dividend_collect.py", "src\stock_robot\domains\stock\dividend\dividend_source.py", "src\stock_robot\domains\stock\dividend\dividend_structured.py", "tests\resources\radar\cninfo-600900-dividend-history.json", "tests\resources\radar\eastmoney-600900-dividend-history.json", "tests\resources\radar\eastmoney-600036-dividend-history.json")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_stock_dividend_structured.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\structured_financial.py", "src\radar\stocks\structured_collect.py", "src\radar\stocks\structured_screen.py", "src\stock_robot\stock_structured_financial.py", "src\stock_robot\stock_structured_admission.py", "tests\resources\radar\eastmoney-structured-financial-samples.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_financial.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_collect.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_screen.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_screen_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_structured_admission.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\structured_financial.py", "src\stock_robot\domains\stock\financial\structured_collect.py", "src\stock_robot\domains\stock\financial\structured_screen.py", "src\stock_robot\domains\stock\financial\stock_structured_financial.py", "src\stock_robot\domains\stock\financial\stock_structured_admission.py", "tests\resources\radar\eastmoney-structured-financial-samples.json")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_financial.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_collect.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_screen.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_screen_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_structured_admission.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\financial_facts.py", "src\stock_robot\stock_financial_facts.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_ttm.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_ttm_integration.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_facts.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_fact_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_facts_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_financial_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\financial_facts.py", "src\stock_robot\domains\stock\financial\stock_financial_facts.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_ttm.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_ttm_integration.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_facts.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_fact_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_facts_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_financial_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\research_store.py", "src\stock_robot\stock_research.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_ttm.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_ttm_integration.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_facts.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_fact_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_financial_facts_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_evaluation_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_membership_drafts.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_archive_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_store.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_documents.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_research_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_store.py"
+    if ($path -in @("src\stock_robot\domains\stock\research\research_store.py", "src\stock_robot\domains\stock\research\stock_research.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_ttm.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_ttm_integration.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_facts.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_fact_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_financial_facts_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/screening/test_stock_evaluation_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_membership_drafts.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_archive_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_store.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_documents.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/research/test_stock_research_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_store.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\annual_batch.py", "src\stock_robot\stock_annual_collect.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_batch.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_reparse.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_collect_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_reparse_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\annual_batch.py", "src\stock_robot\domains\stock\financial\stock_annual_collect.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_batch.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_reparse.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_collect_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_reparse_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\annual_reparse.py", "src\stock_robot\stock_annual_reparse.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_reparse.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_reparse_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_collect_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\annual_reparse.py", "src\stock_robot\domains\stock\financial\stock_annual_reparse.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_reparse.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_reparse_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_collect_cli.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\financial_extract.py", "src\stock_robot\financial_documents.py", "tests\resources\radar\cypc-600900-2025-annual-summary.txt", "tests\resources\radar\cninfo-000333-2025-annual-data.txt", "tests\resources\radar\cninfo-000100-2025-annual-data.txt")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_financial_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_annual_reparse.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_documents.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_financial_documents_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_review_packet.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_workflow.py"
+    if ($path -in @("src\stock_robot\domains\stock\financial\financial_extract.py", "src\stock_robot\domains\stock\financial\financial_documents.py", "tests\resources\radar\cypc-600900-2025-annual-summary.txt", "tests\resources\radar\cninfo-000333-2025-annual-data.txt", "tests\resources\radar\cninfo-000100-2025-annual-data.txt")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_financial_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_annual_reparse.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_documents.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_financial_documents_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_review_packet.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_workflow.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\dividend_review.py", "src\stock_robot\dividend_workflow.py")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_review_packet.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_workflow.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_research_cli.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_materials.py"
+    if ($path -in @("src\stock_robot\domains\stock\dividend\dividend_review.py", "src\stock_robot\domains\stock\dividend\dividend_workflow.py")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_review_packet.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_workflow.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_research_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_materials.py"
         continue
     }
-    if ($path -in @("src\radar\stocks\announcement_discovery.py", "src\radar\stocks\dividend_extract.py", "src\stock_robot\dividend_documents.py", "tests\resources\radar\cninfo-000100-interim-titles.json")) {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_documents.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_announcement_discovery.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_dividend_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_documents_cli.py"
+    if ($path -in @("src\stock_robot\domains\stock\archive\announcement_discovery.py", "src\stock_robot\domains\stock\dividend\dividend_extract.py", "src\stock_robot\domains\stock\dividend\dividend_documents.py", "tests\resources\radar\cninfo-000100-interim-titles.json")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_documents.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_announcement_discovery.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_stock_dividend_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_documents_cli.py"
         continue
     }
-    if ($path.StartsWith("src\stock_robot\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path -like "src\stock_robot\*.py" -and $path.Split("\").Length -eq 3) {
         Add-UniqueTarget $testTargets "tests/test_cli.py"
         Add-UniqueTarget $testTargets "tests/test_cli_index.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_collector_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_collector_cli.py"
         continue
     }
-    if ($path -in @("src\api\stock_radar.py", "src\radar\stocks\web_queries.py", "src\radar\stocks\update_service.py")) {
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_update_service.py"
-        Add-UniqueTarget $testTargets "tests/api/test_radar_pools.py"
-        Add-UniqueTarget $testTargets "tests/api/test_app.py"
+    if ($path -in @("src\stock_robot\interfaces\api\stock_radar.py", "src\stock_robot\domains\radar\stocks\web_queries.py", "src\stock_robot\domains\radar\stocks\update_service.py")) {
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management.py"
+        Add-UniqueTarget $testTargets "tests/domains/radar/test_stock_update_service.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_radar_pools.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_app.py"
         continue
     }
-    if ($path -in @("src\api\static\js\radar-task-window.js", "src\api\static\js\radar-stock-tasks.js")) {
-        Add-UniqueTarget $testTargets "tests/api/test_radar_task_window.py"
-        Add-UniqueTarget $testTargets "tests/api/test_radar_update_ui.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_task_ui.py"
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management_ui.py"
+    if ($path -in @("src\stock_robot\interfaces\api\static\js\radar-task-window.js", "src\stock_robot\interfaces\api\static\js\radar-stock-tasks.js")) {
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_radar_task_window.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_radar_update_ui.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_task_ui.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management_ui.py"
         continue
     }
-    if ($path -eq "src\api\static\js\radar-stock-view.js") {
-        Add-UniqueTarget $testTargets "tests/api/test_stock_radar_management_ui.py"
-        Add-UniqueTarget $testTargets "tests/api/test_radar_pools_ui.py"
-        Add-UniqueTarget $testTargets "tests/api/test_static.py"
+    if ($path -eq "src\stock_robot\interfaces\api\static\js\radar-stock-view.js") {
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_stock_radar_management_ui.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_radar_pools_ui.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_static.py"
         continue
     }
     if ($path -eq "tests\resources\radar\cninfo-000333-announcements-empty.json" -or
         $path -like "tests\resources\radar\*-implementation.txt") {
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_documents.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_interim_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_announcement_discovery.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_stock_dividend_extract.py"
-        Add-UniqueTarget $testTargets "tests/radar/test_dividend_documents_cli.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_documents.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/financial/test_stock_interim_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/archive/test_stock_announcement_discovery.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_stock_dividend_extract.py"
+        Add-UniqueTarget $testTargets "tests/domains/stock/dividend/test_dividend_documents_cli.py"
         continue
     }
     if ($path -eq "tests\resources\data\ths-688836-financial-precision.json") {
-        Add-UniqueTarget $testTargets "tests/data/test_ths_financial_precision.py"
-        Add-UniqueTarget $testTargets "tests/data/test_financial_metrics.py"
+        Add-UniqueTarget $testTargets "tests/data/providers/test_ths_financial_precision.py"
+        Add-UniqueTarget $testTargets "tests/data/processing/test_financial_metrics.py"
         continue
     }
     if ($path -like "tests\resources\data\a-financial-sina-*.json") {
-        Add-UniqueTarget $testTargets "tests/data/test_a_financial_sources.py"
+        Add-UniqueTarget $testTargets "tests/data/providers/test_a_financial_sources.py"
         Add-UniqueTarget $testTargets "tests/core/test_financial_cache_facts.py"
         continue
     }
@@ -446,27 +452,30 @@ foreach ($file in $changedFiles) {
         $resourceParts = $path.Split("\")
         $resourceTests = if ($resourceParts.Count -ge 4) { Join-Path "tests" $resourceParts[2] } else { "" }
         if ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "hk_stock_connect") {
-            Add-UniqueTarget $testTargets "tests\data\test_hk_stock_connect.py"
+            Add-UniqueTarget $testTargets "tests\data\providers\test_hk_stock_connect.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "hk_hsics") {
-            Add-UniqueTarget $testTargets "tests\data\test_hk_hsics_industry.py"
+            Add-UniqueTarget $testTargets "tests\data\providers\test_hk_hsics_industry.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "industry") {
-            Add-UniqueTarget $testTargets "tests\data\test_peer_comparison.py"
+            Add-UniqueTarget $testTargets "tests\data\providers\test_peer_comparison.py"
             Add-UniqueTarget $testTargets "tests\analysis\test_industry_comparison.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "hk") {
-            Add-UniqueTarget $testTargets "tests\data\test_hk_bank_currency.py"
+            Add-UniqueTarget $testTargets "tests\data\providers\test_hk_bank_currency.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "valuation") {
-            Add-UniqueTarget $testTargets "tests/data/test_a_valuation_history.py"
+            Add-UniqueTarget $testTargets "tests/data/providers/test_a_valuation_history.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "us_sec") {
-            Add-UniqueTarget $testTargets "tests/data/test_us_sec.py"
+            Add-UniqueTarget $testTargets "tests/data/providers/test_us_sec.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "us_operating") {
-            Add-UniqueTarget $testTargets "tests\data\test_us_operating.py"
+            Add-UniqueTarget $testTargets "tests\data\providers\test_us_operating.py"
         } elseif ($resourceParts.Count -ge 4 -and $resourceParts[2] -eq "report") {
             Add-UniqueTarget $testTargets "tests/report"
-            Add-UniqueTarget $testTargets "tests/api/test_app.py"
+            Add-UniqueTarget $testTargets "tests/interfaces/api/test_app.py"
             if ($path -eq "tests\resources\report\qq-00700-unavailable-report.md") {
-                Add-UniqueTarget $testTargets "tests/api/test_report_library_api.py"
+                Add-UniqueTarget $testTargets "tests/interfaces/api/test_report_library_api.py"
                 Add-UniqueTarget $testTargets "tests/test_hk_live_regression.py"
             }
+        } elseif ($resourceParts[2] -in @("index", "gold", "radar")) {
+            Add-UniqueTarget $testTargets "tests/domains/$($resourceParts[2])"
+            if ($resourceParts[2] -eq "radar") { Add-UniqueTarget $testTargets "tests/domains/stock" }
         } elseif ($resourceTests -and (Test-Path -LiteralPath $resourceTests -PathType Container)) {
             Add-UniqueTarget $testTargets $resourceTests
         } else {
@@ -482,109 +491,110 @@ foreach ($file in $changedFiles) {
         }
         continue
     }
-    if ($path.StartsWith("src\api\static\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/api/test_static.py"
-        Add-UniqueTarget $testTargets "tests/api/test_structured_commentary_static.py"
-        Add-UniqueTarget $testTargets "tests/api/test_radar_pools_ui.py"
+    if ($path.StartsWith("src\stock_robot\interfaces\api\static\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_static.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_structured_commentary_static.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_radar_pools_ui.py"
         continue
     }
-    if ($path.StartsWith("src\api\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/api"
+    if ($path.StartsWith("src\stock_robot\interfaces\api\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/interfaces/api"
         continue
     }
-    if ($path.StartsWith("src\report\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path.StartsWith("src\stock_robot\report\", [StringComparison]::OrdinalIgnoreCase)) {
         Add-UniqueTarget $testTargets "tests/report"
-        Add-UniqueTarget $testTargets "tests/api/test_app.py"
-        Add-UniqueTarget $testTargets "tests/api/test_static.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_app.py"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_static.py"
         continue
     }
-    if ($path.StartsWith("src\maintenance\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path.StartsWith("src\stock_robot\maintenance\", [StringComparison]::OrdinalIgnoreCase)) {
         Add-UniqueTarget $testTargets "tests/maintenance"
-        Add-UniqueTarget $testTargets "tests/api"
+        Add-UniqueTarget $testTargets "tests/interfaces/api"
         continue
     }
-    if ($path.StartsWith("src\index\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/index"
-        Add-UniqueTarget $testTargets "tests/api/test_app.py"
-        if ($path -in @("src\index\commentary.py", "src\index\archives.py", "src\index\collection_budget.py", "src\index\request_cache.py", "src\index\news.py")) {
-            Add-UniqueTarget $testTargets "tests/api/test_report_library.py"
-            Add-UniqueTarget $testTargets "tests/agent/test_pipeline_tools.py"
-            Add-UniqueTarget $testTargets "tests/api/test_index_report_refinement_static.py"
+    if ($path.StartsWith("src\stock_robot\domains\index\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/domains/index"
+        Add-UniqueTarget $testTargets "tests/interfaces/api/test_app.py"
+        if ($path -in @("src\stock_robot\domains\index\commentary.py", "src\stock_robot\domains\index\archives.py", "src\stock_robot\domains\index\collection_budget.py", "src\stock_robot\domains\index\request_cache.py", "src\stock_robot\domains\index\news.py")) {
+            Add-UniqueTarget $testTargets "tests/interfaces/api/test_report_library.py"
+            Add-UniqueTarget $testTargets "tests/ai/agent/test_pipeline_tools.py"
+            Add-UniqueTarget $testTargets "tests/interfaces/api/test_index_report_refinement_static.py"
         }
         continue
     }
-    if ($path.StartsWith("src\radar\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/radar"
+    if ($path.StartsWith("src\stock_robot\domains\stock\")) {
+        Add-UniqueTarget $testTargets "tests/domains/stock"
+        Add-UniqueTarget $testTargets "tests/domains/radar"
         continue
     }
-    if ($path -eq "src\data\akshare.py") {
+    if ($path.StartsWith("src\stock_robot\domains\radar\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/domains/radar"
+        continue
+    }
+    if ($path -eq "src\stock_robot\data\providers\akshare.py") {
         Add-UniqueTarget $testTargets "tests/data"
         Add-UniqueTarget $testTargets "tests/core"
         Add-UniqueTarget $testTargets "tests/report"
         continue
     }
-    if ($path -in @("src\data\base.py", "src\data\schemas.py", "src\data\collection_policies.py", "src\data\collection_state.py", "src\data\hk_hsics_peers.py")) {
+    if ($path -in @("src\stock_robot\data\base.py", "src\stock_robot\data\schemas.py", "src\stock_robot\data\collection_policies.py", "src\stock_robot\data\collection_state.py", "src\stock_robot\data\providers\hk_hsics_peers.py")) {
         Add-UniqueTarget $testTargets "tests/data"
         Add-UniqueTarget $testTargets "tests/core"
         continue
     }
-    if ($path -eq "src\data\validation.py") {
+    if ($path -eq "src\stock_robot\data\processing\validation.py") {
         Add-UniqueTarget $testTargets "tests/core/test_financial_cache_facts.py"
         Add-UniqueTarget $testTargets "tests/core/test_pipeline.py"
         Add-UniqueTarget $testTargets "tests/report"
         continue
     }
-    if ($path.StartsWith("src\data\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path.StartsWith("src\stock_robot\data\", [StringComparison]::OrdinalIgnoreCase)) {
         Add-UniqueTarget $testTargets "tests/data"
         continue
     }
-    if ($path.StartsWith("src\llm\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/llm"
+    if ($path.StartsWith("src\stock_robot\ai\llm\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/ai/llm"
         continue
     }
-    if ($path.StartsWith("src\agent\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/agent"
+    if ($path.StartsWith("src\stock_robot\ai\agent\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/ai/agent"
         continue
     }
-    if ($path.StartsWith("src\backtest\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path.StartsWith("src\stock_robot\backtest\", [StringComparison]::OrdinalIgnoreCase)) {
         Add-UniqueTarget $testTargets "tests/backtest"
         continue
     }
-    if ($path.StartsWith("src\analysis\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path.StartsWith("src\stock_robot\analysis\", [StringComparison]::OrdinalIgnoreCase)) {
         Add-UniqueTarget $testTargets "tests/analysis"
         continue
     }
-    if ($path -eq "src\core\collection_contract.py") {
+    if ($path -eq "src\stock_robot\core\collection_contract.py") {
         Add-UniqueTarget $testTargets "tests/core"
         Add-UniqueTarget $testTargets "tests/data"
         Add-UniqueTarget $testTargets "tests/test_data_entrypoints.py"
         continue
     }
-    if ($path -in @("src\core\resilient_collection.py", "src\core\pipeline.py")) {
+    if ($path -in @("src\stock_robot\core\resilient_collection.py", "src\stock_robot\core\pipeline.py")) {
         Add-UniqueTarget $testTargets "tests/core"
         Add-UniqueTarget $testTargets "tests/data"
         Add-UniqueTarget $testTargets "tests/report"
-        Add-UniqueTarget $testTargets "tests/agent"
+        Add-UniqueTarget $testTargets "tests/ai/agent"
         continue
     }
-    if ($path.StartsWith("src\core\", [StringComparison]::OrdinalIgnoreCase)) {
+    if ($path.StartsWith("src\stock_robot\core\", [StringComparison]::OrdinalIgnoreCase)) {
         Add-UniqueTarget $testTargets "tests/core"
         continue
     }
-    if ($path.StartsWith("src\utils\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/utils"
+    if ($path.StartsWith("src\stock_robot\interfaces\push\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/interfaces/push"
         continue
     }
-    if ($path.StartsWith("src\push\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/push"
+    if ($path.StartsWith("src\stock_robot\interfaces\mcp\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/interfaces/mcp"
         continue
     }
-    if ($path.StartsWith("src\mcp\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/mcp"
-        continue
-    }
-    if ($path.StartsWith("src\rag\", [StringComparison]::OrdinalIgnoreCase)) {
-        Add-UniqueTarget $testTargets "tests/rag"
+    if ($path.StartsWith("src\stock_robot\ai\rag\", [StringComparison]::OrdinalIgnoreCase)) {
+        Add-UniqueTarget $testTargets "tests/ai/rag"
         continue
     }
     if ($path.StartsWith("src\", [StringComparison]::OrdinalIgnoreCase) -or $path.StartsWith("scripts\", [StringComparison]::OrdinalIgnoreCase)) {
@@ -642,14 +652,14 @@ try {
     $env:PYTHONPATH = "$(Join-Path $repositoryRoot 'src');$repositoryRoot"
     New-Item -ItemType Directory -Path $runDirectory -Force | Out-Null
     if ($pythonTargets.Count -gt 0 -or $testTargets.Count -gt 0) {
-        if (-not (Test-Path -LiteralPath $pythonPath)) { throw "未找到项目 Python：$pythonPath。请先执行 .\scripts\bootstrap-dev.ps1。" }
+        if (-not (Test-Path -LiteralPath $pythonPath)) { throw "未找到项目 Python：$pythonPath。请先执行 .\scripts\dev\bootstrap-dev.ps1。" }
         $pyrightConfig = Join-Path $runDirectory "pyrightconfig.json"
-        & $pythonPath (Join-Path $repositoryRoot "scripts/verify-runtime.py") --root $repositoryRoot --runtime $venvRoot --output $pyrightConfig
+        & $pythonPath (Join-Path $repositoryRoot "scripts/verify/verify-runtime.py") --root $repositoryRoot --runtime $venvRoot --output $pyrightConfig
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($pythonTargets.Count -gt 0) {
         foreach ($toolPath in @($ruffPath, $pyrightPath)) {
-            if (-not (Test-Path -LiteralPath $toolPath)) { throw "未找到开发工具：$toolPath。请先执行 .\scripts\bootstrap-dev.ps1。" }
+            if (-not (Test-Path -LiteralPath $toolPath)) { throw "未找到开发工具：$toolPath。请先执行 .\scripts\dev\bootstrap-dev.ps1。" }
         }
         & $ruffPath check @pythonTargets
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -657,7 +667,7 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     } else { Write-Host "本次没有 Python 改动，跳过 Ruff 与 Pyright。" }
     if ($requiresFullSuite -or $pythonTargets.Count -gt 0) {
-        & $pythonPath (Join-Path $repositoryRoot "scripts/check-data-entrypoints.py")
+        & $pythonPath (Join-Path $repositoryRoot "scripts/verify/check-data-entrypoints.py")
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
     if ($testTargets.Count -gt 0) {

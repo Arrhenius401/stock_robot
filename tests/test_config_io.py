@@ -1,7 +1,7 @@
 """配置写入的 Windows 原子替换重试。"""
 import os
 
-from utils.config import Config
+from stock_robot.core.config import Config
 
 
 def test_config_save_retries_transient_permission_error(tmp_path, monkeypatch):
@@ -16,7 +16,7 @@ def test_config_save_retries_transient_permission_error(tmp_path, monkeypatch):
             raise PermissionError("temporarily locked")
         return real_replace(source, target)
 
-    monkeypatch.setattr("utils.config.os.replace", flaky_replace)
+    monkeypatch.setattr("stock_robot.core.config.os.replace", flaky_replace)
     config.set("llm.temperature", 0.1)
 
     assert attempts >= 2

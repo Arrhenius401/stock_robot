@@ -3,10 +3,13 @@ from copy import deepcopy
 
 import pytest
 
-from data.peer_comparison_rules import normalize_financial_rows, period_comparison
-from data.schemas import AnalysisContext, AnalysisResult
-from report.builder import ReportBuilder
-from report.payload import build_stock_payload
+from stock_robot.data.processing.peer_comparison_rules import (
+    normalize_financial_rows,
+    period_comparison,
+)
+from stock_robot.data.schemas import AnalysisContext, AnalysisResult
+from stock_robot.report.builder import ReportBuilder
+from stock_robot.report.payload import build_stock_payload
 
 
 def comparison_sample():

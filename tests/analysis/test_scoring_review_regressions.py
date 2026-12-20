@@ -3,11 +3,11 @@ from datetime import date
 
 import pytest
 
-from analysis.config_loader import ConfigLoader
-from analysis.financial import FinancialAnalyzer
-from analysis.valuation import ValuationAnalyzer
-from data.enrichers.valuation_enricher import ValuationEnricher
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.financial import FinancialAnalyzer
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.data.processing.enrichers.valuation_enricher import ValuationEnricher
+from stock_robot.data.schemas import (
     AnalysisContext,
     DimensionSufficiency,
     EnrichedIndustry,
@@ -17,9 +17,9 @@ from data.schemas import (
     SufficiencyLevel,
     ValuationData,
 )
-from report.builder import ReportBuilder
-from report.formatter import format_metrics
-from report.payload import build_stock_payload
+from stock_robot.report.builder import ReportBuilder
+from stock_robot.report.formatter import format_metrics
+from stock_robot.report.payload import build_stock_payload
 
 
 @pytest.mark.parametrize("classification", ["Conglomerates", "无财报"])

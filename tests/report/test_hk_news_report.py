@@ -1,17 +1,17 @@
 """港股旧检索参考兼容及新五维质量边界。"""
 from datetime import datetime, timedelta, timezone
 
-from analysis.sentiment import SentimentAnalyzer
-from data.enrichers.sentiment_enricher import SentimentEnricher
-from data.schemas import (
+from stock_robot.analysis.sentiment import SentimentAnalyzer
+from stock_robot.data.processing.enrichers.sentiment_enricher import SentimentEnricher
+from stock_robot.data.schemas import (
     AnalysisContext,
     HKNewsItem,
     HKNewsLink,
     HKNewsSnapshot,
     NewsData,
 )
-from report.payload import build_stock_payload
-from report.quality import build_data_quality
+from stock_robot.report.payload import build_stock_payload
+from stock_robot.report.quality import build_data_quality
 
 NOW = datetime.now(timezone(timedelta(hours=8)))
 

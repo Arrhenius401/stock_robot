@@ -2,9 +2,9 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from analysis.valuation import ValuationAnalyzer
-from data.enrichers.valuation_enricher import ValuationEnricher
-from data.schemas import AnalysisContext, PriceData, ValuationData
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.data.processing.enrichers.valuation_enricher import ValuationEnricher
+from stock_robot.data.schemas import AnalysisContext, PriceData, ValuationData
 
 
 def context(count=260):
@@ -46,7 +46,7 @@ def test_valuation_analyzer_exposes_ps_and_long_window():
 
 
 def test_missing_ps_is_derived_from_market_cap_and_ttm_revenue():
-    from data.schemas import FinancialData
+    from stock_robot.data.schemas import FinancialData
 
     rows = [
         FinancialData(symbol="600519", fiscal_quarter=date(2024, 12, 31),
@@ -78,5 +78,5 @@ def test_verified_eastmoney_shares_take_priority_without_network(mocker):
     ctx.valuation_data.total_shares = 1250081601
     ctx.valuation_data.total_shares_as_of = ctx.valuation_data.date
     ctx.valuation_data.total_shares_source = "东财日频估值历史"
-    mocker.patch("data.enrichers.valuation_enricher.get_total_shares_result", side_effect=AssertionError("不应联网"))
+    mocker.patch("stock_robot.data.processing.enrichers.valuation_enricher.get_total_shares_result", side_effect=AssertionError("不应联网"))
     assert ValuationEnricher()._get_total_shares(ctx, 100, 100) == 1250081601

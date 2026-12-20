@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-from analysis.financial_trends import build_financial_trends
-from data.schemas import FinancialData
+from stock_robot.analysis.financial_trends import build_financial_trends
+from stock_robot.data.schemas import FinancialData
 
 
 def period(day, **values):
@@ -15,7 +15,7 @@ def period(day, **values):
     row = FinancialData(**(defaults | values))
     row.financial_source = "同花顺报告期原币"
     row.field_precision = {k: "source_native" for k in values if hasattr(row, k)}
-    from data.ths_financial import attach_positions
+    from stock_robot.data.providers.ths_financial import attach_positions
 
     attach_positions(row)
     for pos in row.field_positions.values():
@@ -173,8 +173,8 @@ def test_hk_non_calendar_fiscal_year_uses_actual_start_and_does_not_require_quar
 
 
 def test_analyzer_attaches_templates_without_changing_scores_or_input():
-    from analysis.financial import FinancialAnalyzer
-    from report.scoring import compute_score_summary
+    from stock_robot.analysis.financial import FinancialAnalyzer
+    from stock_robot.report.scoring import compute_score_summary
     from tests.analysis.test_financial import make_ctx
 
     rows = [period(f"{y}-06-30", revenue=v, net_profit=v / 10, roe=.1,
@@ -205,12 +205,12 @@ def test_growth_overflow_is_not_a_trend_fact():
 
 @pytest.mark.parametrize(("provider", "market"), [("claude", "a-shares"), ("openai", "hk")])
 def test_existing_single_ai_call_consumes_fixed_facts(provider, market, tmp_path):
-    from analysis.financial import FinancialAnalyzer
-    from core.pipeline import Pipeline
-    from core.registry import Registry
+    from stock_robot.analysis.financial import FinancialAnalyzer
+    from stock_robot.core.config import Config
+    from stock_robot.core.pipeline import Pipeline
+    from stock_robot.core.registry import Registry
     from tests.analysis.test_financial import make_ctx
     from tests.core.test_pipeline import CountingLLM
-    from utils.config import Config
 
     config = Config(config_dir=tmp_path)
     config.data["analysis"]["extra_enabled"] = True
@@ -233,9 +233,9 @@ def test_existing_single_ai_call_consumes_fixed_facts(provider, market, tmp_path
 
 
 def test_metadata_survives_existing_pipeline_cache(tmp_path):
-    from core.pipeline import Pipeline
-    from core.registry import Registry
-    from utils.config import Config
+    from stock_robot.core.config import Config
+    from stock_robot.core.pipeline import Pipeline
+    from stock_robot.core.registry import Registry
 
     pipeline = Pipeline(Registry(), Config(config_dir=tmp_path))
     rows = [period(f"{y}-06-30", revenue=v) for y, v in [(2025, 100), (2026, 150)]]
@@ -254,7 +254,7 @@ def test_recent_yoy_sequence_never_crosses_source_or_currency():
 
 
 def test_legacy_unknown_basis_cannot_leak_yoy_through_old_summary():
-    from analysis.financial import FinancialAnalyzer
+    from stock_robot.analysis.financial import FinancialAnalyzer
     from tests.analysis.test_financial import make_ctx
 
     rows = [FinancialData(symbol="688326", fiscal_quarter=date(y, 6, 30), revenue=v)
@@ -265,7 +265,7 @@ def test_legacy_unknown_basis_cannot_leak_yoy_through_old_summary():
 
 
 def test_leap_day_real_entry_and_ratio_overflow_are_safe():
-    from analysis.financial import FinancialAnalyzer
+    from stock_robot.analysis.financial import FinancialAnalyzer
     from tests.analysis.test_financial import make_ctx
 
     rows = [period("2024-02-29", roe=1e308), period("2023-02-28", roe=-1e308)]

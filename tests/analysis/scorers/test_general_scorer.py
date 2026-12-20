@@ -7,9 +7,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
 
-from analysis.config_loader import ConfigLoader
-from analysis.scorers.general import GeneralScorer, calculate_macd
-from data.schemas import (
+from stock_robot.analysis.config_loader import ConfigLoader
+from stock_robot.analysis.scorers.general import GeneralScorer, calculate_macd
+from stock_robot.data.schemas import (
     AnalysisContext,
     EnrichedSentiment,
     FinancialData,
@@ -18,7 +18,7 @@ from data.schemas import (
     ValuationData,
 )
 
-CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "src" / "analysis" / "config"
+CONFIG_DIR = Path(__file__).parent.parent.parent.parent / "src" / "stock_robot" / "analysis" / "config"
 
 
 class TestGeneralScorerFinancial:

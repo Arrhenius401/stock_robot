@@ -1,15 +1,15 @@
 """报告与真实模型调用入口的 P0 契约回归。"""
 import pytest
 
-from analysis.valuation import ValuationAnalyzer
-from core.pipeline import Pipeline
-from core.registry import Registry
-from data.schemas import AnalysisResult
-from llm.base import LLMBackend
-from report.builder import ReportBuilder, _md_table
+from stock_robot.ai.llm.base import LLMBackend
+from stock_robot.analysis.valuation import ValuationAnalyzer
+from stock_robot.core.config import Config
+from stock_robot.core.pipeline import Pipeline
+from stock_robot.core.registry import Registry
+from stock_robot.data.schemas import AnalysisResult
+from stock_robot.report.builder import ReportBuilder, _md_table
 from tests.analysis.test_valuation_validity import CONFIG, context
 from tests.report.test_peer_comparison import comparison_sample
-from utils.config import Config
 
 
 @pytest.mark.parametrize("provider,market", [("openai", "a-shares"), ("claude", "hk")])

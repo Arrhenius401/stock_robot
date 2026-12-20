@@ -3,13 +3,13 @@ from typing import Literal
 
 import pytest
 
-from data.schemas import (
+from stock_robot.data.schemas import (
     AnalysisContext,
     AnalysisResult,
     DimensionSufficiency,
     SufficiencyLevel,
 )
-from report.quality import build_data_quality
+from stock_robot.report.quality import build_data_quality
 
 
 def context():
