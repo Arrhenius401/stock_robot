@@ -335,6 +335,82 @@ def _valuation(rows: dict[int, tuple[str, str]], data: Facts) -> None:
         )
 
 
+def _context(
+    rows: dict[int, tuple[str, str]],
+    gaps: dict[int, tuple[str, str]],
+    periods: list[Period],
+    data: Facts,
+) -> None:
+    """补充本股能核实的事实。保留同行不足的状态，不套用沪深 300 交易条件。"""
+    if not periods or periods[0].profit is None:
+        return
+    current = periods[0]
+    profit = current.profit
+    assert profit is not None
+    group = history(periods)
+    span = ""
+    if len(group) >= 2:
+        span = f"最近 {len(group)} 个财年同期中有 {sum(p.profit > 0 for p in group)} 期盈利。"
+    rows[42] = (
+        "仅核对盈利事实",
+        f"本期利润 {money(profit, current.currency)}。"
+        + span
+        + "未据此评定长期经营质量。",
+    )
+    # 银行、保险需要资本与流动性指标。没有行业信息时不推断现金覆盖能力。
+    known_industry = bool(
+        data.peers
+        and data.peers.symbol == data.security.symbol
+        and data.peers.market == data.security.market
+        and data.peers.industry
+        and data.day == data.peers.day == data.cutoff
+    )
+    if not known_industry:
+        quality = "同行分类未核实，不用经营现金流推断估值是否合理。"
+    elif data.peers and data.peers.use_roe:
+        quality = "需另查资本约束和资产质量。"
+    elif current.cash is None:
+        quality = "缺少同期经营现金流。"
+    elif profit > 0:
+        quality = f"本期经营现金流为利润的 {current.cash / profit:.2f} 倍。"
+    else:
+        quality = "本期利润非正，现金流与利润的比值不适合评价盈利质量。"
+    source = rows if 21 in rows else gaps
+    if 21 in source:
+        title, basis = source[21]
+        source[21] = (title, quality + basis)
+    concerns = []
+    if profit <= 0:
+        concerns.append(f"本期利润 {money(profit, current.currency)}")
+    if len(group) >= 2 and group[0].profit < group[1].profit:
+        concerns.append(
+            f"利润较上年同期减少 {money(group[1].profit - group[0].profit, current.currency)}"
+        )
+    if (
+        current.cash is not None
+        and current.cash < 0
+        and known_industry
+        and data.peers
+        and not data.peers.use_roe
+    ):
+        concerns.append(f"经营净现金为 {money(current.cash, current.currency)}")
+    if 20 in rows:
+        change = rows[6][0] + "。" if 6 in rows else "缺少可比的同期经营数据。"
+        rows[22] = (
+            "仅核对估值与经营变化",
+            rows[20][0]
+            + "。"
+            + change
+            + "尚不能判断折价能否持续或是否存在低估值陷阱。",
+        )
+    rows[45] = (
+        "经营变化需复查" if concerns else "反对依据待核实",
+        "。".join(concerns) + "。这些变化不能单独决定买卖。"
+        if concerns
+        else quality + "缺少经验证的价格条件，不能排除估值风险。",
+    )
+
+
 def build_facts(data: Facts) -> str:
     """逐项列明能核实的事实。空缺、缺少可比对象与未验证规则分开。"""
     security = data.security
@@ -385,11 +461,7 @@ def build_facts(data: Facts) -> str:
             "仅核实收盘价",
             f"{data.day} 收盘 {data.close}（{currency}）{basis}。未测算合理买入价。",
         )
-    if current and current.profit is not None:
-        facts[42] = (
-            "仅核对盈利事实",
-            f"本期利润 {money(current.profit, current.currency)}。尚未结合盈利持续性和同行表现评价企业质量。",
-        )
+    _context(facts, peer_gaps, periods, data)
     if current and current.cash is not None and current.profit is not None:
         facts[34] = (
             "利润与经营现金方向相反"

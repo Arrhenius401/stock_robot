@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from time import monotonic
 from unittest.mock import Mock
 
@@ -94,6 +95,22 @@ def test_history_uses_exact_trade_dates_and_same_curve():
     assert "未对齐" in str(history_position(facts))
     facts.valuation.pe_as_of = DAY + timedelta(days=1)
     assert "市盈率" not in str(history_position(facts))
+
+
+def test_facts_separate_cash_quality_from_valuation_and_bank_constraints():
+    f = sample()
+    assert f.peers
+    f.periods[0].profit = Decimal(10)
+    f.periods[0].cash = Decimal(-5)
+    f.periods[0].revenue = Decimal(100)
+
+    def line(n):
+        return next(s for s in build_facts(f).splitlines() if s.startswith(f"| {n} |"))
+
+    assert "-0.50 倍" in line(21) and "现金流" not in line(29)
+    assert "经营净现金" in line(45) and "低估值陷阱" in line(22)
+    f.peers.industry = "银行"
+    assert "资本约束" in line(21) and "经营净现金" not in line(45)
 
 
 def test_peer_ties_matching_and_paired_growth():

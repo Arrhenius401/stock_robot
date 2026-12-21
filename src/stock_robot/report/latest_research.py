@@ -92,7 +92,7 @@ def _facts_report(
     snapshot = data.model_dump(mode="json", exclude={"fetched"})
     if data.holding:
         snapshot["holding"]["record"].pop("collected_at", None)
-    key = json_digest(["deep-facts-v9", snapshot])
+    key = json_digest(["deep-facts-v10", snapshot])
     try:
         with store.con as con:
             con.execute("""CREATE TABLE IF NOT EXISTS deep_facts (

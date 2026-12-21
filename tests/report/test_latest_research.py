@@ -53,6 +53,12 @@ def financial_row(code, period, notice):
         "TOTAL_SHARE": 100,
         "OPERATE_INCOME_PK": 500,
         "NETCASH_OPERATE_PK": 400,
+        "LD": 2.5,
+        "SD": 1.25,
+        "LIABILITY": 400,
+        "CL_TL": 50,
+        "CA_TA": 50,
+        "XJLLB": 2,
     }
 
 
@@ -297,6 +303,8 @@ def test_archive_replays_revisions_and_rejects_damage(sources, monkeypatch):
         assert len({partial, first, revised}) == 3
         original, report = restore(store, first)
         assert Report(original).build() == report and original.actions == {}
+        assert original.liquidity and original.liquidity.current_liabilities == 200
+        assert "速动比率 1.25 倍" in report["markdown"]
         con.execute("UPDATE deep_observations SET payload=x'0000' WHERE id=?", (first,))
         with pytest.raises(ValueError):
             restore(store, first)

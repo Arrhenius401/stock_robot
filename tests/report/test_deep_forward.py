@@ -186,3 +186,28 @@ def test_different_code_cannot_reuse_protocol(store, monkeypatch):
         forward.review(store, NOW)
     assert forward.start(store, NOW) != first
     assert forward.review(store, NOW)["cases"] == []
+
+
+def test_new_build_does_not_reenter_the_same_observation(store, monkeypatch):
+    from stock_robot.data.storage import deep_archive
+
+    # 用两份源码指纹模拟升级。同日同一套买卖规则，旧观察不能在新版重新入样。
+    with monkeypatch.context() as patch:
+        for module in (deep_archive, forward):
+            patch.setattr(module, "source_bundle", lambda: {"old": "source"})
+            patch.setattr(module, "BUILD", "prior")
+        old = forward.start(store, NOW)
+        first = save(store)
+        assert forward.review(store, NOW)["cases"][0]["id"] == first
+    later = NOW + timedelta(minutes=1)
+    assert forward.start(store, later) != old
+    assert save(store, day=later) != first
+    assert not forward.review(store, later)["cases"]
+    fresh = save(store, day=later, symbol="600010")
+    assert [r["id"] for r in forward.review(store, later)["cases"]] == [fresh]
+    assert (
+        store.con.execute(
+            "SELECT candidate FROM deep_observations WHERE id=?", (first,)
+        ).fetchone()[0]
+        == 1
+    )

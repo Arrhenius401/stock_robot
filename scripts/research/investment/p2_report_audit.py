@@ -5,6 +5,7 @@ import re
 import sqlite3
 import zlib
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -12,12 +13,14 @@ from typing import Any
 import pandas as pd
 
 from stock_robot.core.paths import runtime_path
+from stock_robot.data.providers.deep_research import liquidity as extract_liquidity
 from stock_robot.data.storage.deep_archive import restore, verified_payload
 from stock_robot.report.deep_facts import Facts, build_facts
 from stock_robot.report.deep_forward import Report, Store, json_digest
 
 ROOT = Path("reports/stock")
-DEST = Path("tmp/research/investment/p2_report_audit")
+BASE = Path("tmp/research/investment/p2_report_audit")
+DEST = BASE / "v2"
 FACTS = Path("tmp/deep-facts-probe/replay-audit/state/latest.sqlite")
 FIRST = "7b09b7c4487532c380db9818272e3f7c98ecd3a0a2e9a444cc96ac22f8b908bc"
 FACT_CODES = {
@@ -67,11 +70,13 @@ def status(i: int, answer: str, basis: str, full: bool) -> str:
         if i in (15, 31, 48):
             return "资料缺失"
         if i in (21, 29):
-            assert answer == "无匹配同行"
+            assert answer == ("估值匹配待核实" if i == 21 else "无匹配同行")
             return "缺少可比样本"
         if i in (12, 13, 16, 22, 32, 34, 42, 43, 44, 45, 47, 49):
             return "规则待验证"
         return "确定性计算"
+    if i in (22, 45) and answer not in ("未计算", "未评估反对依据"):
+        return "只列部分事实"
     if i in (15, 22, 23, 44, 45, 47, 48, 49):
         return "未实现该项判断"
     if "本公司缺少同期指标" in basis:
@@ -284,7 +289,7 @@ def price_check(data: Any, text: str) -> None:
         required = (spot * 1.08**4 - 4 * paid) / mult
         if skip is None:
             assert f"{ref2:.2f}、{ref4:.2f} 元" in rows(text)[42][2]
-            assert f"{required:.3f} 元" in rows(text)[42][2]
+            assert f"{required:.3f} 元" in rows(text)[44][2]
             assert f"{eps:.4f} 元" in text and f"{paid:.4f} 元" in text
         assert ref4 < spot
         scenarios.append(
@@ -304,6 +309,7 @@ def price_check(data: Any, text: str) -> None:
 
 def main() -> None:
     evidence = []
+    reports = {}
     with closing(read_only(FACTS)) as db:
         for key, created, blob, report in db.execute(
             "SELECT id,created,snapshot,markdown FROM deep_facts ORDER BY id"
@@ -322,23 +328,47 @@ def main() -> None:
             )
             old = zlib.decompress(report).decode()
             assert source.read_text("utf8") == old
-            evidence.extend(compare(code, key, old, build_facts(data), False))
+            current = build_facts(data)
+            reports[source.name] = current
+            evidence.extend(compare(code, key, old, current, False))
     # Store 会初始化表，只向内存副本传递可写连接。
     path = runtime_path(Path(".stock_robot"), "latest-research") / "latest.sqlite"
     with closing(read_only(path)) as db, closing(sqlite3.connect(":memory:")) as mem:
         db.backup(mem)
         store = Store(mem)
         data_full, saved = restore(store, FIRST)
-        regenerated = Report(data_full).build()
-        old = (ROOT / "600519-2026-12-18-latest.md").read_text("utf8")
-        assert saved == regenerated and saved["markdown"] == old
-        evidence.extend(compare("600519", FIRST, old, regenerated["markdown"], True))
         DEST.mkdir(exist_ok=True, parents=True)
-        liquidity = finance_inputs(store, data_full, DEST)
+        liquidity = finance_inputs(store, data_full, BASE)
+        # 用首份原文补充当时未进报告的字段。仅离线展示，绝不调用入组入口。
+        pinned = json.loads((BASE / f"{FIRST}-finance.json").read_bytes())
+        extra = extract_liquidity(
+            data_full.stock.snapshot, pinned["finance:600519"]["data"]
+        )
+        assert (
+            extra
+            and abs(extra.current_liabilities - liquidity[0]["current_liabilities"])
+            < 0.01
+        )
+        regenerated = Report(replace(data_full, liquidity=extra)).build()
+        for field in (
+            "decision",
+            "matches",
+            "primary",
+            "quality_review",
+            "holding_risk",
+            "dataset",
+            "as_of",
+        ):
+            assert saved[field] == regenerated[field]
+        old = saved["markdown"]
+        current = regenerated["markdown"]
+        reports["600519-2026-12-18-latest.md"] = current
+        evidence.extend(compare("600519", FIRST, old, current, True))
     df = pd.DataFrame(evidence)
-    # 逐行人工复查仅适用于这批文字。防止同一编号出现新含义时沿用旧分类。
+    # 首次审查的逐行判断对应冻结的 v1 正文。旧事实原稿还早于 v1，先对齐基线。
     columns = ["code", "key", "item", "title", "answer", "basis"]
-    assert json_digest(df[columns].astype(str).values.tolist()) == (
+    prior = pd.read_csv(BASE / "items.csv", dtype=str, keep_default_na=False)
+    assert json_digest(prior[columns].values.tolist()) == (
         "b07c89c3969fc5ac164d004ab4a90a3fe23163ee859b463a7033b02a12e27d4e"
     )
     assert (
@@ -346,16 +376,25 @@ def main() -> None:
         and len(df) == 735
         and not df.duplicated(["code", "item"]).any()
     )
-    # 只允许阶段 10 启用时逐项复核过的差异。改版后需要人工重新检查，不能静默改分母。
-    changes = df[df.changed].groupby("item").size().to_dict()
+    assert df[columns[:3]].astype(str).equals(prior[columns[:3]])
+    for col in columns[3:]:
+        df["old_" + col] = prior[col]
+    df["changed"] = (df[columns[3:]] != prior[columns[3:]]).any(axis=1)
+    changes = df[df.changed].groupby(["full", "item"]).size().to_dict()
     assert changes == {
-        **dict.fromkeys([15, 17, 22, 23, 33, *range(42, 50)], 14),
-        21: 3,
-        29: 3,
+        **dict.fromkeys([(True, i) for i in (15, 21, 22, 23, 43, 45)], 1),
+        (False, 21): 14,
+        (False, 22): 9,
+        (False, 42): 14,
+        (False, 45): 14,
     }
-    assert df.same_pair_text.sum() == 24
+    assert not df.same_pair_text.any()
     pd.DataFrame(liquidity).to_csv(DEST / "liquidity.csv", index=False)
-    price_check(data_full, old)
+    price_check(data_full, current)
+    folder = ROOT / "replay-v2"
+    folder.mkdir(exist_ok=True)
+    for filename, md in reports.items():
+        (folder / filename).write_text(md, encoding="utf8")
     df.to_csv(DEST / "items.csv", index=False)
     df.groupby(["full", "item", "status"]).size().unstack(fill_value=0).to_csv(
         DEST / "coverage.csv"

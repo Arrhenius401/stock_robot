@@ -1,6 +1,7 @@
 """在同一已校验的本地发布批次内读取个股和同日同行，不建立额外数据库。"""
 
 import csv
+import hashlib
 import json
 import logging
 import os
@@ -8,7 +9,7 @@ import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
-from math import isfinite, nan
+from math import isclose, isfinite, nan
 from pathlib import Path
 from typing import Literal
 
@@ -128,6 +129,56 @@ class Company:
 
 
 @dataclass(frozen=True)
+class Liquidity:
+    """深度报告的补充依据，随判断保存。流量为年内累计，存量为期末值。"""
+
+    digest: str
+    current_ratio: float
+    quick_ratio: float
+    current_liabilities: float
+    operating_cash: float
+
+
+def liquidity(snapshot: Snapshot, raw: list[str]) -> Liquidity | None:
+    """仅接纳构成当前快照的同一原始行，不按日期猜测版本或从其他期补数。"""
+    report = snapshot.quarters[0].report if snapshot.quarters else None
+    if not report or report.industry_type != "通用":
+        return None
+    for text in raw:
+        if hashlib.sha256(text.encode()).hexdigest() != report.digest:
+            continue
+        row = json.loads(text)
+        fields = ("LD", "SD", "LIABILITY", "CL_TL", "CA_TA", "XJLLB")
+        assets, cash = report.values.get("assets"), report.values.get("cashflow")
+        if (
+            assets is None
+            or cash is None
+            or any(isinstance(row.get(k), bool) for k in fields)
+        ):
+            return None
+        try:
+            current, quick, debts, share, portion, flow = (
+                float(row[k]) for k in fields
+            )
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return None
+        # 两个占比以百分数存储。比率勾稽不通过时仍可出原报告。
+        cl = debts * share / 100
+        if (
+            not all(
+                map(isfinite, (current, quick, cl, flow, float(cash), float(assets)))
+            )
+            or not (0 < share <= 100 and 0 <= portion <= 100 and cl > 0 and assets > 0)
+            or not 0 <= quick <= current
+            or not isclose(current, float(assets) * portion / 100 / cl, abs_tol=1e-8)
+            or not isclose(flow, float(cash) / cl, abs_tol=1e-8)
+        ):
+            return None
+        return Liquidity(report.digest, current, quick, cl, float(cash))
+    return None
+
+
+@dataclass(frozen=True)
 class ResearchData:
     stock: Company
     name: str
@@ -149,11 +200,18 @@ class ResearchData:
     invalid_months: tuple[str, ...] = ()
     suspended: tuple[str, ...] = ()
     exclusions: tuple[str, ...] = ()
+    liquidity: Liquidity | None = None
 
     def check_basis(self) -> None:
         """先核对所有身份，防止拼入另一批报告的同行或未来数据。"""
         self.stock.check_basis()
         snap = self.stock.snapshot
+        if self.liquidity and (
+            not snap.quarters
+            or not snap.quarters[0].report
+            or self.liquidity.digest != snap.quarters[0].report.digest
+        ):
+            raise NotCovered("流动性资料与本期财报版本不符。")
         if any(
             d > str(snap.as_of)
             for rows in (self.quotes, self.benchmark, self.actions or {})
@@ -294,6 +352,18 @@ def read_research(code: str, catalog: Path | None = None) -> ResearchData:
         stock, name = company(
             con, code, as_of, release, quotes.get(day, (nan, nan, nan))
         )
+        # 发布批次与最新收盘入口共用校验，仅取目标公司本期原文。
+        financial_rows = (
+            [
+                r[0]
+                for r in con.execute(
+                    "SELECT payload FROM financial_reports WHERE code=? AND period=? AND notice<?",
+                    (code, str(stock.snapshot.quarters[0].period), day),
+                )
+            ]
+            if stock.snapshot.quarters
+            else []
+        )
         peers = []
         if members and industry and industry != "未分类" and stock.snapshot.quarters:
             rows = con.execute(
@@ -333,4 +403,5 @@ def read_research(code: str, catalog: Path | None = None) -> ResearchData:
         if member
         else None,
         suspended=tuple(r[0] for r in raw["rows"] if r[0] <= day and r[6] == "0"),
+        liquidity=liquidity(stock.snapshot, financial_rows),
     )

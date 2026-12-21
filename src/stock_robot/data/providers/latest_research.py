@@ -16,6 +16,7 @@ from stock_robot.data.providers.deep_research import (
     Company,
     EvidenceScope,
     ResearchData,
+    liquidity,
     positive,
 )
 from stock_robot.data.providers.research_sources import (
@@ -498,4 +499,5 @@ class Batch:
             invalid_months=self.invalid_months(day, benchmark),
             suspended=tuple(sorted(d for d, v in quotes.items() if not v)),
             exclusions=tuple(sorted(exclusions + failed)),
+            liquidity=liquidity(stock.snapshot, target),
         )

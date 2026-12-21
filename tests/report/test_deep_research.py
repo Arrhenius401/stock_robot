@@ -1,5 +1,7 @@
 """离线报告的关键分支与资金口径。合成财报均按自然年累计。"""
 
+import hashlib
+import json
 from dataclasses import replace
 from datetime import UTC, date
 from decimal import Decimal
@@ -16,6 +18,7 @@ from stock_robot.data.providers.deep_research import (
     NotCovered,
     ResearchData,
     Security,
+    liquidity,
 )
 from stock_robot.data.storage.financial_history import QUARTERS, Report
 from stock_robot.report.deep_research import Report as DeepReport
@@ -209,6 +212,65 @@ def test_missing_history_never_implies_zero_dividend_or_usable_reference():
     assert "nan" not in DeepReport(missing).build()["markdown"].lower()
 
 
+def test_liquidity_uses_same_raw_statement_and_reconciles_cumulative_cash():
+    data = sample()
+    q, *rest = data.stock.snapshot.quarters
+    report = q.report
+    assert report
+    # 总资产 500，流动资产 250，流动负债 100，全年经营现金 80。
+    row = {
+        "LD": 2.5,
+        "SD": 1.25,
+        "LIABILITY": 200,
+        "CL_TL": 50,
+        "CA_TA": 50,
+        "XJLLB": 0.8,
+    }
+
+    def load(values):
+        text = json.dumps(values)
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        bound = replace(q, report=replace(report, digest=digest))
+        snap = replace(data.stock.snapshot, quarters=(bound, *rest))
+        return snap, liquidity(snap, ["{}", text])
+
+    snap, verified = load(row)
+    assert verified and verified.current_liabilities == 100
+    assert liquidity(snap, ["{}"]) is None
+    base = replace(data, stock=replace(data.stock, snapshot=snap))
+    full = DeepReport(replace(base, liquidity=verified)).build()
+    item = full["chapters"][2]["items"][4]
+    assert "2.50 倍" in item["evidence"] and "0.80" in item["evidence"]
+    assert (
+        item["data_status"] == "缺资料"
+        and full["decision"] == DeepReport(data).build()["decision"]
+    )
+    with pytest.raises(NotCovered, match="流动性"):
+        DeepReport(replace(data, liquidity=verified))
+    for change in ({"SD": None}, {"CL_TL": 0}, {"LD": float("inf")}, {"XJLLB": 0.08}):
+        assert load(row | change)[1] is None
+
+
+def test_required_earnings_uses_current_not_smoothed_profit():
+    # 当前每股 2 元，三年中位数每股 1 元。价格条件和反推增速的分母不同。
+    data = sample(profits=(10, 20, 40), close=24)
+    report = DeepReport(data).build()
+    rows = {int(r["number"]): r for c in report["chapters"] for r in c["items"]}
+    assert "现金流" in rows[21]["evidence"] and "现金流" not in rows[29]["evidence"]
+    assert "1.00 元" in rows[43]["evidence"]
+    expected = (24 * 1.08**4 - 4 * 0.4) / 15
+    assert f"{expected:.3f} 元" in rows[45]["evidence"]
+    assert f"{100 * (expected / 2 - 1):+.1f}%" in rows[45]["evidence"]
+    assert rows[47]["result"] == rows[49]["result"] == report["decision"]
+    # 期末以后 10 转 10，除权价不能和原每股数直接相除。
+    assert data.actions
+    changed = replace(data, actions={**data.actions, "2025-01-03": (0.0, 1.0)})
+    after = DeepReport(changed).build()
+    item = after["chapters"][-1]["items"][3]
+    assert "送转" in item["evidence"] and "累计变化" not in item["evidence"]
+    assert "增长" not in item["result"] and after["decision"] == report["decision"]
+
+
 def test_path_handles_intermediate_ex_dates_and_bonus_before_next_cash():
     days = ["2024-12-31", "2025-01-31", "2025-02-28"]
     quotes = {d: (v, 10.0, 1.0) for d, v in zip(days, [10.0, 4.0, 5.0], strict=True)}
@@ -364,19 +426,21 @@ def test_price_comparison_requires_disclosed_profit_inputs(period, notice, compa
     days = [str(date(2024, m, monthrange(2024, m)[1])) for m in range(1, 13)] + [
         "2025-01-31"
     ]
-    report = DeepReport(
-        replace(
-            data,
-            stock=replace(data.stock, snapshot=changed),
-            benchmark=dict.fromkeys(days, 1.0),
-            quotes={d: (11.0 if d == days[0] else 10.0, 9.0, 1.0) for d in days},
-        )
-    ).build()
+    aligned = replace(
+        data,
+        stock=replace(data.stock, snapshot=changed),
+        benchmark=dict.fromkeys(days, 1.0),
+        quotes={d: (11.0 if d == days[0] else 10.0, 9.0, 1.0) for d in days},
+    )
+    report = DeepReport(aligned).build()
     item = report["chapters"][3]["items"][5]
     assert "2025-01-31" in item["evidence"] and "扣非利润总额" in item["evidence"]
     if comparable:
         assert item["data_status"] == "可用" and "反向" in item["result"]
         assert "60.00%" in item["evidence"]
+        assert "按期末股数" in item["evidence"]
+        bonus = DeepReport(replace(aligned, actions={days[4]: (0.0, 0.5)})).build()
+        assert "未核实可比每股" in bonus["chapters"][3]["items"][5]["evidence"]
     else:
         assert item["data_status"] == "不可比" and "反向" not in item["result"]
         assert str(notice) in item["evidence"] and "60.00%" not in item["evidence"]

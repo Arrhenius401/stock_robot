@@ -17,7 +17,7 @@ from stock_robot.data.storage.source_files import json_digest
 # 版本随影响重算的输入格式、公式或报告实现变化而更新。
 FORMAT = "deep-input-v1"
 RULES = "five-v1"
-BUILD = "deep-report-forward-v1"
+BUILD = "deep-report-forward-v2"
 # 通过外层列表配置非有限数的无损序列化。行情缺值不能还原为零。
 _CODEC = TypeAdapter(list[ResearchData], config=ConfigDict(ser_json_inf_nan="strings"))
 

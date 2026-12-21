@@ -151,6 +151,7 @@ class Report:
         self.f = self.a.facts
         self.yield_base = nan
         self.profit_timing_gap = ""
+        self.no_match = False
 
     def put(self, i: int, result: str, evidence: str, *, met: bool | None = None):
         if met is not None:
@@ -338,10 +339,26 @@ class Report:
             100 * (1 - ratio(f.value("equity", i), f.value("assets", i)))
             for i in [4, 0]
         ]
+        detail = (
+            f"资产负债率从 {pct(debt[0])} 变为 {pct(debt[1])}。"
+            if isfinite(sum(debt))
+            else ""
+        )
+        liquid = self.data.liquidity
+        if liquid:
+            # 年内经营净现金不是期末可动用资金，流动负债也不是短期有息债务。
+            span = {3: "一季度", 6: "上半年", 9: "前三季", 12: "全年"}[
+                qs[0].period.month
+            ]
+            detail += (
+                f"期末流动比率 {liquid.current_ratio:.2f} 倍，速动比率 {liquid.quick_ratio:.2f} 倍。"
+                f"{span}经营净现金 {money(liquid.operating_cash)} 亿元，"
+                f"与期末流动负债（估算 {money(liquid.current_liabilities)} 亿元）之比为 {liquid.operating_cash / liquid.current_liabilities:.2f}。"
+            )
         self.put(
             15,
-            "短期偿债能力待核实",
-            f"资产负债率从 {pct(debt[0])} 变为 {pct(debt[1])}。缺少短债期限和受限资金明细。",
+            "短债覆盖待核实",
+            detail + "缺少短债到期表和受限资金明细，无法确认到期时有多少现金可用。",
         )
         if isfinite(v + v1):
             self.put(
@@ -351,6 +368,22 @@ class Report:
                 met=min(v, v1) >= 0,
             )
         c3.notes.append("同比增速仅比较正基数。表中 — 表示缺数据或口径不可比。")
+
+    def earnings_evidence(self) -> str:
+        """比较利润的现金兑现和同期利润率，不能把同行盈利水平当成盈利质量。"""
+        f = self.f
+        cover = ratio(f.flow("cashflow"), f.flow())
+        parts = []
+        if isfinite(cover):
+            parts.append(f"近四季经营现金流为扣非利润的 {cover:.2f} 倍。")
+        elif f.flow() <= 0:
+            parts.append("近四季扣非利润非正，不计算现金覆盖倍数。")
+        else:
+            parts.append("缺可比的近四季现金流或扣非利润。")
+        before, now = (100 * ratio(f.flow(i=i), f.flow("revenue", i)) for i in (4, 0))
+        if isfinite(before + now):
+            parts.append(f"扣非净利率从上年同期的 {pct(before)} 变为 {pct(now)}。")
+        return "".join(parts)
 
     def comparison(self):
         # 把个股估值历史与同行参考填入比较章节。样本不足时分别保留已有指标与限制说明。
@@ -405,6 +438,23 @@ class Report:
                 f"要求 PE 不高于 {a.ref_pe:.2f} 倍，PB 不高于 {a.ref_pb:.2f} 倍。",
                 met=low,
             )
+            trend = f.annual()
+            warning = (
+                "经营预警资料不全。"
+                if f.warning is None
+                else "已触发联合经营预警。"
+                if f.warning
+                else "未触发联合经营预警。"
+            )
+            if isfinite(trend):
+                warning += f"近四季扣非利润同比 {pct(trend)}。"
+            elif f.flow() <= 0:
+                warning += "近四季扣非利润非正。"
+            warning += (
+                "若利润下降快于股价，市盈率仍可能上升。"
+                if trend < 0 and f.flow() > 0
+                else "仅凭估值倍数不能排除盈利恶化风险。"
+            )
             self.put(
                 22,
                 "双低伴随经营预警"
@@ -412,7 +462,7 @@ class Report:
                 else "折价需核实"
                 if low
                 else "未满足双低条件",
-                "相对估值无法证明低估。需同时检查扣非利润、现金流及可比同行的盈利水平。",
+                f"PE {pe:.2f} 倍、PB {pb:.2f} 倍。" + warning,
             )
         peers = a.peers
         near = [
@@ -421,9 +471,16 @@ class Report:
             if abs(v.rate() - f.rate()) <= 1 and isfinite(v.company.pe + v.company.pb)
         ]
         count = f"{len(peers)} 家同期有效同行中，{len(near)} 家盈利率相差不超过 1 个百分点且 PE、PB 可用。"
-        if peers and not near and isfinite(f.rate()):
-            for i in (21, 29):
-                self.put(i, "无匹配同行", count)
+        quality = self.earnings_evidence()
+        if not near or not isfinite(pe + pb):
+            if peers and not near and isfinite(f.rate()):
+                self.no_match = True
+                self.put(29, "无匹配同行", count)
+            if isfinite(pe + a.ref_pe):
+                quality += f"PE 与同行中位数相差 {growth(pe, a.ref_pe):+.2f}%。"
+            self.put(
+                21, "估值匹配待核实", quality + "缺少可比的估值或盈利率相近的同行。"
+            )
         if near and isfinite(pe + pb):
             mid = median(v.company.pe for v in near)
             n = sum(v.company.pe < pe and v.company.pb < pb for v in near)
@@ -434,7 +491,8 @@ class Report:
                 else "匹配后仍有折价"
                 if pe < mid
                 else "匹配后无折价",
-                count
+                quality
+                + count
                 + f"匹配组 PE 中位数 {mid:.2f} 倍，本公司相差 {growth(pe, mid):+.2f}%。仅作描述。",
             )
             self.put(
@@ -589,6 +647,23 @@ class Report:
                     )
                 else:
                     change = f.annual()
+                    # 总利润方向始终单列。只在同期末股数相同且未发生送转时作每股对照。
+                    shares = f.value("shares")
+                    old_shares = f.value("shares", 4)
+                    basis = "缺可比股本或送转记录，未按每股折算。"
+                    if (
+                        isfinite(shares + old_shares)
+                        and min(shares, old_shares) > 0
+                        and data.actions is not None
+                    ):
+                        if shares == old_shares and not any(
+                            bonus
+                            for d, (_, bonus) in data.actions.items()
+                            if min(str(qs[4].period), last.start) < d <= last.end
+                        ):
+                            basis = f"两期末股数相同，按期末股数折算的每股扣非利润同比 {pct(change)}，未采用加权平均股数。"
+                        else:
+                            basis = "股数变化或期间有送转，未核实可比每股增速。"
                     self.put(
                         23,
                         "股价或利润持平"
@@ -597,7 +672,8 @@ class Report:
                         if last.price * change < 0
                         else "未出现反向变动",
                         price
-                        + f"截至 {current.period}（公告日 {current.notice}）近四季扣非利润总额同比 {pct(change)}，未按每股折算。",
+                        + f"截至 {current.period}（公告日 {current.notice}）近四季扣非利润总额同比 {pct(change)}。"
+                        + basis,
                     )
             self.put(
                 33,
@@ -792,15 +868,24 @@ class Report:
         self.put(42, review.result, evidence, met=review.qualifies)
         if isfinite(val.price() + stock.close):
             crossed = missing = 0
+            alternatives = []
             for index in range(len(a.peers)):
                 remaining = (p.multiple for j, p in enumerate(a.peers) if j != index)
                 price = replace(val, multiple=reference(remaining)).price()
                 if not isfinite(price):
                     missing += 1
-                elif (stock.close <= price) != (stock.close <= val.price()):
-                    crossed += 1
+                else:
+                    alternatives.append(price)
+                    if (stock.close <= price) != (stock.close <= val.price()):
+                        crossed += 1
+            bounds = (
+                f"可测算的四年参考价范围为 {min(alternatives):.2f} 至 {max(alternatives):.2f} 元。"
+                if alternatives
+                else ""
+            )
             ch.notes.append(
                 f"同行敏感性　逐一移除 {len(a.peers)} 家同行，{crossed} 次改变价格是否达标的判断，{missing} 次因有效同行少于 5 家无法估价。"
+                + bounds
             )
             goals = [5, 8, 10, 15]
             ch.tables.append(
@@ -834,11 +919,10 @@ class Report:
                     scenarios,
                 )
             )
-            need = (stock.close * 1.08**4 - 4 * val.dividend) / val.multiple
             self.put(
                 43,
                 "满足四年测算目标" if stock.close <= val.price() else "高于四年参考价",
-                f"观察价 {stock.close:.2f} 元，两年和四年年化 8% 参考价分别为 {val.price(2):.2f}、{val.price():.2f} 元。四年折价 {pct(100 * (1 - stock.close / val.price()))}，维持股息与倍数需期末每股盈利 {max(0, need):.3f} 元。",
+                f"收盘价 {stock.close:.2f} 元。按股本不变、基准每股扣非盈利 {val.eps:.2f} 元、年股息 {val.dividend:.2f} 元和期末估值 {val.multiple:.2f} 倍测算，两年和四年年化 8% 参考价分别为 {val.price(2):.2f}、{val.price():.2f} 元。",
                 met=stock.close <= val.price(),
             )
             ch.notes.append(
@@ -878,13 +962,40 @@ class Report:
             risks.append("滚动扣非利润下滑")
         if stock.close > val.price():
             risks.append("价格高于四年参考价")
+        headline = risks[0] if risks else "风险尚难量化"
         if isfinite(val.price() + stock.close):
+            if not risks:
+                headline = "复核盈利与估值假设"
+            # 当前盈利可能高于估价采用的三年中位数。反推增长要从实际每股盈利出发。
+            actual = ratio(f.flow(), f.value("shares"))
+            need = (stock.close * 1.08**4 - 4 * val.dividend) / val.multiple
+            # 期末后已除权时，收盘价与旧股数对应的每股盈利不可直接比较。
+            period = str(stock.snapshot.quarters[0].period)
+            if any(
+                bonus
+                for day, (_, bonus) in (self.data.actions or {}).items()
+                if day > period
+            ):
+                headline = "股本变化，需复核估价"
+                risks.append(
+                    "财报期末后有送转，第 43 项仍按原股本假设测算，不用除权后的股价推算盈利增幅"
+                )
+            elif need > 0 and actual > 0:
+                gap = growth(need, actual)
+                if headline == "滚动扣非利润下滑" and gap > 0:
+                    headline = f"盈利下滑，达标需增长 {gap:.1f}%"
+                risks.append(
+                    f"维持股本、年股息和基准期末倍数，按收盘价买入要达到四年年化 8%，"
+                    f"期末每股扣非盈利需达 {need:.3f} 元，较当前 {actual:.2f} 元累计变化 {gap:+.1f}%"
+                )
+            elif need <= 0:
+                risks.append("仅假设股息已覆盖回报目标，仍需核实派息可持续性")
             stress = val.scenario(4, 0.7, 0.5, stock.close)[2]
             risks.append(f"悲观情景四年回报 {pct(stress)}")
         self.put(
             45,
-            risks[0] if risks else "风险尚难量化",
-            "，".join(risks) + "。"
+            headline,
+            "。".join(risks) + "。"
             if risks
             else "需核对盈利、现金流和可比估值，未覆盖的风险仍然存在。",
         )
@@ -1009,15 +1120,17 @@ class Report:
                     )
                 ):
                     status, result = "不可比", "同比基数非正"
-        elif (
-            i in (31, 43) and f.flow() <= 0 or i in (21, 29) and result == "无匹配同行"
-        ):
+        elif i in (31, 43) and f.flow() <= 0 or i in (21, 29) and self.no_match:
             status = "不可比"
         elif i == 13 and not isfinite(f.quarter("cashflow")):
             status = "不可比" if f.flow("cashflow", 4, single=True) <= 0 else "缺资料"
         elif (
             (i == 1 and not isfinite(a.ref_rate))
             or i == 15
+            or (
+                i == 21
+                and (29 not in self.rows or not isfinite(f.flow() + f.flow("cashflow")))
+            )
             or i == 31
             or (i == 42 and a.quality_review.qualifies is None)
             or (i == 43 and not isfinite(a.valuation.price() + data.stock.close))
@@ -1068,14 +1181,27 @@ class Report:
         quality = f"**企业质量　{review.result}。**"
         if review.qualifies:
             quality += " 近三年盈利率持续位居行业前列，营收和扣非利润逐年增长。"
+        elif review.qualifies is False and isfinite(
+            self.f.annual() + self.f.annual("revenue")
+        ):
+            quality += (
+                f" 本期资产盈利率 {pct(self.f.rate())}，同行中位数 {pct(self.a.ref_rate)}。"
+                f"近四季营收同比 {pct(self.f.annual('revenue'))}，扣非利润同比 {pct(self.f.annual())}。"
+            )
 
         risk = self.a.holding_risk
+        cash_change = self.f.quarter("cashflow")
+        watch = (
+            f" 本季经营现金流同比 {pct(cash_change)}，下期需复查现金回收情况。"
+            if self.f.ordinary and cash_change < 0
+            else ""
+        )
         parts = [
             title,
             meta,
             summary,
             quality,
-            f"**持有风险　{risk.result}。** {risk.evidence}",
+            f"**持有风险　{risk.result}。** {risk.evidence}{watch}",
             basis + "参考价只反映测算假设，未来回报尚未独立验证。",
         ]
         if data.provenance:
@@ -1130,7 +1256,7 @@ class Report:
         parts.extend(["### 资料来源与限制", *notes])
         matches = [t.name for t in self.a.matched]
         return {
-            "version": "deep-research-v1",
+            "version": "deep-research-v2",
             "symbol": snap.symbol,
             "as_of": str(snap.as_of),
             "dataset": snap.dataset_id,
