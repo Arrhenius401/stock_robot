@@ -13,7 +13,9 @@ MIN_PEERS = 5
 COMPARISONS = (19, 20, 21, 25, 26, 27, 28, 29)
 
 
-def history_position(data: Facts) -> tuple[str, str] | None:
+def history_position(
+    data: Facts, *, days: dict[str, int] | None = None
+) -> tuple[str, str] | None:
     """曲线终值和历史值必须同源。剔除观察日、休市日、非正倍数及无成交日。"""
     v = data.visible_valuation()
     if not v:
@@ -45,6 +47,8 @@ def history_position(data: Facts) -> tuple[str, str] | None:
             and n > 0
         ]
         count = len(valid)
+        if days is not None:
+            days[label] = count
         if count < MIN_DAYS:
             evidence.append(f"{quote}，近一年仅 {count} 个有效交易日，需 {MIN_DAYS} 日")
             continue
@@ -92,7 +96,7 @@ def _sample(
     return target, others, reason
 
 
-def _prices(pool: Pool, rows: Rows, gaps: Rows) -> None:
+def _prices(pool: Pool, rows: Rows, gaps: Rows, counts: dict[str, int]) -> None:
     # 分别比较目标与同行的 PE、PB，并记录每项指标的样本覆盖与展示依据。
     target = pool.members[pool.symbol]
     peers = [dict(symbol=code, **v.model_dump()) for code, v in pool.members.items()]
@@ -112,6 +116,8 @@ def _prices(pool: Pool, rows: Rows, gaps: Rows) -> None:
     else:
         gaps[19] = ("暂无法比较", detail)
     ref, group, reason = _sample(pool, "pe_ttm", "pb")
+    if ref:
+        counts["估值"] = len(group)
     if reason:
         gaps[20] = ("暂无法比较", reason)
         return
@@ -124,10 +130,18 @@ def _prices(pool: Pool, rows: Rows, gaps: Rows) -> None:
 
 
 def _ranking(
-    pool: Pool, rows: Rows, gaps: Rows, number: int, key: str, label: str
+    pool: Pool,
+    rows: Rows,
+    gaps: Rows,
+    number: int,
+    key: str,
+    label: str,
+    counts: dict[str, int],
 ) -> None:
     # 在可比同行范围内计算目标估值位置，同时给出同行中位数。
     ref, group, reason = _sample(pool, key)
+    if ref:
+        counts[label] = len(group)
     if reason:
         gaps[number] = ("暂无法排名", label + "对照中，" + reason)
         if number == 26:
@@ -195,7 +209,9 @@ def _matching(pool: Pool, rows: Rows, gaps: Rows, key: str, label: str) -> None:
     )
 
 
-def comparisons(data: Facts, rows: Rows) -> tuple[Rows, str]:
+def comparisons(
+    data: Facts, rows: Rows, *, counts: dict[str, int] | None = None
+) -> tuple[Rows, str]:
     """成功项写入事实，条件不足单列原因，旧快照不推测同行名单。"""
     pool = data.peers
     if (
@@ -214,7 +230,10 @@ def comparisons(data: Facts, rows: Rows) -> tuple[Rows, str]:
         )
         return {i: ("暂无法比较", reason) for i in COMPARISONS}, ""
     gaps: Rows = {}
-    _prices(pool, rows, gaps)
+    # 覆盖表复用实际参与排名的有效样本量，期间错位时只保留估值样本。
+    if counts is None:
+        counts = {}
+    _prices(pool, rows, gaps, counts)
     current = data.periods[0] if data.periods else None
     scope = "美股 F10 同行业样本" if pool.market == "US" else pool.scope
     note = f"同行范围　{scope} · {pool.industry}（{pool.source}）。"
@@ -242,8 +261,8 @@ def comparisons(data: Facts, rows: Rows) -> tuple[Rows, str]:
             and pool.members[pool.symbol].roe is not None
         ):
             key, label = "roe", "ROE"
-        _ranking(pool, rows, gaps, 25, key, label)
-        _ranking(pool, rows, gaps, 26, "revenue_growth_yoy", "营收增速")
+        _ranking(pool, rows, gaps, 25, key, label, counts)
+        _ranking(pool, rows, gaps, 26, "revenue_growth_yoy", "营收增速", counts)
         _trend(pool, rows, gaps)
         _matching(pool, rows, gaps, key, label)
         basis = (

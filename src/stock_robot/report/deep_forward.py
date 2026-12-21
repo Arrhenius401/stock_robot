@@ -254,7 +254,18 @@ def review(
                     }
                 )
                 continue
-            if json_digest(Report(data).build()) != json_digest(report):
+            # 原始正文由观察校验和及独立展示摘要保护，不能用今天的排版重写。
+            frozen = report.copy()
+            view = frozen.pop("presentation", {})
+            body = frozen.pop("markdown", None)
+            if (
+                not isinstance(view, dict)
+                or not view.get("edition")
+                or not isinstance(body, str)
+                or view.get("digest") != json_digest([view["edition"], body])
+            ):
+                raise ValueError(f"{key} 的存档正文校验失败")
+            if json_digest(Report(data).structured()) != json_digest(frozen):
                 raise ValueError(f"{key} 的冻结报告无法一致复算")
             assessment = assess(data)
             included = []

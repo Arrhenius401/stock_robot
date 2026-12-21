@@ -10,6 +10,7 @@ from stock_robot.analysis.deep_replay import (
     business_replay,
     valuation_replay,
 )
+from stock_robot.analysis.deep_returns import Window
 from stock_robot.data.providers.deep_distributions import annual
 from stock_robot.data.providers.deep_facts import Facts
 from stock_robot.data.providers.deep_holding import MARKETS, Holding, month
@@ -171,9 +172,10 @@ def _replay(
         )
 
 
-def _statistics(f: Facts, h: Holding, rows: Rows, gaps: Rows) -> None:
+def _statistics(
+    f: Facts, h: Holding, rows: Rows, gaps: Rows, series: dict[int, list[Window]]
+) -> None:
     # 用完整持有窗口汇总两年收益、回撤和回本情况，并用同一组样本回放估值与经营对比。
-    series = windows(h)
     two = series[24]
     n = len(two)
     if not two:
@@ -231,7 +233,9 @@ def _statistics(f: Facts, h: Holding, rows: Rows, gaps: Rows) -> None:
         gaps[41] = ("市场环境样本不足", "没有至少两种可核对买入前半年指数走势的环境。")
 
 
-def holding_rows(f: Facts, rows: Rows) -> tuple[Rows, str]:
+def holding_rows(
+    f: Facts, rows: Rows, *, samples: dict[int, list[Window]] | None = None
+) -> tuple[Rows, str]:
     """经营覆盖与历史行情相互独立，缺少其中一种仍可保留另一种证据。"""
     gaps: Rows = {
         31: ("派息覆盖待核实", "缺少同一财年的实际派息及对应盈利或现金流。"),
@@ -260,7 +264,10 @@ def holding_rows(f: Facts, rows: Rows) -> tuple[Rows, str]:
             )
         return gaps, ""
     _dividends(f, h, rows, gaps)
-    _statistics(f, h, rows, gaps)
+    series = windows(h)
+    _statistics(f, h, rows, gaps, series)
+    if samples is not None and series[24]:
+        samples.update(series)
     supplement = (
         "，腾讯港股日线补核月末成交"
         if any(k.startswith("腾讯") for k in h.receipts)

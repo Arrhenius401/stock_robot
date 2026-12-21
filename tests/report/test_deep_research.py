@@ -259,6 +259,11 @@ def test_required_earnings_uses_current_not_smoothed_profit():
     assert "现金流" in rows[21]["evidence"] and "现金流" not in rows[29]["evidence"]
     assert "1.00 元" in rows[43]["evidence"]
     expected = (24 * 1.08**4 - 4 * 0.4) / 15
+    # 反推年增速必须使用实际每股盈利，不能套用估价平滑后的分母。
+    requirements = report["metrics"]["requirements"]
+    assert requirements["cases"][1][2] == pytest.approx(
+        100 * ((expected / 2) ** 0.25 - 1)
+    )
     assert f"{expected:.3f} 元" in rows[45]["evidence"]
     assert f"{100 * (expected / 2 - 1):+.1f}%" in rows[45]["evidence"]
     assert rows[47]["result"] == rows[49]["result"] == report["decision"]
@@ -266,6 +271,7 @@ def test_required_earnings_uses_current_not_smoothed_profit():
     assert data.actions
     changed = replace(data, actions={**data.actions, "2025-01-03": (0.0, 1.0)})
     after = DeepReport(changed).build()
+    assert "requirements" not in after["metrics"]
     item = after["chapters"][-1]["items"][3]
     assert "送转" in item["evidence"] and "累计变化" not in item["evidence"]
     assert "增长" not in item["result"] and after["decision"] == report["decision"]
@@ -444,9 +450,9 @@ def test_price_comparison_requires_disclosed_profit_inputs(period, notice, compa
     else:
         assert item["data_status"] == "不可比" and "反向" not in item["result"]
         assert str(notice) in item["evidence"] and "60.00%" not in item["evidence"]
-    # 利润不可比时仍保留独立的近一年收益拆解，主表每行四列。
-    line = next(s for s in report["markdown"].splitlines() if s.startswith("| 33 |"))
-    _, _, title, result, evidence, _ = line.split("|")
+    # 利润不可比时仍保留独立的近一年收益拆解。
+    income = next(i for i in report["chapters"][5]["items"] if i["number"] == "33")
+    title, result, evidence = income["item"], income["result"], income["evidence"]
     # 价格贡献 (10 - 11) / 11，含息总回报 (10 + 0.4 - 11) / 11。
     assert "一年" in title and "-9.09 个百分点" in evidence and "-5.45%" in result
 

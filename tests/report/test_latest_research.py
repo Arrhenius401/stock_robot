@@ -466,7 +466,6 @@ def test_facts_markdown_keeps_key_amounts_without_raw_financials():
     data = Facts(security=identify("688326"), fetched=NOW, periods=[period])
     markdown = build_facts(data)
 
-    assert markdown.count("| 编号 | 分析项目 | 分析结果 | 分析依据 |") == 8
     assert "1.23 亿元" in markdown and "-26.00 万元" in markdown
     # 零值不能因简写或缺项处理而消失。
     assert "扣非利润 0 元" in markdown

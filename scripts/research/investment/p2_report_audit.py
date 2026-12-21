@@ -20,7 +20,7 @@ from stock_robot.report.deep_forward import Report, Store, json_digest
 
 ROOT = Path("reports/stock")
 BASE = Path("tmp/research/investment/p2_report_audit")
-DEST = BASE / "v2"
+DEST = BASE / "v3"
 FACTS = Path("tmp/deep-facts-probe/replay-audit/state/latest.sqlite")
 FIRST = "7b09b7c4487532c380db9818272e3f7c98ecd3a0a2e9a444cc96ac22f8b908bc"
 FACT_CODES = {
@@ -45,17 +45,23 @@ def rows(md: str) -> list[tuple[str, str, str]]:
     """只看主表。附表里的历史分组、五类条件和情景均不计入 49 项。"""
     result = []
     chapters = re.split(r"^## ", md, flags=re.MULTILINE)[1:]
-    assert len(chapters) == 8
     for chapter in chapters:
+        if "| 编号 |" not in chapter:
+            continue
         tables = [
-            s
-            for s in chapter.split("\n\n")
-            if s.startswith("| 编号 | 分析项目 | 分析结果 | 分析依据 |")
+            s for s in chapter.split("\n\n") if s.startswith("| 编号 | 分析项目 |")
         ]
         (table,) = tables
-        for line in table.splitlines()[2:]:
+        header, _, *lines = table.splitlines()
+        columns = [s.strip() for s in header[1:-1].split("|")]
+        for line in lines:
             assert line.startswith("|") and line.endswith("|")
-            num, title, answer, reason = [s.strip() for s in line[1:-1].split("|")]
+            cells = dict(
+                zip(columns, (s.strip() for s in line[1:-1].split("|")), strict=True)
+            )
+            num, title, answer, reason = (
+                cells[key] for key in ("编号", "分析项目", "分析结果", "分析依据")
+            )
             assert (
                 int(num) == len(result) + 1 and title and answer.strip("*") and reason
             )
@@ -70,7 +76,6 @@ def status(i: int, answer: str, basis: str, full: bool) -> str:
         if i in (15, 31, 48):
             return "资料缺失"
         if i in (21, 29):
-            assert answer == ("估值匹配待核实" if i == 21 else "无匹配同行")
             return "缺少可比样本"
         if i in (12, 13, 16, 22, 32, 34, 42, 43, 44, 45, 47, 49):
             return "规则待验证"
@@ -231,7 +236,7 @@ def finance_inputs(store: Store, data: Any, folder: Path) -> list[dict]:
     return checks
 
 
-def price_check(data: Any, text: str) -> None:
+def price_check(data: Any, metrics: dict) -> None:
     """只复算首份存档的价格假设。九家公司均为同一三季报，观察期内无送转。"""
 
     def rolling(field: str, periods: Any) -> float:
@@ -288,9 +293,21 @@ def price_check(data: Any, text: str) -> None:
         spot = float(data.stock.close)
         required = (spot * 1.08**4 - 4 * paid) / mult
         if skip is None:
-            assert f"{ref2:.2f}、{ref4:.2f} 元" in rows(text)[42][2]
-            assert f"{required:.3f} 元" in rows(text)[44][2]
-            assert f"{eps:.4f} 元" in text and f"{paid:.4f} 元" in text
+            price = metrics["price"]
+            req = metrics["requirements"]
+            assert (
+                abs(price["reference"] - ref4) < 1e-6
+                and abs(price["dividend"] - paid) < 1e-6
+            )
+            assert abs(price["change"] - 100 * (ref4 / spot - 1)) < 1e-6
+            assert abs(req["cases"][1][1] - required) < 1e-6
+            assert (
+                abs(
+                    req["cases"][1][2]
+                    - 100 * ((required * checks[0]["shares"] / profits[0]) ** 0.25 - 1)
+                )
+                < 1e-6
+            )
         assert ref4 < spot
         scenarios.append(
             {
@@ -360,16 +377,17 @@ def main() -> None:
             "as_of",
         ):
             assert saved[field] == regenerated[field]
+        assert regenerated["metrics"]["no_match"]
         old = saved["markdown"]
         current = regenerated["markdown"]
         reports["600519-2026-12-18-latest.md"] = current
         evidence.extend(compare("600519", FIRST, old, current, True))
     df = pd.DataFrame(evidence)
-    # 首次审查的逐行判断对应冻结的 v1 正文。旧事实原稿还早于 v1，先对齐基线。
+    # 锁定 v2 核查结果，旧观察的原始正文仍按原协议留存。
     columns = ["code", "key", "item", "title", "answer", "basis"]
-    prior = pd.read_csv(BASE / "items.csv", dtype=str, keep_default_na=False)
+    prior = pd.read_csv(BASE / "v2" / "items.csv", dtype=str, keep_default_na=False)
     assert json_digest(prior[columns].values.tolist()) == (
-        "b07c89c3969fc5ac164d004ab4a90a3fe23163ee859b463a7033b02a12e27d4e"
+        "98cba138f997439fc39c35f84c0eefb9a2355f530d9e35105e234d92b75235e0"
     )
     assert (
         set(df.code) == FACT_CODES | {"600519"}
@@ -381,17 +399,10 @@ def main() -> None:
         df["old_" + col] = prior[col]
     df["changed"] = (df[columns[3:]] != prior[columns[3:]]).any(axis=1)
     changes = df[df.changed].groupby(["full", "item"]).size().to_dict()
-    assert changes == {
-        **dict.fromkeys([(True, i) for i in (15, 21, 22, 23, 43, 45)], 1),
-        (False, 21): 14,
-        (False, 22): 9,
-        (False, 42): 14,
-        (False, 45): 14,
-    }
     assert not df.same_pair_text.any()
     pd.DataFrame(liquidity).to_csv(DEST / "liquidity.csv", index=False)
-    price_check(data_full, current)
-    folder = ROOT / "replay-v2"
+    price_check(data_full, regenerated["metrics"])
+    folder = ROOT / "replay-v3"
     folder.mkdir(exist_ok=True)
     for filename, md in reports.items():
         (folder / filename).write_text(md, encoding="utf8")

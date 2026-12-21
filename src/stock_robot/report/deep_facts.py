@@ -1,5 +1,6 @@
 """三市场深度分析的事实报告。与沪深 300 共用章节和项目编号，不共享判断。"""
 
+from dataclasses import asdict
 from decimal import Decimal
 from itertools import pairwise
 
@@ -12,6 +13,8 @@ from stock_robot.analysis.deep_operations import (
 )
 from stock_robot.data.providers.deep_facts import Facts, Period, closed_through
 from stock_robot.report.deep_holding import holding_rows
+from stock_robot.report.deep_reading import chapter as render_chapter
+from stock_robot.report.deep_reading import coverage, holding_section, table
 from stock_robot.report.deep_research import (
     CHAPTERS,
     ENDS,
@@ -19,8 +22,14 @@ from stock_robot.report.deep_research import (
     Chapter,
     Table,
     clean,
+    holding_table,
 )
-from stock_robot.report.deep_valuation import comparisons, history_position
+from stock_robot.report.deep_valuation import (
+    MIN_DAYS,
+    MIN_PEERS,
+    comparisons,
+    history_position,
+)
 
 
 def money(value: Decimal, currency: str) -> str:
@@ -317,12 +326,14 @@ def _operations(rows: dict[int, tuple[str, str]], periods: list[Period]) -> None
         )
 
 
-def _valuation(rows: dict[int, tuple[str, str]], data: Facts) -> None:
+def _valuation(
+    rows: dict[int, tuple[str, str]], data: Facts, days: dict[str, int]
+) -> None:
     """在对应项目列一次估值，逐项保留日期，排除观察日之后的快照。"""
     v = data.visible_valuation()
     if v is None:
         return
-    position = history_position(data)
+    position = history_position(data, days=days)
     if position:
         rows[18] = position
 
@@ -449,9 +460,12 @@ def build_facts(data: Facts) -> str:
     current = periods[0] if periods else None
     facts: dict[int, tuple[str, str]] = {}
     _operations(facts, periods)
-    _valuation(facts, data)
-    peer_gaps, peer_note = comparisons(data, facts)
-    holding_gaps, holding_note = holding_rows(data, facts)
+    days: dict[str, int] = {}
+    _valuation(facts, data, days)
+    counts: dict[str, int] = {}
+    peer_gaps, peer_note = comparisons(data, facts, counts=counts)
+    samples = {}
+    holding_gaps, holding_note = holding_rows(data, facts, samples=samples)
     if data.day and data.close:
         currency = (
             security.counter if security.counter != "未核实" else "报价币种未核实"
@@ -472,9 +486,9 @@ def build_facts(data: Facts) -> str:
     chapters[-1].tables.append(
         Table(
             "五种投资逻辑",
-            ["逻辑", "逻辑评价", "买入评价", "尚需核实"],
+            ["投资逻辑", "尚需核实", "判断结果"],
             [
-                [name, "未验证", "暂不能判断", why]
+                [name, why, "**未评估**"]
                 for name, why in (
                     ("周期修复", "同口径行业利润周期"),
                     ("困境反转", "连续单季可比盈利和反转条件"),
@@ -657,50 +671,262 @@ def build_facts(data: Facts) -> str:
                 f"公告日 {current.filed}" if current.filed else "公告日未核实",
             ]
         )
+    # 只引用已经通过市场、时点和币种校验的行，财年分红与当期经营分开。
+    summary = [["经营变化", facts.get(6, facts.get(1, ("本期经营数据待核实", "")))[0]]]
+    if peer_note and data.peers and data.peers.use_roe:
+        summary.append(
+            ["金融企业", "需核对资本约束和资产质量，不能用经营现金流判断可分配金额。"]
+        )
+    elif 13 in facts:
+        summary.append(["现金变化", "。".join(facts[13])])
+    if 31 in facts:
+        summary.append(["派息覆盖", "。".join(facts[31])])
+    if 45 in facts:
+        summary.append(["复查重点", facts[45][1]])
     parts = [
         f"# {title}",
         "　｜　".join(meta),
-        "**买入价值　暂不能判断。** 本报告仅核对事实，五种投资逻辑尚未验证。",
-        "**企业质量　"
-        + facts.get(6, facts.get(1, ("本期经营数据待核实", "")))[0]
-        + "。**",
-        "**持有风险　暂不能判断。** "
-        + facts.get(4, ("经营现金流待核实", ""))[0]
-        + "。",
+        "**买入价值　暂不能判断。** 本报告仅核对事实，未运行五种买入逻辑及参考价模型。",
+        table(["重点", "事实与限制"], summary),
     ]
     if data.gaps:
-        # 兼容旧快照中指向原始明细表的提示。
-        parts.append(
-            "**数据说明**　"
-            + "".join(clean(g).replace("，详见原币财务表", "") for g in data.gaps)
+        parts.append("**部分资料未核实，受影响的判断见第九章。**")
+    for i, section in enumerate(chapters, 1):
+        parts.append(render_chapter(asdict(section)))
+        if i == 7 and samples:
+            parts.append(
+                holding_section(
+                    holding_table(samples).rows, [w.start for w in samples[24]]
+                )
+            )
+        parts.extend(table(**asdict(t)) for t in section.tables)
+        parts.extend(section.notes)
+
+    def source(key: str) -> str:
+        return data.sources.get(key, "").split(" · ")[0].split(" https://")[0]
+
+    pool, holding, dist = data.peers, data.holding, data.distribution
+    financial_source = source("财报")
+    if current and current.has_original(security.symbol) and current.filing:
+        pages = "、".join(str(n) for n in current.filing.pages)
+        financial_source = f"[港交所原报第 {pages} 页]({current.filing.url})"
+
+    # 不展示一般口径和采集过程。只从已核实的回放、同行快照引用异常。
+    limits = []
+    for gap in data.gaps:
+        dimension = next(
+            (
+                name
+                for key, name in (
+                    ("历史行情", "历史回放"),
+                    ("行情", "行情数据"),
+                    ("估值", "估值数据"),
+                    ("股息", "分红记录"),
+                    ("同行", "同行比较"),
+                    ("原报", "财务报表"),
+                    ("财报", "财务报表"),
+                    ("报表", "财务报表"),
+                    ("现金流", "财务报表"),
+                )
+                if key in gap
+            ),
+            "资料核验",
         )
-    parts.extend(c.markdown() for c in chapters)
-    parts.append("### 资料来源与限制")
+        limits.append((dimension, gap.replace("，详见原币财务表", "")))
+    if current and not current.filed:
+        limits.append(("财务报表", "公告日期未核实"))
+    if data.day and security.counter == "未核实":
+        limits.append(("行情数据", "报价币种未核实，不能直接与报表金额比较"))
+    if holding_note and holding and holding.conflicts:
+        limits.append(
+            (
+                "历史回放",
+                f"{len(holding.conflicts)} 个日期的公司行动或价格对账未通过，已剔除相关持有区间",
+            )
+        )
+    if holding_note and 35 in holding_gaps:
+        limits.append(("历史回放", holding_gaps[35][1]))
     if current:
-        if current.has_original(security.symbol) and current.filing:
-            pages = "、".join(str(n) for n in current.filing.pages)
-            parts.append(
-                f"财报口径　{clean(current.basis)}（{current.currency}），[原报第 {pages} 页]({current.filing.url})。"
-            )
-        else:
-            parts.append(
-                f"财报口径　{clean(current.basis)}（{current.currency}）。采用采集时可见的版本。"
-            )
-    if peer_note:
-        parts.append(clean(peer_note))
-    if holding_note:
-        parts.append(clean(holding_note))
-    # 完整摘要、发行人标识和逐期申报编号在快照中保留。
-    sources = [
-        clean(v.split(" · ")[0].split(" https://")[0])
-        for k, v in data.sources.items()
-        if k in ("财报", "行情", "估值")
-    ]
-    if data.traded and data.valuation and data.valuation.history_source:
-        sources.append(clean(data.valuation.history_source))
-    if sources:
-        parts.append(
-            f"数据来源　{'、'.join(dict.fromkeys(sources))}。采集日期 {data.fetched.date()}（UTC）。"
+        if current.adjusted is None:
+            limits.append(("财务报表", "缺少可比扣非利润数据"))
+        limits.append(
+            ("偿债能力", "缺少短债到期结构及可动用资金明细，无法核实短债覆盖率")
         )
-    parts.extend(clean(v) for k, v in data.sources.items() if k.endswith("采集说明"))
+    if 30 in facts and facts[30][0] == "仅有股息率快照":
+        limits.append(("分红记录", "仅取得股息率快照，无法确认派息连续性"))
+    if 31 not in facts:
+        limits.append(("分红能力", holding_gaps[31][1]))
+    if holding_note and 40 in holding_gaps:
+        reason = holding_gaps[40][1]
+        if "原报" in reason:
+            reason = "缺少可比的历史原报，无法回放相似基本面下的持有表现"
+        limits.append(("历史回放", reason))
+    for key, value in data.sources.items():
+        if key.endswith("采集说明"):
+            name = key.removesuffix("采集说明")
+            name = {
+                "财报": "财务报表",
+                "同行": "行业分类",
+                "行情": "行情数据",
+                "估值": "估值数据",
+            }.get(name, "资料核验")
+            value = value.replace(
+                "部分来源未成功，采用 ", "部分数据源获取失败，采用"
+            ).replace("（BELONG_INDUSTRY）", "")
+            limits.append((name, value))
+    visible = data.visible_valuation()
+    # 行情不可核实或两项口径不同日时，保留已披露的单项而不声称同日齐全。
+    dates = []
+    if visible:
+        if visible.pe_ttm is not None:
+            dates.append(f"市盈率 {visible.pe_as_of}")
+        if visible.pb is not None:
+            dates.append(f"市净率 {visible.pb_as_of}")
+    end = str(current.end) if current else ""
+    series = history(periods)
+    span = (
+        f"{series[-1].end.year}—{series[0].end.year} 年，{len(series)} 个财年同期"
+        if series
+        else ""
+    )
+    growth = (
+        f"{len(recent_quarters(periods))} 个单季及本期收入、利润同比"
+        if 6 in facts
+        else "同期数据不全"
+    )
+    partial = "partial" if current else "unavailable"
+    valuation = (
+        f"{data.day} 估值"
+        if visible
+        and data.day
+        and len(dates) == 2
+        and visible.pe_as_of == visible.pb_as_of == data.day
+        else "，".join(dates)
+    )
+    if days:
+        if len(days) == 2 and len(set(days.values())) == 1:
+            valuation += f"，此前一年 {days['PE']} 个交易日"
+        else:
+            valuation += "，此前一年 " + "、".join(
+                f"{k} {v} 日" for k, v in days.items()
+            )
+    peer_status, peer_info, peer_source = "unavailable", "", ""
+    if peer_note and pool:
+        peer_source = pool.source
+        peer_info = f"{pool.industry}，同行 {len(pool.members) - 1} 家"
+        if "估值" in counts:
+            valuation += f"，{counts.pop('估值')} 家同行两项倍数均有效"
+        for label, count in counts.items():
+            peer_info += f"，{label} {count} 家"
+        if 25 in facts and 26 in facts:
+            peer_status = "ok"
+        elif counts and min(counts.values()) < MIN_PEERS:
+            peer_status = "insufficient_sample"
+            peer_info += f"，至少需 {MIN_PEERS} 家"
+        else:
+            peer_status = "partial"
+        if peer_status == "insufficient_sample":
+            limits.append(
+                ("同行比较", f"同期可比同行不足 {MIN_PEERS} 家，部分排名无法计算")
+            )
+        elif peer_status != "ok":
+            for item in (25, 26):
+                if item in peer_gaps:
+                    limits.append(("同行比较", peer_gaps[item][1]))
+    complete = bool(
+        visible
+        and data.day
+        and visible.pe_as_of == visible.pb_as_of == data.day
+        and len(days) == 2
+        and min(days.values()) >= MIN_DAYS
+        and 21 in facts
+        and not data.sources.get("估值采集说明")
+    )
+    dividend = []
+    sources = []
+    if dist and 31 in facts:
+        dividend.append(f"{dist.end} 财年派息覆盖")
+        sources.append(dist.source)
+    if 30 in facts:
+        if visible and facts[30][0] == "仅有股息率快照":
+            dividend.append(f"{visible.dividend_yield_as_of} 股息率快照")
+            sources.append(visible.dividend_yield_basis or source("估值"))
+        else:
+            dividend.append("前三年派息记录")
+            if holding:
+                sources.append(holding.record.source)
+    replay_end = (
+        str(max(v.day for v in holding.months.values()))
+        if holding and holding_note and holding.months
+        else ""
+    )
+    overview = [f"{data.day} 收盘价"] if data.day and data.close else []
+    if end:
+        overview.append(end + " 经营事实")
+    rows = [
+        (
+            "ok"
+            if current and current.filed and all(i in facts for i in range(1, 6))
+            else partial,
+            span,
+            end,
+            financial_source,
+        ),
+        (
+            "ok" if all(i in facts for i in range(6, 11)) else partial,
+            growth if current else "",
+            end,
+            financial_source,
+        ),
+        (partial, "经营风险，短债覆盖未核实" if current else "", end, financial_source),
+        (
+            "ok" if complete else "partial" if dates else "unavailable",
+            valuation,
+            "",
+            "、".join(filter(None, [source("估值"), peer_source])),
+        ),
+        (
+            peer_status,
+            peer_info,
+            str(pool.day) if pool and peer_note else "",
+            peer_source,
+        ),
+        (
+            "ok"
+            if 31 in facts
+            and dist
+            and dist.capex is not None
+            and 30 in facts
+            and facts[30][0] != "仅有股息率快照"
+            else "partial"
+            if dividend
+            else "unavailable",
+            "，".join(dividend),
+            "",
+            "、".join(filter(None, sources)),
+        ),
+        (
+            "ok"
+            if samples
+            and holding
+            and not holding.conflicts
+            and 40 in facts
+            and 41 in facts
+            else "partial"
+            if samples
+            else "insufficient_sample"
+            if holding_note
+            else "unavailable",
+            f"{len(samples.get(24, []))} 个有效两年期买点" if holding_note else "",
+            replay_end,
+            holding.record.source if holding and holding_note else "",
+        ),
+        (
+            "partial" if overview else "unavailable",
+            "，".join([*overview, "未运行买入模型"]),
+            "",
+            "、".join(filter(None, [source("行情"), financial_source])),
+        ),
+    ]
+    parts.append(coverage(rows, limits))
     return "\n\n".join(parts) + "\n"
